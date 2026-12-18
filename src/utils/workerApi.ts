@@ -64,6 +64,31 @@ export interface SubmitScoreInput {
   isAgent?: boolean;
 }
 
+export interface SpireLeaderboardEntry {
+  id: string;
+  userId?: string;
+  nickname: string;
+  floor: number;
+  turns: number;
+  relicCount: number;
+  pilotName?: string;
+  isBot?: boolean;
+  isAgent?: boolean;
+  createdAt: number;
+}
+
+export interface SubmitSpireInput {
+  userId?: string;
+  token?: string;
+  nickname: string;
+  floor: number;
+  turns: number;
+  relicCount: number;
+  pilotName?: string;
+  isBot?: boolean;
+  isAgent?: boolean;
+}
+
 interface LocalUserRecord {
   userId: string;
   token: string;
@@ -73,6 +98,7 @@ interface LocalUserRecord {
 
 const LOCAL_SCRIPTS_KEY = 'planet_wars_local_scripts_v1';
 const LOCAL_LEADERBOARD_KEY = 'planet_wars_local_leaderboard_v1';
+const LOCAL_SPIRE_LEADERBOARD_KEY = 'pw_local_spire_lb_v1';
 const LOCAL_USERS_KEY = 'pw_local_users_v1';
 
 export const DEFAULT_PVE_LEADERBOARD: LeaderboardEntry[] = [
@@ -590,6 +616,127 @@ export async function submitPvEScore(input: SubmitScoreInput): Promise<Leaderboa
   entries.push(cleanEntry);
   const top = deduplicateLeaderboard(entries);
   saveLocalLeaderboard(top);
+  return top;
+}
+
+export function deduplicateSpireLeaderboard(entries: SpireLeaderboardEntry[]): SpireLeaderboardEntry[] {
+  const byKey = new Map<string, SpireLeaderboardEntry>();
+  for (const entry of entries) {
+    const key = entry.userId || `nick:${entry.nickname.toLowerCase()}`;
+    const existing = byKey.get(key);
+    const better =
+      !existing ||
+      entry.floor > existing.floor ||
+      (entry.floor === existing.floor && entry.turns < existing.turns) ||
+      (entry.floor === existing.floor && entry.turns === existing.turns && entry.createdAt > existing.createdAt);
+    if (better) {
+      byKey.set(key, entry);
+    }
+  }
+  return [...byKey.values()]
+    .sort((a, b) => {
+      if (b.floor !== a.floor) return b.floor - a.floor;
+      if (a.turns !== b.turns) return a.turns - b.turns;
+      return b.createdAt - a.createdAt;
+    })
+    .slice(0, 100);
+}
+
+function loadLocalSpireLeaderboard(): SpireLeaderboardEntry[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_SPIRE_LEADERBOARD_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? deduplicateSpireLeaderboard(parsed as SpireLeaderboardEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalSpireLeaderboard(entries: SpireLeaderboardEntry[]): void {
+  try {
+    localStorage.setItem(LOCAL_SPIRE_LEADERBOARD_KEY, JSON.stringify(deduplicateSpireLeaderboard(entries)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function fetchSpireLeaderboard(): Promise<SpireLeaderboardEntry[]> {
+  const baseUrl = getWorkerBaseUrl();
+  if (baseUrl) {
+    try {
+      const res = await fetch(`${baseUrl}/api/spire-leaderboard`);
+      if (res.ok) {
+        const data = (await res.json()) as { entries?: SpireLeaderboardEntry[] };
+        if (Array.isArray(data.entries)) {
+          return deduplicateSpireLeaderboard(data.entries);
+        }
+      }
+    } catch {
+      // Fallback to local
+    }
+  }
+  return loadLocalSpireLeaderboard();
+}
+
+export async function submitSpireScore(input: SubmitSpireInput): Promise<SpireLeaderboardEntry[]> {
+  const user = loadUserProfile();
+  const rawUserId = input.userId ?? user?.userId;
+  const rawToken = input.token ?? user?.token;
+  const cleanUserId = rawUserId ? sanitizeText(rawUserId, 64) : undefined;
+  const cleanPilot = input.pilotName ? sanitizeText(input.pilotName, 32) : undefined;
+  const cleanEntry: SpireLeaderboardEntry = {
+    id: `sp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    ...(cleanUserId ? { userId: cleanUserId } : {}),
+    nickname: sanitizeText(input.nickname, 24) || '星际指挥官',
+    floor: Math.max(1, Math.min(25, Math.floor(input.floor))),
+    turns: Math.max(1, Math.min(2000, Math.floor(input.turns))),
+    relicCount: Math.max(0, Math.min(16, Math.floor(input.relicCount))),
+    ...(cleanPilot ? { pilotName: cleanPilot } : {}),
+    ...(input.isBot ? { isBot: true } : {}),
+    ...(input.isAgent ? { isAgent: true } : {}),
+    createdAt: Date.now(),
+  };
+
+  const baseUrl = getWorkerBaseUrl();
+  if (baseUrl) {
+    try {
+      const res = await fetch(`${baseUrl}/api/spire-leaderboard`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(rawToken ? { Authorization: `Bearer ${rawToken}` } : {}),
+        },
+        body: JSON.stringify({
+          ...cleanEntry,
+          ...(rawToken ? { token: rawToken } : {}),
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          entries?: SpireLeaderboardEntry[];
+          assignedUserId?: string;
+        };
+        syncAssignedUserId(data.assignedUserId);
+        if (Array.isArray(data.entries)) {
+          return deduplicateSpireLeaderboard(data.entries);
+        }
+      }
+    } catch {
+      // Fallback to local
+    }
+  }
+
+  if (cleanUserId) {
+    const assignedUserId = resolveLocalUserId(cleanUserId, rawToken, cleanEntry.nickname);
+    syncAssignedUserId(assignedUserId);
+    cleanEntry.userId = assignedUserId;
+  }
+
+  const entries = loadLocalSpireLeaderboard();
+  entries.push(cleanEntry);
+  const top = deduplicateSpireLeaderboard(entries);
+  saveLocalSpireLeaderboard(top);
   return top;
 }
 

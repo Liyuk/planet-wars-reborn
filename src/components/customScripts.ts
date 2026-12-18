@@ -1,3 +1,4 @@
+import { loadUserProfile } from '../core/auth';
 import { getBotById } from '../core/bots';
 import { createStrategyBot, normalizeStrategyConfig, type StrategyConfig } from '../core/customBot';
 import type { Bot } from '../core/types';
@@ -47,17 +48,21 @@ export async function loadCustomScriptOptions(): Promise<CustomScriptOption[]> {
   }
 
   try {
-    const scripts = await fetchScripts();
-    for (const s of scripts) {
-      options.push({
-        id: `custom:${s.id}`,
-        label: s.name + (s.authorName ? ` (${s.authorName})` : ''),
-        kind: 'cloud',
-        mode: s.mode === 'js' ? 'js' : 'config',
-        code: s.code,
-        strategyConfig: s.strategyConfig,
-        authorName: s.authorName,
-      });
+    const user = loadUserProfile();
+    if (user) {
+      const scripts = await fetchScripts();
+      for (const s of scripts) {
+        if (s.userId !== user.userId) continue;
+        options.push({
+          id: `custom:${s.id}`,
+          label: s.name,
+          kind: 'cloud',
+          mode: s.mode === 'js' ? 'js' : 'config',
+          code: s.code,
+          strategyConfig: s.strategyConfig,
+          authorName: s.authorName,
+        });
+      }
     }
   } catch {
     // Ignore fetch errors.

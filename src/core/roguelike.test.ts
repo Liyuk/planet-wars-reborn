@@ -6,6 +6,7 @@ import {
   encodeShareReplayHash,
   reconstructShareReplaySnapshots,
 } from './replay';
+import { deduplicateSpireLeaderboard } from '../utils/workerApi';
 import {
   advanceTopologyForTurn,
   applyCommanderSkill,
@@ -178,10 +179,10 @@ describe('roguelike core', () => {
       }
     });
 
-    it('stellar-bank grants +10 extra commander energy per turn', () => {
+    it('stellar-bank grants +4 extra commander energy per turn', () => {
       const battle = initStageBattle(1, ['stellar-bank'], 100);
       const next = stepRoguelikeTurn(battle, [], []);
-      expect(next.energy).toBe(INITIAL_ENERGY + ENERGY_PER_TURN + 10);
+      expect(next.energy).toBe(INITIAL_ENERGY + ENERGY_PER_TURN + 4);
     });
 
     it('mineral-extractors permanently increases growthRate by +1 on neutral capture', () => {
@@ -277,56 +278,62 @@ describe('roguelike core', () => {
   describe('commander skills', () => {
     it('deducts energy, sets cooldown, and prevents reuse while on cooldown or low energy', () => {
       let battle = initStageBattle(1, [], 100);
-      expect(battle.energy).toBe(INITIAL_ENERGY); // 60
+      expect(battle.energy).toBe(INITIAL_ENERGY); // 25
 
-      // 60 energy is not enough for mobilize (cost 70)
-      const failLowEnergy = applyCommanderSkill(battle, 'mobilize');
-      expect(failLowEnergy.energy).toBe(60);
-      expect(failLowEnergy.skillCooldowns['mobilize']).toBe(0);
+      // 25 energy is not enough for warp-surge (cost 65)
+      const failLowEnergy = applyCommanderSkill(battle, 'warp-surge');
+      expect(failLowEnergy.energy).toBe(25);
+      expect(failLowEnergy.skillCooldowns['warp-surge']).toBe(0);
 
-      // Step 1 turn -> energy becomes 75
-      battle = stepRoguelikeTurn(battle, [], []);
-      expect(battle.energy).toBe(75);
+      // Step 5 turns -> energy becomes 25 + 5*8 = 65
+      for (let i = 0; i < 5; i++) battle = stepRoguelikeTurn(battle, [], []);
+      expect(battle.energy).toBe(65);
 
       const used = applyCommanderSkill(battle, 'warp-surge');
-      expect(used.energy).toBe(25);
-      expect(used.skillCooldowns['warp-surge']).toBe(3);
+      expect(used.energy).toBe(0);
+      expect(used.skillCooldowns['warp-surge']).toBe(8);
 
       // Give energy back, still blocked by cooldown
       const retryOnCd = applyCommanderSkill({ ...used, energy: 100 }, 'warp-surge');
       expect(retryOnCd.energy).toBe(100);
-      expect(retryOnCd.skillCooldowns['warp-surge']).toBe(3);
+      expect(retryOnCd.skillCooldowns['warp-surge']).toBe(8);
     });
 
-    it('warp-surge advances all P1 in-flight fleets by 2 turns', () => {
+    it('warp-surge advances all P1 in-flight fleets by 1 turn', () => {
       const battle = initStageBattle(1, [], 101);
       battle.energy = 100;
       battle.game.fleets = [
         { id: 1, owner: 1, ships: 20, sourceId: 1, destinationId: 2, totalTurns: 5, turnsRemaining: 5 },
-        { id: 2, owner: 1, ships: 15, sourceId: 1, destinationId: 3, totalTurns: 2, turnsRemaining: 2 },
+        { id: 2, owner: 1, ships: 15, sourceId: 1, destinationId: 3, totalTurns: 1, turnsRemaining: 1 },
         { id: 3, owner: 2, ships: 25, sourceId: 2, destinationId: 1, totalTurns: 5, turnsRemaining: 5 },
       ];
 
       const after = applyCommanderSkill(battle, 'warp-surge');
-      expect(after.game.fleets[0].turnsRemaining).toBe(3);
+      expect(after.game.fleets[0].turnsRemaining).toBe(4);
       expect(after.game.fleets[1].turnsRemaining).toBe(1); // clamped to min 1
       expect(after.game.fleets[2].turnsRemaining).toBe(5); // enemy unaffected
     });
 
-    it('emp-freeze delays all enemy in-flight fleets by 1 turn', () => {
+    it('emp-freeze delays up to 3 largest enemy in-flight fleets by 1 turn', () => {
       const battle = initStageBattle(1, [], 102);
       battle.energy = 100;
       battle.game.fleets = [
         { id: 1, owner: 1, ships: 20, sourceId: 1, destinationId: 2, totalTurns: 5, turnsRemaining: 5 },
-        { id: 2, owner: 2, ships: 25, sourceId: 2, destinationId: 1, totalTurns: 4, turnsRemaining: 4 },
+        { id: 2, owner: 2, ships: 10, sourceId: 2, destinationId: 1, totalTurns: 4, turnsRemaining: 4 },
+        { id: 3, owner: 2, ships: 40, sourceId: 2, destinationId: 1, totalTurns: 4, turnsRemaining: 4 },
+        { id: 4, owner: 2, ships: 30, sourceId: 2, destinationId: 1, totalTurns: 4, turnsRemaining: 4 },
+        { id: 5, owner: 2, ships: 25, sourceId: 2, destinationId: 1, totalTurns: 4, turnsRemaining: 4 },
       ];
 
       const after = applyCommanderSkill(battle, 'emp-freeze');
-      expect(after.game.fleets[0].turnsRemaining).toBe(5);
-      expect(after.game.fleets[1].turnsRemaining).toBe(5);
+      expect(after.game.fleets.find((f) => f.id === 1)!.turnsRemaining).toBe(5);
+      expect(after.game.fleets.find((f) => f.id === 2)!.turnsRemaining).toBe(4); // smallest 4th untouched
+      expect(after.game.fleets.find((f) => f.id === 3)!.turnsRemaining).toBe(5);
+      expect(after.game.fleets.find((f) => f.id === 4)!.turnsRemaining).toBe(5);
+      expect(after.game.fleets.find((f) => f.id === 5)!.turnsRemaining).toBe(5);
     });
 
-    it('mobilize grants 2 * growthRate ships to all P1 planets', () => {
+    it('mobilize grants 1 * growthRate ships to the 3 lowest-ship P1 planets', () => {
       const battle = initStageBattle(1, [], 103);
       battle.energy = 100;
       const p1Home = battle.game.planets.find((p) => p.owner === 1)!;
@@ -334,7 +341,7 @@ describe('roguelike core', () => {
 
       const after = applyCommanderSkill(battle, 'mobilize');
       const updatedHome = after.game.planets.find((p) => p.id === p1Home.id)!;
-      expect(updatedHome.ships).toBe(initialShips + 2 * p1Home.growthRate);
+      expect(updatedHome.ships).toBe(initialShips + p1Home.growthRate);
     });
   });
 
@@ -668,6 +675,18 @@ describe('roguelike core', () => {
       const reconstructed = reconstructShareReplaySnapshots(decoded!);
       expect(reconstructed.topology?.blackHole).toBeDefined();
       expect(reconstructed.snapshots.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('deduplicateSpireLeaderboard ranks by highest floor then fewest turns per user', () => {
+      const entries = deduplicateSpireLeaderboard([
+        { id: '1', userId: 'usr_a', nickname: 'Alpha', floor: 12, turns: 40, relicCount: 3, createdAt: 1000 },
+        { id: '2', userId: 'usr_a', nickname: 'Alpha', floor: 15, turns: 60, relicCount: 4, createdAt: 2000 },
+        { id: '3', userId: 'usr_b', nickname: 'Beta', floor: 15, turns: 45, relicCount: 4, createdAt: 1500 },
+      ]);
+      expect(entries).toHaveLength(2);
+      expect(entries[0].userId).toBe('usr_b'); // same floor 15, fewer turns (45 < 60)
+      expect(entries[1].userId).toBe('usr_a');
+      expect(entries[1].floor).toBe(15);
     });
   });
 });

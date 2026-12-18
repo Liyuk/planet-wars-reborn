@@ -47,6 +47,19 @@ interface LeaderboardEntry {
   isAgent?: boolean;
 }
 
+interface SpireLeaderboardEntry {
+  id: string;
+  userId?: string;
+  nickname: string;
+  floor: number;
+  turns: number;
+  relicCount: number;
+  pilotName?: string;
+  isBot?: boolean;
+  isAgent?: boolean;
+  createdAt: number;
+}
+
 interface UserRecord {
   userId: string;
   token: string;
@@ -92,6 +105,7 @@ interface AuthUserRecord {
 
 const SCRIPTS_KEY = 'scripts_v1';
 const LEADERBOARD_KEY = 'leaderboard_v1';
+const SPIRE_LEADERBOARD_KEY = 'spire_leaderboard_v1';
 const USERS_KEY = 'users_v1';
 const REPLAYS_KEY = 'replays_v1';
 const MAX_BODY_BYTES = 32768;
@@ -354,6 +368,35 @@ function deduplicateLeaderboard(entries: LeaderboardEntry[]): LeaderboardEntry[]
 
   return [...byUser.values(), ...anonymous]
     .sort((a, b) => b.score - a.score)
+    .slice(0, 100);
+}
+
+async function getSpireLeaderboard(kv: KVNamespace): Promise<SpireLeaderboardEntry[]> {
+  const raw = await kv.get(SPIRE_LEADERBOARD_KEY, 'json');
+  return Array.isArray(raw) ? (raw as SpireLeaderboardEntry[]) : [];
+}
+
+function isBetterSpireEntry(candidate: SpireLeaderboardEntry, current: SpireLeaderboardEntry): boolean {
+  if (candidate.floor !== current.floor) return candidate.floor > current.floor;
+  if (candidate.turns !== current.turns) return candidate.turns < current.turns;
+  return candidate.createdAt > current.createdAt;
+}
+
+function deduplicateSpireLeaderboard(entries: SpireLeaderboardEntry[]): SpireLeaderboardEntry[] {
+  const byKey = new Map<string, SpireLeaderboardEntry>();
+  for (const entry of entries) {
+    const key = entry.userId || `nick:${entry.nickname.toLowerCase()}`;
+    const existing = byKey.get(key);
+    if (!existing || isBetterSpireEntry(entry, existing)) {
+      byKey.set(key, entry);
+    }
+  }
+  return [...byKey.values()]
+    .sort((a, b) => {
+      if (b.floor !== a.floor) return b.floor - a.floor;
+      if (a.turns !== b.turns) return a.turns - b.turns;
+      return b.createdAt - a.createdAt;
+    })
     .slice(0, 100);
 }
 
@@ -655,6 +698,67 @@ export default {
         const top = deduplicateLeaderboard(entries);
 
         await env.PLANET_WARS_KV.put(LEADERBOARD_KEY, JSON.stringify(top));
+        return jsonResponse(
+          {
+            ok: true,
+            ...(assignedUserId ? { assignedUserId } : {}),
+            entry,
+            entries: top,
+          },
+          201
+        );
+      }
+
+      if (request.method === 'GET' && path === '/api/spire-leaderboard') {
+        const entries = await getSpireLeaderboard(env.PLANET_WARS_KV);
+        return jsonResponse({ entries: deduplicateSpireLeaderboard(entries) });
+      }
+
+      if (request.method === 'POST' && path === '/api/spire-leaderboard') {
+        const { data, error, status } = await readJsonBody<
+          Partial<SpireLeaderboardEntry> & { userId?: string; token?: string }
+        >(request);
+        if (error || !data) {
+          return jsonResponse({ error: error ?? 'Invalid body.' }, status ?? 400);
+        }
+
+        const auth = request.headers.get('Authorization') ?? '';
+        const headerToken = sanitizeText(auth.replace(/^Bearer\s+/i, ''), 128);
+        const bodyToken = sanitizeText(data.token, 128);
+        const token = headerToken || bodyToken;
+        const userId = sanitizeText(data.userId, 64);
+        const nickname = sanitizeText(data.nickname, 24) || 'Commander';
+
+        let assignedUserId: string | undefined;
+        if (userId && token) {
+          assignedUserId = await resolveAndRegisterUser(
+            env.PLANET_WARS_KV,
+            userId,
+            token,
+            nickname
+          );
+        } else if (userId) {
+          assignedUserId = userId;
+        }
+
+        const entry: SpireLeaderboardEntry = {
+          id: `sp_${crypto.randomUUID()}`,
+          ...(assignedUserId ? { userId: assignedUserId } : {}),
+          nickname,
+          floor: Math.max(1, Math.min(25, Math.floor(Number(data.floor) || 1))),
+          turns: Math.max(1, Math.min(2000, Math.floor(Number(data.turns) || 1))),
+          relicCount: Math.max(0, Math.min(16, Math.floor(Number(data.relicCount) || 0))),
+          ...(sanitizeText(data.pilotName, 32) ? { pilotName: sanitizeText(data.pilotName, 32) } : {}),
+          ...(data.isBot === true ? { isBot: true } : {}),
+          ...(data.isAgent === true ? { isAgent: true } : {}),
+          createdAt: Date.now(),
+        };
+
+        const entries = await getSpireLeaderboard(env.PLANET_WARS_KV);
+        entries.push(entry);
+        const top = deduplicateSpireLeaderboard(entries);
+
+        await env.PLANET_WARS_KV.put(SPIRE_LEADERBOARD_KEY, JSON.stringify(top));
         return jsonResponse(
           {
             ok: true,

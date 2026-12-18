@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { loadUserProfile } from '../core/auth';
 import { createStrategyBot, normalizeStrategyConfig, validateCustomScript, type StrategyConfig } from '../core/customBot';
 import { simulateMatch } from '../core/engine';
 import { recordArenaRun, type ProgressionUpdateResult } from '../core/progression';
@@ -134,7 +135,9 @@ export function ArenaView({ onSpectate, onProgress }: { onSpectate: (config: Spe
     setDraft(loadWorkshopDraft());
     let ignore = false;
     void fetchScripts().then(items => {
-      if (!ignore) setPublishedScripts(items);
+      if (ignore) return;
+      const user = loadUserProfile();
+      setPublishedScripts(user ? items.filter(s => s.userId === user.userId) : []);
     }).catch(() => {
       // Ignore network errors in offline mode
     });

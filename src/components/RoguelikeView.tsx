@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { loadUserProfile } from '../core/auth';
 import { getBotById } from '../core/bots';
 import { createInitialState, createSnapshot } from '../core/engine';
 import { createRng, getMapByPreset } from '../core/mapGenerator';
@@ -42,6 +43,7 @@ import {
 import type { Bot, Order } from '../core/types';
 import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
+import { submitSpireScore } from '../utils/workerApi';
 import { BotSelect } from './Controls';
 import { loadCustomScriptOptions, resolveBotOrScript, type CustomScriptOption } from './customScripts';
 import { Modal } from './Modal';
@@ -381,6 +383,20 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
           onAchievements?.(progressRes.newlyUnlocked);
         }
         if (mode === 'spire') {
+          const user = loadUserProfile();
+          const pilotName =
+            pilotId === 'manual'
+              ? t('手动指挥', 'Manual')
+              : customScripts.find((s) => s.id === pilotId)?.label ?? pilotId;
+          void submitSpireScore({
+            userId: user?.userId,
+            token: user?.token,
+            nickname: user?.nickname ?? t('星际指挥官', 'Star Commander'),
+            floor: current.stage,
+            turns: next.game.turn,
+            relicCount: run.ownedRelicIds.length,
+            pilotName,
+          });
           if (run.currentStage < SPIRE_STAGES.length) {
             const draft = rollRelicDraft(run.ownedRelicIds, run.seed + run.currentStage * 97);
             if (draft.length > 0) {

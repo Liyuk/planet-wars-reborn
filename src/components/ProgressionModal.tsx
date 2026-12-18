@@ -3,7 +3,7 @@ import { loadUserProfile } from '../core/auth';
 import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, getRankTitle, PLANET_SKINS, PLAYER_COLORS, RANKS, setPlayerColor, setSpaceBackdrop, SPACE_BACKDROPS, THEMES, type AchievementCategory, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
 import { MAX_SPIRE_STAGE } from '../core/roguelike';
 import { useI18n } from '../utils/i18n';
-import { fetchLeaderboard, fetchScripts, isWorkerConfigured, type LeaderboardEntry, type UploadedScript } from '../utils/workerApi';
+import { fetchLeaderboard, fetchScripts, fetchSpireLeaderboard, isWorkerConfigured, type LeaderboardEntry, type SpireLeaderboardEntry, type UploadedScript } from '../utils/workerApi';
 import { ALL_BOTS } from './gameSetup';
 import { loadHall, type HallEntry } from './PlayView';
 import { Modal } from './Modal';
@@ -170,10 +170,12 @@ export function ProgressionModal({
   mode?: 'all' | 'profile' | 'leaderboard';
 }) {
   const { lang, t } = useI18n();
-  const [tab, setTab] = useState<'progress' | 'pve' | 'pvp'>(mode === 'leaderboard' ? 'pve' : 'progress');
+  const [tab, setTab] = useState<'progress' | 'pve' | 'spire' | 'pvp'>(mode === 'leaderboard' ? 'pve' : 'progress');
   const [achCategory, setAchCategory] = useState<'all' | AchievementCategory>('all');
   const [pveList, setPveList] = useState<LeaderboardEntryWithMeta[] | null>(null);
   const [pveError, setPveError] = useState(false);
+  const [spireList, setSpireList] = useState<SpireLeaderboardEntry[] | null>(null);
+  const [spireError, setSpireError] = useState(false);
   const [pvpList, setPvpList] = useState<ScriptWithMeta[] | null>(null);
   const [pvpError, setPvpError] = useState(false);
   const [localHall] = useState(loadHall);
@@ -193,7 +195,7 @@ export function ProgressionModal({
   const pvePower = extState.pvePower ?? 0;
   const pvpPower = extState.pvpPower ?? 0;
 
-  const activeTab: 'progress' | 'pve' | 'pvp' =
+  const activeTab: 'progress' | 'pve' | 'spire' | 'pvp' =
     mode === 'profile' ? 'progress' : mode === 'leaderboard' && tab === 'progress' ? 'pve' : tab;
 
   useEffect(() => {
@@ -208,6 +210,23 @@ export function ProgressionModal({
         if (!ignore) {
           setPveError(true);
           setPveList([]);
+        }
+      });
+    return () => { ignore = true; };
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'spire') return;
+    let ignore = false;
+    setSpireError(false);
+    void fetchSpireLeaderboard()
+      .then(entries => {
+        if (!ignore) setSpireList(entries.slice(0, 100));
+      })
+      .catch(() => {
+        if (!ignore) {
+          setSpireError(true);
+          setSpireList([]);
         }
       });
     return () => { ignore = true; };
@@ -283,10 +302,12 @@ export function ProgressionModal({
   }
 
   const pveDisplayEntries = (pveList && pveList.length > 0 ? pveList : localHall).slice(0, 100) as (HallEntry | LeaderboardEntryWithMeta)[];
+  const spireDisplayEntries = (spireList ?? []).slice(0, 100);
   const pvpDisplayEntries = (pvpList ?? [])
     .filter(s => (s.wins + s.losses + s.draws) >= 1)
     .slice(0, 100);
   const myPveIdx = user ? pveDisplayEntries.findIndex(e => ('userId' in e && e.userId === user.userId) || (!('userId' in e && e.userId) && e.nickname === user.nickname)) : -1;
+  const mySpireIdx = user ? spireDisplayEntries.findIndex(e => e.userId === user.userId || (!e.userId && e.nickname === user.nickname)) : -1;
   const myPvpIdx = user ? pvpDisplayEntries.findIndex(s => s.userId === user.userId) : -1;
   const pvpBadgeValue = myPvpIdx < 0 && (pvpPower <= 0 || pvpPower === 1200) ? t('未定级', 'Unranked') : pvpPower;
 
@@ -321,10 +342,13 @@ export function ProgressionModal({
             </button>
           )}
           <button aria-pressed={activeTab === 'pve'} onClick={() => setTab('pve')}>
-            {t('🏆 PVE 战力榜', '🏆 PvE Leaderboard')}
+            {t('🏆 PVE 速通榜', '🏆 PvE Speedrun')}
+          </button>
+          <button aria-pressed={activeTab === 'spire'} onClick={() => setTab('spire')}>
+            {t('🏔️ 爬塔天梯榜', '🏔️ Spire Ladder')}
           </button>
           <button aria-pressed={activeTab === 'pvp'} onClick={() => setTab('pvp')}>
-            {t('⚔️ PVP 战力榜', '⚔️ PvP Scripts Elo')}
+            {t('⚔️ PVP 脚本榜', '⚔️ PvP Scripts Elo')}
           </button>
         </div>
       )}
@@ -479,9 +503,15 @@ export function ProgressionModal({
 
       {activeTab === 'pve' && <>
         <div className="rank-line">
-          <h3>{t('🏆 PVE 战力榜 (Top 100)', '🏆 PvE Combat Power (Top 100)')}</h3>
+          <h3>{t('🏆 PVE 速通战力榜 (Top 100)', '🏆 PvE Speedrun Power (Top 100)')}</h3>
           {renderCloudStatus(pveError)}
         </div>
+        <p className="hint" style={{ marginBottom: 10 }}>
+          {t(
+            '度量公式：对手档位 T × 220 + max(0, 200 − 回合数) × 4 + 终局占星比 × 120（仅统计 1v1 人机单局最高胜场）。',
+            'Formula: Bot Tier × 220 + max(0, 200 − Turns) × 4 + Planet Share × 120 (best 1v1 PvE win).'
+          )}
+        </p>
         {pveList === null ? <p className="hint">{t('正在加载排行榜…', 'Loading leaderboard…')}</p> : renderPvERows(pveDisplayEntries)}
         <div className="rank-sticky-bar">
           <div className="rank-sticky-left">
@@ -491,6 +521,66 @@ export function ProgressionModal({
           <div className="rank-sticky-right mono">
             <span className="rank-sticky-pos">{myPveIdx >= 0 ? `#${myPveIdx + 1}` : t('未上榜', 'Unranked')}</span>
             <span className="blue">{t('战力', 'Power')} {myPveIdx >= 0 ? pveDisplayEntries[myPveIdx].score : pvePower}</span>
+          </div>
+        </div>
+      </>}
+
+      {activeTab === 'spire' && <>
+        <div className="rank-line">
+          <h3>{t('🏔️ 星海爬塔天梯榜 (Top 100 · F1–F25)', '🏔️ Cosmic Spire Ladder (Top 100 · F1–F25)')}</h3>
+          {renderCloudStatus(spireError)}
+        </div>
+        <p className="hint" style={{ marginBottom: 10 }}>
+          {t(
+            '排名规则：按最高通关层数（F1–F25）降序，同层按通关回合数更少者居前。',
+            'Ranked by highest cleared floor (F1–F25), with fewer stage turns breaking ties.'
+          )}
+        </p>
+        {spireList === null ? (
+          <p className="hint">{t('正在加载爬塔天梯…', 'Loading Spire ladder…')}</p>
+        ) : spireDisplayEntries.length === 0 ? (
+          <p className="hint">{t('暂无爬塔记录，前往「星海肉鸽」通关任意层即可上榜！', 'No Spire records yet. Clear any floor in Roguelike Spire to rank!')}</p>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>{t('指挥官', 'Commander')}</th>
+                  <th>{t('最高层数', 'Best Floor')}</th>
+                  <th>{t('通关回合', 'Turns')}</th>
+                  <th>{t('遗物', 'Relics')}</th>
+                  <th>{t('操盘方式', 'Pilot')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {spireDisplayEntries.map((e, i) => (
+                  <tr key={e.id}>
+                    <td className="mono hint">{i + 1}</td>
+                    <td>
+                      <span>{e.nickname}</span>{' '}
+                      {e.userId && <span className="uid-badge mono">{shortUid(e.userId)}</span>}{' '}
+                      {e.isAgent && <span className="badge-agent">🤖 AGENT</span>}
+                      {!e.isAgent && e.isBot && <span className="badge-bot">⚙️ BOT</span>}
+                    </td>
+                    <td className="mono blue">F{e.floor}/{MAX_SPIRE_STAGE}</td>
+                    <td className="mono">T{e.turns}</td>
+                    <td className="mono">{e.relicCount}</td>
+                    <td>{e.pilotName ?? t('手动指挥', 'Manual')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="rank-sticky-bar">
+          <div className="rank-sticky-left">
+            <span className="eyebrow">{t('我的当前排名', 'My Current Rank')}</span>
+            <b>{user ? <>{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></> : t('未登录指挥官', 'Guest Commander')}</b>
+          </div>
+          <div className="rank-sticky-right mono">
+            <span className="rank-sticky-pos">{mySpireIdx >= 0 ? `#${mySpireIdx + 1}` : t('未上榜', 'Unranked')}</span>
+            <span className="blue">F{mySpireIdx >= 0 ? spireDisplayEntries[mySpireIdx].floor : state.highestSpireFloor}/{MAX_SPIRE_STAGE}</span>
           </div>
         </div>
       </>}

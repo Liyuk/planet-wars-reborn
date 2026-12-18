@@ -91,7 +91,7 @@ export const RELICS: RelicDef[] = [
     name: '星际银行',
     archetype: 'economy',
     archetypeLabel: '经济流',
-    description: '每回合额外获得 +10 点指挥官能量',
+    description: '每回合额外恢复 +4 指挥官能量',
     color: '#fde047',
   },
   {
@@ -187,34 +187,34 @@ export interface CommanderSkillDef {
   description: string;
 }
 
-export const INITIAL_ENERGY = 60;
+export const INITIAL_ENERGY = 25;
 export const MAX_ENERGY = 100;
-export const ENERGY_PER_TURN = 15;
+export const ENERGY_PER_TURN = 8;
 
 export const COMMANDER_SKILLS: CommanderSkillDef[] = [
   {
     id: 'warp-surge',
     name: '曲速突进',
     hotkey: 'Q',
-    cost: 50,
-    cooldown: 3,
-    description: '所有我方在途舰队立即推进 2 回合',
+    cost: 65,
+    cooldown: 8,
+    description: '所有我方在途舰队立即推进 1 回合（最短剩 1 回合）',
   },
   {
     id: 'emp-freeze',
     name: 'EMP 冻结',
     hotkey: 'W',
-    cost: 60,
-    cooldown: 4,
-    description: '冻结所有敌方在途舰队 1 回合（剩余航程 +1）',
+    cost: 75,
+    cooldown: 10,
+    description: '冻结敌方兵力最大的 3 支在途舰队 1 回合（剩余航程 +1）',
   },
   {
     id: 'mobilize',
     name: '紧急动员',
     hotkey: 'E',
-    cost: 70,
-    cooldown: 4,
-    description: '所有我方星球立即获得 2 × 产能 的战舰增援',
+    cost: 85,
+    cooldown: 12,
+    description: '为兵力最薄弱的 3 颗我方星球各增援 1 × 产能 战舰',
   },
 ];
 
@@ -1677,30 +1677,32 @@ export function applyCommanderSkill(
     let count = 0;
     for (const f of fleets) {
       if (f.owner === 1) {
-        f.turnsRemaining = Math.max(1, f.turnsRemaining - 2);
+        f.turnsRemaining = Math.max(1, f.turnsRemaining - 1);
         count++;
       }
     }
-    events.push(`指挥官技能【${skill.name}】：推进 ${count} 支我方舰队`);
+    events.push(`指挥官技能【${skill.name}】：推进 ${count} 支我方舰队 1 回合`);
   } else if (skillId === 'emp-freeze') {
-    let count = 0;
-    for (const f of fleets) {
-      if (f.owner === 2) {
-        f.turnsRemaining += 1;
-        count++;
-      }
+    const enemyFleets = fleets
+      .filter((f) => f.owner === 2)
+      .sort((a, b) => b.ships - a.ships)
+      .slice(0, 3);
+    for (const f of enemyFleets) {
+      f.turnsRemaining += 1;
     }
-    events.push(`指挥官技能【${skill.name}】：冻结 ${count} 支敌方舰队`);
+    events.push(`指挥官技能【${skill.name}】：冻结敌方主力 ${enemyFleets.length} 支舰队 1 回合`);
   } else if (skillId === 'mobilize') {
+    const weakPlanets = planets
+      .filter((p) => p.owner === 1)
+      .sort((a, b) => a.ships - b.ships)
+      .slice(0, 3);
     let totalGain = 0;
-    for (const p of planets) {
-      if (p.owner === 1) {
-        const gain = 2 * p.growthRate;
-        p.ships += gain;
-        totalGain += gain;
-      }
+    for (const p of weakPlanets) {
+      const gain = p.growthRate;
+      p.ships += gain;
+      totalGain += gain;
     }
-    events.push(`指挥官技能【${skill.name}】：全军增援 +${totalGain} 战舰`);
+    events.push(`指挥官技能【${skill.name}】：支援 ${weakPlanets.length} 颗薄弱星球 +${totalGain} 战舰`);
   }
 
   return {
@@ -1993,7 +1995,7 @@ export function stepRoguelikeTurn(
   }
 
   // 5. Energy & Cooldowns
-  const energyGain = ENERGY_PER_TURN + (relicSet.has('stellar-bank') ? 10 : 0);
+  const energyGain = ENERGY_PER_TURN + (relicSet.has('stellar-bank') ? 4 : 0);
   const nextEnergy = Math.min(MAX_ENERGY, battle.energy + energyGain);
   const nextCooldowns: Record<SkillId, number> = {
     'warp-surge': Math.max(0, battle.skillCooldowns['warp-surge'] - 1),
