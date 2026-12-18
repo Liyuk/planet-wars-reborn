@@ -48,7 +48,21 @@ async function opponentBot(script: UploadedScript): Promise<Bot> {
     createStrategyBot(script.id, script.name, normalizeStrategyConfig(script.strategyConfig ?? {}));
 }
 
-export function WorkshopView({ user, onLogin, onProgress, cosmetics }: { user: UserProfile | null; onLogin: () => void; onProgress: (r: ProgressionUpdateResult) => void; cosmetics: Cosmetics }) {
+export function WorkshopView({
+  user,
+  onLogin,
+  onProgress,
+  cosmetics,
+  section = 'workshop',
+  onNavigate,
+}: {
+  user: UserProfile | null;
+  onLogin: () => void;
+  onProgress: (r: ProgressionUpdateResult) => void;
+  cosmetics: Cosmetics;
+  section?: 'workshop' | 'arena';
+  onNavigate?: (tab: 'workshop' | 'star-arena') => void;
+}) {
   const { t } = useI18n();
   const [initialDraft] = useState<WorkshopDraft | null>(() => loadWorkshopDraft());
   const [mode, setMode] = useState<Mode>(() => initialDraft?.mode ?? 'preset');
@@ -205,10 +219,105 @@ export function WorkshopView({ user, onLogin, onProgress, cosmetics }: { user: U
     frontline: t('前线调度', 'Frontline'),
     sendRatio: t('出兵比例', 'Send Ratio'),
   };
-  return <><div className="workshop-grid">
+  const modeLabel = mode === 'js'
+    ? t('自定义 JS（无上限）', 'Custom JS (Uncapped)')
+    : mode === 'roll'
+      ? t('随机 Roll 策略（T5 上限）', 'Random Roll (T5 Cap)')
+      : t('预设策略（T5 上限）', 'Preset Strategy (T5 Cap)');
+
+  if (section === 'arena') {
+    return (
+      <div className="workshop-single">
+        <section className="panel readout">
+          <p className="eyebrow">STAR ARENA / {t('匹配对战', 'MATCHMAKING')}</p>
+          <div className="workshop-heading">
+            <h2>{t('🏟️ 星海竞技场 · 匹配对战', '🏟️ Star Arena · Matchmaking')}</h2>
+            {user ? <span className="identity-chip">{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></span> : <button type="button" onClick={onLogin}>{t('登录后参战', 'Login to Compete')}</button>}
+          </div>
+
+          <div className="active-script-summary">
+            <div className="active-script-meta">
+              <div className="active-script-title">
+                <span className="eyebrow">{t('当前出战脚本', 'ACTIVE SCRIPT')}</span>
+                <b>{name || t('未命名脚本', 'Untitled Script')}</b>
+                <span className="uid-badge">{modeLabel}</span>
+              </div>
+              {mode === 'js' ? (
+                <p className={validation?.ok ? 'hint blue' : 'hint red'}>
+                  {validation?.ok ? t('✓ JS 语法与沙箱校验通过', '✓ JS validation passed') : validation?.error}
+                </p>
+              ) : (
+                <p className="hint mono">
+                  {strategyLabels.aggression} {Math.round(config.aggression * 100)}% · {strategyLabels.expansion} {Math.round(config.expansion * 100)}% · {strategyLabels.defense} {Math.round(config.defense * 100)}% · {strategyLabels.sendRatio} {Math.round(config.sendRatio * 100)}%
+                </p>
+              )}
+            </div>
+            <button type="button" onClick={() => onNavigate?.('workshop')}>
+              {t('去脚本工坊编辑策略 →', 'Edit in Script Workshop →')}
+            </button>
+          </div>
+
+          <label>{t('对战方式', 'Match Mode')}<select value={manual ? 'manual' : 'script'} onChange={e => setManual(e.target.value === 'manual')}>
+            <option value="script">{t('我的脚本 vs 匹配对手', 'My Script vs Matched Opponent')}</option><option value="manual">{t('我亲自手操 vs 匹配对手', 'Manual Play vs Matched Opponent')}</option></select></label>
+          <div className="controls">
+            <button disabled={busy || matching} onClick={() => void findMatch()}>{matching ? t('📡 正在扫描星海…', '📡 Scanning…') : t('⚔️ 开始匹配对手', '⚔️ Find Match')}</button>
+            <button className="primary" disabled={busy || matching || !opponent || (!manual && validation?.ok === false)} onClick={() => void task(() => start(opponent))}>{t('开始对战', 'Start Match')}</button>
+          </div>
+          {matching && (
+            <div className="matchmaking-radar" role="status" aria-live="polite">
+              <div className="radar-spinner" aria-hidden="true" />
+              <div className="radar-meta">
+                <b>{t('正在检索星海竞技场对手…', 'Scanning Star Arena opponents…')}</b>
+                <span className="mono blue">{scanCallsign}</span>
+              </div>
+            </div>
+          )}
+          {!matching && opponent && (
+            <div className="opponent-card">
+              <div className="opponent-card-head">
+                <b>{opponent.name}</b>
+                {renderEntityBadge(opponent)}
+              </div>
+              <p className="hint">{opponent.authorName} {opponent.userId && <span className="uid-badge mono">{shortUid(opponent.userId)}</span>} · <span className="mono">Elo {opponent.elo}</span></p>
+              <p>{opponent.description}</p>
+            </div>
+          )}
+          <p className="hint">{isWorkerConfigured() ? t('已配置云端竞技场；仅与已发布对手的对战会同步战绩至云端。', 'Cloud Arena connected; only matches against published opponents sync stats to the cloud.') : t('离线模式 · 使用本机脚本与演示对手。', 'Offline mode · Using local scripts & demo opponents.')}</p>
+          <p className="hint">{t('战果自动登记到对手脚本；若用已发布且未修改的脚本出战，也会登记己方战果。', 'Results are recorded for the opponent script, and for your published script if unmodified.')}</p>
+          <p role="status">{busy ? t('处理中…', 'Processing…') : notice}</p>
+        </section>
+
+        {replay && <Replay key={session} match={replay.result} blue={replay.blue} red={replay.red} preset="random" cosmetics={cosmetics} />}
+        {live && <PlayView key={session} opponent={live.bot} cosmetics={cosmetics} onFinish={winner => void report(live.script, winner).catch(() => setNotice(t('战果登记失败。', 'Failed to record match result.')))} />}
+
+        <section className="panel readout">
+          <p className="eyebrow">SCRIPT LEADERBOARD</p>
+          <h3>{t('已发布脚本排行榜', 'Published Scripts Leaderboard')}</h3>
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th>{t('策略', 'Script')}</th><th>{t('作者', 'Author')}</th><th>{t('胜 / 负 / 平', 'W / L / D')}</th><th>Elo</th><th>{t('行动', 'Action')}</th></tr></thead>
+              <tbody>
+                {[...scripts].sort((a, b) => b.elo - a.elo).map(s => (
+                  <tr key={s.id}>
+                    <td>{s.name} {renderEntityBadge(s)}</td>
+                    <td>{s.authorName} {s.userId && <span className="uid-badge mono">{shortUid(s.userId)}</span>}</td>
+                    <td className="mono">{s.wins} / {s.losses} / {s.draws}</td>
+                    <td className="mono">{s.elo}</td>
+                    <td><button disabled={busy || matching || (!manual && validation?.ok === false)} onClick={() => { setOpponent(s); void task(() => start(s)); }}>{t('挑战/观战', 'Challenge')}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  return <div className="workshop-single">
     <section className="panel readout"><p className="eyebrow">TACTICS LAB / {t('策略设计台', 'STRATEGY LAB')}</p>
       <div className="workshop-heading">
-        <h2>{t('脚本工坊', 'Bot Workshop')}</h2>
+        <h2>{t('🛠️ 脚本工坊', '🛠️ Script Workshop')}</h2>
         {user ? <span className="identity-chip">{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></span> : <button type="button" onClick={onLogin}>{t('登录后上传', 'Login to Upload')}</button>}
       </div>
       <div className="segmented controls" aria-label={t('创建模式', 'Creation Mode')}>{([
@@ -259,39 +368,17 @@ export function WorkshopView({ user, onLogin, onProgress, cosmetics }: { user: U
         )}
       </div>
 
-      <div className="controls"><button disabled={busy || validation?.ok === false} onClick={() => void task(() => start())}>{t('本地试跑', 'Local Test')}</button>
-        <button className="primary" disabled={busy || validation?.ok === false} onClick={() => void task(publish)}>{t('发布上传脚本', 'Publish Script')}</button></div>
+      <div className="controls">
+        <button disabled={busy || validation?.ok === false} onClick={() => void task(() => start())}>{t('本地试跑', 'Local Test')}</button>
+        <button className="primary" disabled={busy || validation?.ok === false} onClick={() => void task(publish)}>{t('发布上传脚本', 'Publish Script')}</button>
+        <button type="button" onClick={() => onNavigate?.('star-arena')}>{t('去星海竞技场匹配对战 →', 'Go to Star Arena →')}</button>
+      </div>
+      <p role="status">{busy ? t('处理中…', 'Processing…') : notice}</p>
       <div className="cloud-notice">
         <p className="hint">{t('「本地试跑」100% 在浏览器本地运行，永不上传云端；本地 uid、昵称与鉴权 token 仅存储在 localStorage。', '"Local Test" runs 100% locally in your browser and never uploads to the cloud; your local uid, nickname, and auth token stay in localStorage.')}</p>
         <p className="hint">{t('仅「发布上传脚本」及「星海竞技场」中与已发布对手的对战战绩（昵称、UID、脚本及胜/负/平/Elo）会同步至 Cloudflare Worker 云端排行榜。', 'Only published scripts and Star Arena matches against published opponents sync your nickname, UID, script, and W/L/D/Elo stats to the Cloudflare Worker leaderboard.')}</p>
       </div>
-    </section>
-    <section className="panel readout"><p className="eyebrow">STAR ARENA / {t('匹配对战', 'MATCHMAKING')}</p><h2>{t('🏟️ 星海竞技场 · 匹配对战', '🏟️ Star Arena · Matchmaking')}</h2>
-      <label>{t('对战方式', 'Match Mode')}<select value={manual ? 'manual' : 'script'} onChange={e => setManual(e.target.value === 'manual')}>
-        <option value="script">{t('我的脚本 vs 匹配对手', 'My Script vs Matched Opponent')}</option><option value="manual">{t('我亲自手操 vs 匹配对手', 'Manual Play vs Matched Opponent')}</option></select></label>
-      <div className="controls"><button disabled={busy || matching} onClick={() => void findMatch()}>{matching ? t('📡 正在扫描星海…', '📡 Scanning…') : t('⚔️ 开始匹配对手', '⚔️ Find Match')}</button><button className="primary" disabled={busy || matching || !opponent || (!manual && validation?.ok === false)} onClick={() => void task(() => start(opponent))}>{t('开始对战', 'Start Match')}</button></div>
-      {matching && (
-        <div className="matchmaking-radar" role="status" aria-live="polite">
-          <div className="radar-spinner" aria-hidden="true" />
-          <div className="radar-meta">
-            <b>{t('正在检索星海竞技场对手…', 'Scanning Star Arena opponents…')}</b>
-            <span className="mono blue">{scanCallsign}</span>
-          </div>
-        </div>
-      )}
-      {!matching && opponent && (
-        <div className="opponent-card">
-          <div className="opponent-card-head">
-            <b>{opponent.name}</b>
-            {renderEntityBadge(opponent)}
-          </div>
-          <p className="hint">{opponent.authorName} {opponent.userId && <span className="uid-badge mono">{shortUid(opponent.userId)}</span>} · <span className="mono">Elo {opponent.elo}</span></p>
-          <p>{opponent.description}</p>
-        </div>
-      )}
-      <p className="hint">{isWorkerConfigured() ? t('已配置云端竞技场；仅与已发布对手的对战会同步战绩至云端。', 'Cloud Arena connected; only matches against published opponents sync stats to the cloud.') : t('离线模式 · 使用本机脚本与演示对手。', 'Offline mode · Using local scripts & demo opponents.')}</p>
-      <p className="hint">{t('战果自动登记到对手脚本；若用已发布且未修改的脚本出战，也会登记己方战果。', 'Results are recorded for the opponent script, and for your published script if unmodified.')}</p>
-      <p role="status">{busy ? t('处理中…', 'Processing…') : notice}</p>
+
       <div className="agent-connect-card">
         <button type="button" className="agent-connect-toggle" aria-expanded={agentOpen} onClick={() => setAgentOpen(o => !o)}>
           <span>{t('🤖 派你的 Agent 来参赛', '🤖 Connect Your AI Agent')}</span>
@@ -316,10 +403,6 @@ export function WorkshopView({ user, onLogin, onProgress, cosmetics }: { user: U
         )}
       </div>
     </section>
-  </div>
-  {replay && <Replay key={session} match={replay.result} blue={replay.blue} red={replay.red} preset="random" cosmetics={cosmetics} />}
-  {live && <PlayView key={session} opponent={live.bot} cosmetics={cosmetics} onFinish={winner => void report(live.script, winner).catch(() => setNotice(t('战果登记失败。', 'Failed to record match result.')))} />}
-  <section className="panel readout"><p className="eyebrow">SCRIPT LEADERBOARD</p><h3>{t('已发布脚本排行榜', 'Published Scripts Leaderboard')}</h3><div className="table-scroll"><table><thead><tr><th>{t('策略', 'Script')}</th><th>{t('作者', 'Author')}</th><th>{t('胜 / 负 / 平', 'W / L / D')}</th><th>Elo</th><th>{t('行动', 'Action')}</th></tr></thead><tbody>
-    {[...scripts].sort((a, b) => b.elo - a.elo).map(s => <tr key={s.id}><td>{s.name} {renderEntityBadge(s)}</td><td>{s.authorName} {s.userId && <span className="uid-badge mono">{shortUid(s.userId)}</span>}</td><td className="mono">{s.wins} / {s.losses} / {s.draws}</td><td className="mono">{s.elo}</td><td><button disabled={busy || matching || (!manual && validation?.ok === false)} onClick={() => { setOpponent(s); void task(() => start(s)); }}>{t('挑战/观战', 'Challenge')}</button></td></tr>)}
-  </tbody></table></div></section></>;
+    {replay && <Replay key={session} match={replay.result} blue={replay.blue} red={replay.red} preset="random" cosmetics={cosmetics} />}
+  </div>;
 }

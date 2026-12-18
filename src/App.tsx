@@ -38,7 +38,8 @@ const tabs = [
   { id: 'coop', icon: '🤝', title: '2v2 合作', label: '2V2 CO-OP', detail: '与友军 AI 组成蓝方同盟，在四方对称星图上协同对抗红方双将。' },
   { id: 'roguelike', icon: '⚔️', title: '星海肉鸽', label: 'ROGUELIKE SPIRE', detail: '六层星海爬塔与每日种子挑战，构筑遗物与指挥官技能。' },
   { id: 'spectate', icon: '◎', title: '赛博斗蛐蛐', label: 'AI VS AI', detail: '让两位 AI 指挥官同场较量，逐回合回放战术细节。' },
-  { id: 'workshop', icon: '⌘', title: '星海竞技场', label: 'STAR ARENA', detail: '调校战术、编写规则，然后向玩家的策略发起挑战。' },
+  { id: 'workshop', icon: '🛠️', title: '脚本工坊', label: 'SCRIPT WORKSHOP', detail: '调试可视化策略或编写无上限 JS 脚本，本地试跑并发布至云端。' },
+  { id: 'star-arena', icon: '🏟️', title: '星海竞技场', label: 'STAR ARENA', detail: '用你的策略脚本匹配全服玩家与 AI Agent，争夺 PvP Elo 排位。' },
   { id: 'arena', icon: '▦', title: 'AI 评测室', label: 'AI BENCHMARK', detail: '在浏览器中运行循环赛，比较各位 AI 指挥官的 Elo 和对阵胜率。' },
   { id: 'profile', icon: '🏆', title: '档案与榜单', titleEn: 'Profile & Ranks', label: 'PROFILE', detail: '查看军衔经验、30 项成就、星球与舰队皮肤，以及 Top 100 PVE/PVP 战力榜。' },
 ] as const;
@@ -115,8 +116,12 @@ export default function App() {
       detail: t('让两位 AI 指挥官同场较量，逐回合回放战术细节。', 'Pit two AI commanders against each other and inspect turn-by-turn tactical replays.'),
     },
     workshop: {
+      title: t('脚本工坊', 'Script Workshop'),
+      detail: t('调试可视化策略或编写无上限 JS 脚本，本地试跑并发布至云端。', 'Tune visual tactics or write uncapped JS scripts, test locally, and publish to the cloud.'),
+    },
+    'star-arena': {
       title: t('星海竞技场', 'Star Arena'),
-      detail: t('调校战术、编写规则，然后向玩家的策略发起挑战。', 'Tune tactics, write custom JS rules, and challenge player-uploaded strategies.'),
+      detail: t('用你的策略脚本匹配全服玩家与 AI Agent，争夺 PvP Elo 排位。', 'Match your strategy script against players and AI Agents worldwide for PvP Elo.'),
     },
     arena: {
       title: t('AI 评测室', 'AI Benchmark'),
@@ -355,7 +360,8 @@ export default function App() {
     {tab === 'coop' && <CoopView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} playerColor={cosmetics.playerColor} backdropId={cosmetics.backdropId} onProgress={onProgress} />}
     {tab === 'roguelike' && <RoguelikeView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} playerColor={cosmetics.playerColor} backdropId={cosmetics.backdropId} onProgress={onProgress} onAchievements={unlocked => { if (unlocked.length) setToasts(queue => [...queue, ...unlocked]); }} />}
     {tab === 'spectate' && <SpectateView initialConfig={spectate} cosmetics={cosmetics} onProgress={onProgress} />}
-    {tab === 'workshop' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载星海竞技场…', 'Loading Star Arena…')}</p>}><WorkshopView user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
+    {tab === 'workshop' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载脚本工坊…', 'Loading Script Workshop…')}</p>}><WorkshopView section="workshop" onNavigate={activate} user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
+    {tab === 'star-arena' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载星海竞技场…', 'Loading Star Arena…')}</p>}><WorkshopView section="arena" onNavigate={activate} user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
     {tab === 'arena' && <ArenaView onProgress={onProgress} onSpectate={config => { onProgress(recordSpectateMatch()); setSpectate(config); setTab('spectate'); }} />}
     {tab === 'profile' && <ProgressionModal asPage state={progress} onEquip={onEquip} />}
     <footer><span>© 2026 <a href="https://github.com/Liyuk/planet-wars-reborn" target="_blank" rel="noopener noreferrer">Liyuk</a> · PLANET WARS REBORN</span><span>2010 GOOGLE AI CHALLENGE: PLANET WARS</span></footer>

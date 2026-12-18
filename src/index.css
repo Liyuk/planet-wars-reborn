@@ -543,6 +543,44 @@ footer {
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
 }
 
+.workshop-single {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  width: 100%;
+}
+
+.active-script-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-block: 10px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.active-script-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.active-script-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.active-script-title .eyebrow {
+  margin: 0;
+}
+
 .arena-grid {
   grid-template-columns: minmax(190px, 0.35fr) minmax(0, 1fr);
 }
@@ -970,8 +1008,9 @@ footer {
   font-size: 0.78rem;
 }
 
-.workshop-grid .form-fields label {
-  flex: 1 1 160px;
+.workshop-grid .form-fields label,
+.workshop-single .form-fields label {
+  flex: 1 1 200px;
 }
 
 .slider-grid,
