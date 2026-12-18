@@ -1767,6 +1767,134 @@ footer a:hover {
   color: var(--text);
 }
 
+/* Local Arena Roster Picker & Placement Card */
+.arena-roster-picker {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow: hidden;
+  margin: 10px 0;
+}
+
+.arena-roster-picker > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+  list-style: none;
+}
+
+.arena-roster-picker > summary::-webkit-details-marker {
+  display: none;
+}
+
+.arena-roster-picker > summary:hover {
+  background: var(--surface-3);
+}
+
+.arena-roster-body {
+  padding: 12px;
+  border-top: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 12px;
+}
+
+.arena-roster-group {
+  display: grid;
+  gap: 8px;
+}
+
+.arena-roster-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.arena-roster-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.arena-roster-item:hover {
+  border-color: var(--border-strong);
+}
+
+.arena-roster-item input[type=checkbox] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.arena-placement-card {
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--surface-1)), var(--surface-1));
+  box-shadow: var(--elev-2);
+}
+
+.arena-placement-list {
+  display: grid;
+  gap: 10px;
+}
+
+.arena-placement-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+}
+
+.arena-placement-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.arena-tier-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 650;
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface-1));
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border-subtle));
+  color: var(--cyan);
+}
+
+.arena-placement-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 0.84rem;
+}
+
+.matrix-cell-static {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ctrl-h-sm);
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 850px) {
   .game-layout,

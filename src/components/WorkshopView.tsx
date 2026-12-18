@@ -14,6 +14,28 @@ import { Replay, type Cosmetics } from './Replay';
 
 type Mode = 'preset' | 'roll' | 'js';
 type ScriptWithMeta = UploadedScript & { isBot?: boolean; isAgent?: boolean; agentModel?: string };
+const WORKSHOP_DRAFT_KEY = 'planet_wars_workshop_draft_v1';
+interface WorkshopDraft {
+  mode: Mode;
+  name: string;
+  code: string;
+  config: StrategyConfig;
+}
+function loadWorkshopDraft(): WorkshopDraft | null {
+  try {
+    const raw = localStorage.getItem(WORKSHOP_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<WorkshopDraft>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const mode: Mode = parsed.mode === 'preset' || parsed.mode === 'roll' || parsed.mode === 'js' ? parsed.mode : 'preset';
+    const name = typeof parsed.name === 'string' ? parsed.name : initial.name;
+    const code = typeof parsed.code === 'string' ? parsed.code : STARTER_SCRIPT_TEMPLATES[0].code;
+    const config = parsed.config && typeof parsed.config === 'object' ? normalizeStrategyConfig(parsed.config) : initial.config;
+    return { mode, name, code, config };
+  } catch {
+    return null;
+  }
+}
 const shortUid = (userId: string) => `#${userId.replace(/^usr_/, '').slice(0, 6)}`;
 const strategyNames: Record<keyof StrategyConfig, string> = { aggression: '侵略', expansion: '扩张', defense: '防御', sniping: '狙击', frontline: '前线调度', sendRatio: '出兵比例' };
 const initial = STRATEGY_PRESETS[0];
@@ -28,12 +50,13 @@ async function opponentBot(script: UploadedScript): Promise<Bot> {
 
 export function WorkshopView({ user, onLogin, onProgress, cosmetics }: { user: UserProfile | null; onLogin: () => void; onProgress: (r: ProgressionUpdateResult) => void; cosmetics: Cosmetics }) {
   const { t } = useI18n();
-  const [mode, setMode] = useState<Mode>('preset');
+  const [initialDraft] = useState<WorkshopDraft | null>(() => loadWorkshopDraft());
+  const [mode, setMode] = useState<Mode>(() => initialDraft?.mode ?? 'preset');
   const [preset, setPreset] = useState(initial.id);
-  const [config, setConfig] = useState(initial.config);
-  const [name, setName] = useState(initial.name);
+  const [config, setConfig] = useState(() => initialDraft?.config ?? initial.config);
+  const [name, setName] = useState(() => initialDraft?.name ?? initial.name);
   const [description, setDescription] = useState(initial.description);
-  const [code, setCode] = useState(STARTER_SCRIPT_TEMPLATES[0].code);
+  const [code, setCode] = useState(() => initialDraft?.code ?? STARTER_SCRIPT_TEMPLATES[0].code);
   const [scripts, setScripts] = useState<ScriptWithMeta[]>([]);
   const [published, setPublished] = useState<{ id: string; fingerprint: string; userId: string }>();
   const [manual, setManual] = useState(false);
@@ -52,6 +75,13 @@ export function WorkshopView({ user, onLogin, onProgress, cosmetics }: { user: U
   const scanTimer = useRef<number | undefined>(undefined);
   const fingerprint = JSON.stringify([name, description, mode === 'js' ? code : config]);
   const validation = mode === 'js' ? validateCustomScript(code) : null;
+  useEffect(() => {
+    try {
+      localStorage.setItem(WORKSHOP_DRAFT_KEY, JSON.stringify({ mode, name, code, config }));
+    } catch {
+      // Ignore storage quota or private mode errors
+    }
+  }, [mode, name, code, config]);
   useEffect(() => {
     mounted.current = true;
     let ignore = false;
