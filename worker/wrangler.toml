@@ -1,0 +1,8 @@
+name = "planet-wars-reborn-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+account_id = "0b1d154227ab1748885e6a189b144e9b"
+
+[[kv_namespaces]]
+binding = "PLANET_WARS_KV"
+id = "2d6cbf3f844645f58b9ce4a1203cef80"

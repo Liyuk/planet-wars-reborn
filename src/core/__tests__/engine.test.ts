@@ -1,0 +1,256 @@
+import { describe, expect, it } from 'vitest';
+import { ALL_BOTS, getBotById } from '../bots';
+import {
+  actualDistance,
+  createBotView,
+  createInitialState,
+  planetDistance,
+  simulateMatch,
+  stepTurn,
+} from '../engine';
+import { getMapByPreset, MAP_PRESETS } from '../mapGenerator';
+import type { MapPresetId, Planet } from '../types';
+
+function makePlanet(
+  id: number,
+  x: number,
+  y: number,
+  owner: 0 | 1 | 2,
+  ships: number,
+  growthRate = 0
+): Planet {
+  return { id, x, y, owner, ships, growthRate };
+}
+
+describe('engine: departure, growth, combat, ties, and endgame', () => {
+  it('handles departure and ignores invalid orders', () => {
+    const planets: Planet[] = [
+      makePlanet(0, 0, 0, 1, 50, 0),
+      makePlanet(1, 3, 4, 2, 50, 0), // dist = 5
+      makePlanet(2, 1, 0, 0, 20, 0),
+    ];
+    const state0 = createInitialState(planets, 50);
+
+    const state1 = stepTurn(
+      state0,
+      [
+        { sourceId: 0, destinationId: 1, ships: 20 },
+        { sourceId: 0, destinationId: 0, ships: 5 }, // self-target ignored
+        { sourceId: 0, destinationId: 2, ships: 0 }, // <= 0 ignored
+        { sourceId: 0, destinationId: 2, ships: 40 }, // > remaining 30 ignored
+        { sourceId: 1, destinationId: 0, ships: 10 }, // wrong owner ignored
+      ],
+      []
+    );
+
+    expect(state1.planets[0].ships).toBe(30);
+    expect(state1.fleets).toHaveLength(1);
+    expect(state1.fleets[0].ships).toBe(20);
+    expect(state1.fleets[0].totalTurns).toBe(5);
+    expect(state1.fleets[0].turnsRemaining).toBe(4);
+  });
+
+  it('applies growth to owned planets (not neutrals) before arrival', () => {
+    const planets: Planet[] = [
+      makePlanet(0, 0, 0, 1, 30, 5),
+      makePlanet(1, 1, 0, 2, 10, 4), // dist = 1
+      makePlanet(2, 10, 0, 0, 25, 5), // neutral
+    ];
+    const state0 = createInitialState(planets, 50);
+    // P1 sends 15 to planet 1 (dist 1).
+    // Before arrival: planet 1 grows from 10 to 14.
+    // Combat: 15 vs 14 -> P1 wins with 1 ship.
+    const state1 = stepTurn(state0, [{ sourceId: 0, destinationId: 1, ships: 15 }], []);
+
+    expect(state1.planets[0].ships).toBe(20); // 30 - 15 + 5
+    expect(state1.planets[1].owner).toBe(1);
+    expect(state1.planets[1].ships).toBe(1);
+    expect(state1.planets[2].ships).toBe(25); // neutral does not grow
+  });
+
+  it('resolves 2-way and 3-way combat correctly', () => {
+    const planets: Planet[] = [
+      makePlanet(0, 0, 0, 1, 60, 0),
+      makePlanet(1, 2, 0, 2, 60, 0),
+      makePlanet(2, 1, 0, 0, 15, 0), // dist = 1 from both 0 and 1
+    ];
+    const state0 = createInitialState(planets, 50);
+
+    // 3-way combat on neutral planet 2: 15 (neutral) vs 40 (P1) vs 25 (P2)
+    // Top1 = 40 (P1), Top2 = 25 (P2) => P1 takes with 40 - 25 = 15 ships
+    const state1 = stepTurn(
+      state0,
+      [{ sourceId: 0, destinationId: 2, ships: 40 }],
+      [{ sourceId: 1, destinationId: 2, ships: 25 }]
+    );
+
+    expect(state1.planets[2].owner).toBe(1);
+    expect(state1.planets[2].ships).toBe(15);
+  });
+
+  it('retains original owner with 0 ships on tie-breaking (2-way and 3-way)', () => {
+    // 2-way tie: P1 sends 20 to P2 planet with 20 ships
+    const p2Tie = [makePlanet(0, 0, 0, 1, 40, 0), makePlanet(1, 1, 0, 2, 20, 0)];
+    const s2 = stepTurn(createInitialState(p2Tie), [{ sourceId: 0, destinationId: 1, ships: 20 }], []);
+    expect(s2.planets[1].owner).toBe(2);
+    expect(s2.planets[1].ships).toBe(0);
+
+    // 3-way tie where top1 === top2: neutral has 10, P1 sends 30, P2 sends 30
+    const p3Tie = [
+      makePlanet(0, 0, 0, 1, 50, 0),
+      makePlanet(1, 2, 0, 2, 50, 0),
+      makePlanet(2, 1, 0, 0, 10, 0),
+    ];
+    const s3 = stepTurn(
+      createInitialState(p3Tie),
+      [{ sourceId: 0, destinationId: 2, ships: 30 }],
+      [{ sourceId: 1, destinationId: 2, ships: 30 }]
+    );
+    expect(s3.planets[2].owner).toBe(0);
+    expect(s3.planets[2].ships).toBe(0);
+  });
+
+  it('handles endgame conditions: elimination, maxTurns ship count, and draw', () => {
+    // P2 eliminated -> P1 wins
+    const p1Win = stepTurn(
+      createInitialState([makePlanet(0, 0, 0, 1, 50, 0), makePlanet(1, 1, 0, 2, 10, 0)]),
+      [{ sourceId: 0, destinationId: 1, ships: 20 }],
+      []
+    );
+    expect(p1Win.winner).toBe(1);
+
+    // P1 eliminated -> P2 wins
+    const p2Win = stepTurn(
+      createInitialState([makePlanet(0, 0, 0, 1, 10, 0), makePlanet(1, 1, 0, 2, 50, 0)]),
+      [],
+      [{ sourceId: 1, destinationId: 0, ships: 20 }]
+    );
+    expect(p2Win.winner).toBe(2);
+
+    // maxTurns reached -> higher total ships (including fleets) wins
+    const maxTurnState = createInitialState(
+      [makePlanet(0, 0, 0, 1, 30, 0), makePlanet(1, 10, 0, 2, 20, 0)],
+      1
+    );
+    const sMax = stepTurn(maxTurnState, [{ sourceId: 0, destinationId: 1, ships: 10 }], []);
+    expect(sMax.winner).toBe(1);
+
+    // maxTurns draw
+    const drawState = createInitialState(
+      [makePlanet(0, 0, 0, 1, 25, 0), makePlanet(1, 10, 0, 2, 25, 0)],
+      1
+    );
+    const sDraw = stepTurn(drawState, [], []);
+    expect(sDraw.winner).toBe('draw');
+  });
+});
+
+describe('mapGenerator: 5 procedural galaxy archetypes & presets', () => {
+  const PROCEDURAL_ARCHETYPES: MapPresetId[] = [
+    'random',
+    'spiral-galaxy',
+    'nebula-ring',
+    'twin-archipelago',
+    'singularity-void',
+  ];
+
+  it('registers all 9 presets in MAP_PRESETS', () => {
+    expect(MAP_PRESETS).toHaveLength(9);
+    const ids = new Set(MAP_PRESETS.map((p) => p.id));
+    for (const a of PROCEDURAL_ARCHETYPES) {
+      expect(ids.has(a)).toBe(true);
+    }
+  });
+
+  for (const preset of PROCEDURAL_ARCHETYPES) {
+    it(`${preset}: is deterministic, fair, symmetric, minDistance >= 2, positive coords`, () => {
+      const m1 = getMapByPreset(preset, 12345);
+      const m1Repeat = getMapByPreset(preset, 12345);
+      const m2 = getMapByPreset(preset, 67890);
+
+      expect(m1).toEqual(m1Repeat);
+      expect(m1).not.toEqual(m2);
+      expect(m1.length).toBeGreaterThanOrEqual(11);
+
+      const p1Homes = m1.filter((p) => p.owner === 1);
+      const p2Homes = m1.filter((p) => p.owner === 2);
+      expect(p1Homes).toHaveLength(1);
+      expect(p2Homes).toHaveLength(1);
+      expect(p1Homes[0].ships).toBe(100);
+      expect(p1Homes[0].growthRate).toBe(5);
+      expect(p2Homes[0].ships).toBe(100);
+      expect(p2Homes[0].growthRate).toBe(5);
+
+      // Positive coords & minDistance >= 2
+      for (let i = 0; i < m1.length; i++) {
+        expect(m1[i].x).toBeGreaterThanOrEqual(0);
+        expect(m1[i].y).toBeGreaterThanOrEqual(0);
+        for (let j = i + 1; j < m1.length; j++) {
+          expect(planetDistance(m1[i], m1[j])).toBeGreaterThanOrEqual(2);
+        }
+      }
+
+      // Symmetry check: homeworlds equidistant from (15, 15)
+      const center = { x: 15, y: 15 };
+      expect(actualDistance(p1Homes[0], center)).toBeCloseTo(
+        actualDistance(p2Homes[0], center),
+        2
+      );
+    });
+  }
+
+  it('singularity-void leaves the central gravity well empty', () => {
+    const map = getMapByPreset('singularity-void', 2025);
+    const center = { x: 15, y: 15 };
+    for (const p of map) {
+      expect(actualDistance(p, center)).toBeGreaterThanOrEqual(4.0);
+    }
+  });
+});
+
+describe('bots: 6-tier AI smoke tests', () => {
+  it('exports ALL_BOTS ordered Lv.1..Lv.6 and resolves getBotById with fallback', () => {
+    expect(ALL_BOTS).toHaveLength(9);
+    ALL_BOTS.forEach((bot, idx) => {
+      expect(bot.info.level).toBe(idx < 6 ? idx + 1 : 7);
+      expect(bot.info.id).toBeTruthy();
+      expect(bot.info.name).toBeTruthy();
+      expect(bot.info.tagline).toBeTruthy();
+      expect(bot.info.description).toBeTruthy();
+      expect(bot.info.color).toMatch(/^#/);
+      expect(getBotById(bot.info.id)).toBe(bot);
+    });
+    expect(getBotById('non-existent-bot')).toBe(ALL_BOTS[0]);
+  });
+
+  it('all 6 bots emit only valid orders and complete matches cleanly', () => {
+    const map = getMapByPreset('spiral-galaxy', 777);
+    const state = createInitialState(map);
+    const view = createBotView(state, 1);
+
+    for (const bot of ALL_BOTS) {
+      const orders = bot.decideOrders(view);
+      const spent = new Map<number, number>();
+      for (const o of orders) {
+        expect(Number.isInteger(o.ships)).toBe(true);
+        expect(o.ships).toBeGreaterThan(0);
+        expect(o.sourceId).not.toBe(o.destinationId);
+        const src = view.planets[o.sourceId];
+        expect(src).toBeDefined();
+        expect(src.owner).toBe(1);
+        expect(view.planets[o.destinationId]).toBeDefined();
+        spent.set(o.sourceId, (spent.get(o.sourceId) ?? 0) + o.ships);
+        expect(spent.get(o.sourceId)!).toBeLessThanOrEqual(src.ships);
+      }
+    }
+
+    // Smoke-test simulateMatch between Lv.1 and Lv.6
+    const result = simulateMatch(map, ALL_BOTS[0], ALL_BOTS[5], {
+      maxTurns: 120,
+      recordHistory: false,
+    });
+    expect([1, 2, 'draw']).toContain(result.winner);
+    expect(result.turns).toBeGreaterThan(0);
+    expect(result.turns).toBeLessThanOrEqual(120);
+  });
+});
