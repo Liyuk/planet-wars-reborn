@@ -8,11 +8,11 @@ import {
   updateUserId,
 } from './auth';
 import workerHandler from '../../worker/src/index';
+import { createIsolatedBot } from '../components/isolatedBot';
 import {
   COMMUNITY_DEMO_SCRIPTS,
   STARTER_SCRIPT_TEMPLATES,
   STRATEGY_PRESETS,
-  compileCustomBot,
   createStrategyBot,
   rollRandomStrategy,
   validateCustomScript,
@@ -85,7 +85,7 @@ const SAMPLE_PLANETS: Planet[] = [
 ];
 
 describe('customBot', () => {
-  it('validates and rejects dangerous globals & oversized scripts', () => {
+  it('validates and rejects dangerous globals, control chars, & oversized scripts', () => {
     const blocked = [
       'window',
       'document',
@@ -100,6 +100,8 @@ describe('customBot', () => {
       'cookie',
       'eval',
       'Function',
+      'AsyncFunction',
+      'GeneratorFunction',
       'constructor',
       '__proto__',
       'prototype',
@@ -111,32 +113,47 @@ describe('customBot', () => {
       'Worker',
       'Proxy',
       'Reflect',
+      'WebAssembly',
+      'SharedArrayBuffer',
+      'Atomics',
+      'EventSource',
+      'SharedWorker',
+      'ServiceWorker',
+      'navigator',
+      'location',
+      'history',
+      'caches',
+      'crypto',
     ];
     for (const kw of blocked) {
       const res = validateCustomScript(`function decideOrders(v){ return ${kw}; }`);
       expect(res.ok).toBe(false);
     }
 
+    expect(validateCustomScript('function decideOrders(){ return []; }\0').ok).toBe(false);
+    expect(validateCustomScript('function decideOrders(){ return []; }\x07').ok).toBe(false);
+    expect(validateCustomScript('function decideOrders(){\n\treturn [];\r\n}').ok).toBe(true);
+
     const tooLong = 'a'.repeat(12001);
     expect(validateCustomScript(tooLong).ok).toBe(false);
   });
 
-  it('compiles starter templates and simulates a full match against strategy bot', () => {
-    const { bot: jsBot, error } = compileCustomBot(
+  it('compiles starter templates in isolated VM and simulates a full match against strategy bot', async () => {
+    const jsBot = await createIsolatedBot(
       'test-js',
       'Starter',
       STARTER_SCRIPT_TEMPLATES[0].code
     );
-    expect(error).toBeNull();
-    expect(jsBot).not.toBeNull();
 
     const strategyBot = createStrategyBot(
       'test-strat',
       STRATEGY_PRESETS[0].name,
       STRATEGY_PRESETS[0].config
     );
+    expect(strategyBot.info.level).toBe(5);
+    expect(strategyBot.info.tagline).toBe('可视化策略 AI（上限 Lv.5）');
 
-    const result = simulateMatch(SAMPLE_PLANETS, jsBot!, strategyBot, {
+    const result = simulateMatch(SAMPLE_PLANETS, jsBot, strategyBot, {
       maxTurns: 60,
       recordHistory: false,
     });
@@ -144,8 +161,8 @@ describe('customBot', () => {
     expect(result.turns).toBeGreaterThan(0);
   });
 
-  it('caps orders at 50, filters invalid orders, and catches runtime errors safely', () => {
-    const { bot: spamBot } = compileCustomBot(
+  it('caps orders at 50, filters invalid orders, and rejects runtime/breakout errors safely', async () => {
+    const spamBot = await createIsolatedBot(
       'spam',
       'Spam',
       `function decideOrders(view) {
@@ -158,7 +175,7 @@ describe('customBot', () => {
         return out;
       }`
     );
-    const orders = spamBot!.decideOrders({
+    const orders = spamBot.decideOrders({
       turn: 1,
       maxTurns: 200,
       planets: SAMPLE_PLANETS,
@@ -173,13 +190,13 @@ describe('customBot', () => {
     });
     expect(orders.length).toBe(50);
 
-    const { bot: crashBot } = compileCustomBot(
+    const crashBot = await createIsolatedBot(
       'crash',
       'Crash',
       `function decideOrders() { throw new Error("boom"); }`
     );
-    expect(
-      crashBot!.decideOrders({
+    expect(() =>
+      crashBot.decideOrders({
         turn: 1,
         maxTurns: 200,
         planets: SAMPLE_PLANETS,
@@ -192,10 +209,30 @@ describe('customBot', () => {
         enemyFleets: [],
         distance: () => 10,
       })
-    ).toEqual([]);
+    ).toThrow('脚本语法');
+
+    // Wrapper-breakout payload fails syntax validation safely
+    await expect(
+      createIsolatedBot(
+        'breakout',
+        'Breakout',
+        `function decideOrders(){ return []; } }; return 'pwned'; //`
+      )
+    ).rejects.toThrow('脚本语法');
+
+    // Host-escape attempts are blocked
+    for (const payload of [
+      `function decideOrders(){ return globalThis; }`,
+      `function decideOrders(){ return ({}).constructor; }`,
+      `function decideOrders(){ return fetch('https://evil.example'); }`,
+      `function decideOrders(){ return WebAssembly; }`,
+      `function decideOrders(){ return []; }\0`,
+    ]) {
+      expect(validateCustomScript(payload).ok).toBe(false);
+    }
   });
 
-  it('rolls random strategies and has 5 presets + 10 diverse community demo scripts', () => {
+  it('rolls random strategies and has 5 presets + 10 diverse community demo scripts', async () => {
     expect(STRATEGY_PRESETS).toHaveLength(5);
     expect(COMMUNITY_DEMO_SCRIPTS).toHaveLength(10);
 
@@ -208,9 +245,8 @@ describe('customBot', () => {
       expect(script.elo).toBeLessThanOrEqual(1440);
       if (script.mode === 'js') {
         expect(validateCustomScript(script.code ?? '').ok).toBe(true);
-        const compiled = compileCustomBot(script.id, script.name, script.code ?? '');
-        expect(compiled.error).toBeNull();
-        expect(compiled.bot).not.toBeNull();
+        const compiled = await createIsolatedBot(script.id, script.name, script.code ?? '');
+        expect(compiled.info.id).toBe(script.id);
       }
     }
 

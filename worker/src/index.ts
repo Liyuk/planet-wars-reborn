@@ -108,6 +108,8 @@ const BLOCKED_IDENTIFIERS = [
   'cookie',
   'eval',
   'Function',
+  'AsyncFunction',
+  'GeneratorFunction',
   'constructor',
   '__proto__',
   'prototype',
@@ -119,6 +121,17 @@ const BLOCKED_IDENTIFIERS = [
   'Worker',
   'Proxy',
   'Reflect',
+  'WebAssembly',
+  'SharedArrayBuffer',
+  'Atomics',
+  'EventSource',
+  'SharedWorker',
+  'ServiceWorker',
+  'navigator',
+  'location',
+  'history',
+  'caches',
+  'crypto',
 ];
 
 const CORS_HEADERS: Record<string, string> = {
@@ -132,6 +145,7 @@ function jsonResponse(data: unknown, status = 200): Response {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
       ...CORS_HEADERS,
     },
   });
@@ -153,6 +167,9 @@ function validateScriptCode(code: unknown): { ok: boolean; error?: string } {
   }
   if (code.length > MAX_CODE_CHARS) {
     return { ok: false, error: `Script exceeds ${MAX_CODE_CHARS} character limit.` };
+  }
+  if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(code)) {
+    return { ok: false, error: 'Script contains forbidden control characters.' };
   }
   for (const ident of BLOCKED_IDENTIFIERS) {
     if (new RegExp(`\\b${ident}\\b`).test(code)) {

@@ -1,4 +1,3 @@
-import { getSafeSurplus, shipsNeededToCapture, simulatePlanetFuture } from './future';
 import type { Bot, BotGameView, Order, Planet } from './types';
 import type { UploadedScript } from '../utils/workerApi';
 
@@ -172,8 +171,8 @@ export function createStrategyBot(
     info: {
       id,
       name,
-      level: 4,
-      tagline: '自定义策略配置 AI',
+      level: 5,
+      tagline: '可视化策略 AI（上限 Lv.5）',
       description: `侵略 ${Math.round(cfg.aggression * 100)}% | 扩张 ${Math.round(cfg.expansion * 100)}% | 防御 ${Math.round(cfg.defense * 100)}%`,
       color: '#a78bfa',
     },
@@ -182,59 +181,50 @@ export function createStrategyBot(
       if (view.myPlanets.length === 0) return orders;
 
       const availableByPlanet = new Map<number, number>();
-      const futureAt5 = new Map<number, { owner: number; ships: number }>();
+      const incomingEnemyByPlanet = new Map<number, number>();
 
-      for (const p of view.planets) {
-        const timeline = simulatePlanetFuture(p, view.fleets, 8);
-        const step = timeline[Math.min(5, timeline.length - 1)];
-        futureAt5.set(p.id, { owner: step.owner, ships: step.ships });
+      for (const f of view.enemyFleets) {
+        incomingEnemyByPlanet.set(
+          f.destinationId,
+          (incomingEnemyByPlanet.get(f.destinationId) ?? 0) + f.ships
+        );
       }
 
-      for (const myP of view.myPlanets) {
-        const safe = getSafeSurplus(myP, view.fleets, 16);
-        const reserve = Math.floor(myP.growthRate * (0.5 + cfg.defense * 2.2));
-        const usable = Math.max(0, safe - reserve);
-        availableByPlanet.set(myP.id, usable);
+      for (const p of view.myPlanets) {
+        const incomingEnemy = incomingEnemyByPlanet.get(p.id) ?? 0;
+        const reserve = Math.floor(p.growthRate * (0.8 + cfg.defense * 1.8)) + 2;
+        const usable = Math.max(0, p.ships - incomingEnemy - reserve);
+        availableByPlanet.set(p.id, usable);
       }
 
-      // 1. Reinforce threatened allied planets if defense is valued
+      // 1. Basic allied defense: reinforce only if direct incoming enemy ships > p.ships + p.growthRate * 2
       if (cfg.defense >= 0.3 && view.myPlanets.length > 1) {
-        const threatened: Array<{ planet: Planet; deficit: number }> = [];
-        for (const myP of view.myPlanets) {
-          const timeline = simulatePlanetFuture(myP, view.fleets, 12);
-          const lossStep = timeline.find((s) => s.owner !== 1);
-          if (lossStep) {
-            threatened.push({ planet: myP, deficit: lossStep.ships + 3 });
-          }
-        }
+        for (const p of view.myPlanets) {
+          if (orders.length >= 6) break;
+          const incomingEnemy = incomingEnemyByPlanet.get(p.id) ?? 0;
+          if (incomingEnemy <= p.ships + p.growthRate * 2) continue;
 
-        for (const t of threatened) {
-          let needed = t.deficit;
-          const helpers = view.myPlanets
-            .filter((p) => p.id !== t.planet.id && (availableByPlanet.get(p.id) ?? 0) > 4)
-            .sort((a, b) => view.distance(a.id, t.planet.id) - view.distance(b.id, t.planet.id));
+          const needed = incomingEnemy - (p.ships + p.growthRate * 2) + 2;
+          const helper = view.myPlanets
+            .filter((h) => h.id !== p.id && (availableByPlanet.get(h.id) ?? 0) > 4)
+            .sort((a, b) => view.distance(a.id, p.id) - view.distance(b.id, p.id))[0];
 
-          for (const helper of helpers) {
-            if (needed <= 0 || orders.length >= 45) break;
+          if (helper) {
             const avail = availableByPlanet.get(helper.id) ?? 0;
             const maxSend = Math.floor(avail * cfg.sendRatio);
             const send = Math.min(needed, maxSend);
             if (send >= 3) {
-              orders.push({ sourceId: helper.id, destinationId: t.planet.id, ships: send });
+              orders.push({ sourceId: helper.id, destinationId: p.id, ships: send });
               availableByPlanet.set(helper.id, avail - send);
-              needed -= send;
             }
           }
         }
       }
 
-      // 2. Score target planets (neutral & enemy)
+      // 2. Basic target scoring using immediate stats
       const targets: Array<{ planet: Planet; score: number }> = [];
       for (const target of view.notMyPlanets) {
         const isEnemy = target.owner === 2;
-        const fut = futureAt5.get(target.id);
-        // Skip if our fleets already capture it soon
-        if (fut && fut.owner === 1) continue;
 
         let minDist = Infinity;
         for (const myP of view.myPlanets) {
@@ -243,9 +233,8 @@ export function createStrategyBot(
         }
         if (!Number.isFinite(minDist)) continue;
 
-        const baseValue = (target.growthRate + 1) * 14;
-        const costPenalty = target.ships + (isEnemy ? minDist * target.growthRate * 0.6 : 0) + 1;
-        let score = (baseValue / (costPenalty + 6)) * (14 / (minDist + 4));
+        let score =
+          (((target.growthRate + 1) * 12) / (target.ships + 8)) * (12 / (minDist + 4));
 
         if (isEnemy) {
           score *= 0.6 + cfg.aggression * 1.4;
@@ -253,7 +242,6 @@ export function createStrategyBot(
           score *= 0.5 + cfg.expansion * 1.5;
         }
 
-        // Sniping bonus if planet is currently weak or has enemy fleets fighting neutrals
         const incomingToTarget = view.fleets.some(
           (f) => f.destinationId === target.id && f.owner === 2
         );
@@ -266,37 +254,33 @@ export function createStrategyBot(
 
       targets.sort((a, b) => b.score - a.score);
 
-      // 3. Assign attacks to top targets
-      for (const { planet: target } of targets.slice(0, 8)) {
-        if (orders.length >= 45) break;
+      // 3. Dispatch cap: top 3 scored targets, at most 1 closest source planet per target
+      for (const { planet: target } of targets.slice(0, 3)) {
+        if (orders.length >= 6) break;
 
-        const sources = view.myPlanets
+        const src = view.myPlanets
           .filter((p) => (availableByPlanet.get(p.id) ?? 0) >= 4)
-          .sort((a, b) => view.distance(a.id, target.id) - view.distance(b.id, target.id));
+          .sort((a, b) => view.distance(a.id, target.id) - view.distance(b.id, target.id))[0];
 
-        for (const src of sources) {
-          if (orders.length >= 45) break;
-          const avail = availableByPlanet.get(src.id) ?? 0;
-          if (avail < 4) continue;
+        if (!src) continue;
 
-          const dist = view.distance(src.id, target.id);
-          const needed = shipsNeededToCapture(target, view.fleets, dist);
-          if (needed === null) break;
+        const avail = availableByPlanet.get(src.id) ?? 0;
+        const dist = view.distance(src.id, target.id);
+        const isEnemy = target.owner === 2;
+        const needed =
+          target.ships + 3 + (isEnemy ? Math.floor(dist * target.growthRate * 0.55) : 0);
 
-          const cap = Math.max(1, Math.floor(avail * cfg.sendRatio));
-          if (cap >= needed) {
-            const send = Math.min(avail, needed + Math.ceil(needed * 0.1));
+        const cap = Math.floor(avail * cfg.sendRatio);
+        if (cap >= needed) {
+          const send = Math.min(avail, needed);
+          if (send >= 1) {
             orders.push({ sourceId: src.id, destinationId: target.id, ships: send });
             availableByPlanet.set(src.id, avail - send);
-            break;
-          } else if (sources.length > 1 && cap >= Math.ceil(needed * 0.45)) {
-            orders.push({ sourceId: src.id, destinationId: target.id, ships: cap });
-            availableByPlanet.set(src.id, avail - cap);
           }
         }
       }
 
-      // 4. Frontline forwarding for rear planets
+      // 4. At most 1 light rear-to-frontline hop per turn when a rear planet has surplus >= 28
       if (cfg.frontline >= 0.35 && view.myPlanets.length > 1 && view.enemyPlanets.length > 0) {
         const distToNearestEnemy = (p: Planet) => {
           let best = Infinity;
@@ -308,9 +292,8 @@ export function createStrategyBot(
         };
 
         for (const rear of view.myPlanets) {
-          if (orders.length >= 50) break;
           const avail = availableByPlanet.get(rear.id) ?? 0;
-          if (avail < 10) continue;
+          if (avail < 28) continue;
 
           const rearDist = distToNearestEnemy(rear);
           let bestForward: Planet | null = null;
@@ -330,16 +313,17 @@ export function createStrategyBot(
           }
 
           if (bestForward) {
-            const send = Math.floor(avail * cfg.frontline * 0.55);
+            const send = Math.floor(avail * cfg.frontline * 0.45);
             if (send >= 4) {
               orders.push({ sourceId: rear.id, destinationId: bestForward.id, ships: send });
               availableByPlanet.set(rear.id, avail - send);
+              break;
             }
           }
         }
       }
 
-      return orders.slice(0, 50);
+      return orders;
     },
   };
 }
@@ -358,6 +342,8 @@ const BLOCKED_IDENTIFIERS = [
   'cookie',
   'eval',
   'Function',
+  'AsyncFunction',
+  'GeneratorFunction',
   'constructor',
   '__proto__',
   'prototype',
@@ -369,9 +355,21 @@ const BLOCKED_IDENTIFIERS = [
   'Worker',
   'Proxy',
   'Reflect',
+  'WebAssembly',
+  'SharedArrayBuffer',
+  'Atomics',
+  'EventSource',
+  'SharedWorker',
+  'ServiceWorker',
+  'navigator',
+  'location',
+  'history',
+  'caches',
+  'crypto',
 ] as const;
 
 const MAX_SCRIPT_LENGTH = 12000;
+const CONTROL_CHAR_PATTERN = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/;
 
 export function validateCustomScript(code: string): { ok: boolean; error: string | null } {
   if (typeof code !== 'string' || code.trim().length === 0) {
@@ -381,6 +379,12 @@ export function validateCustomScript(code: string): { ok: boolean; error: string
     return {
       ok: false,
       error: `脚本长度超出限制（${code.length}/${MAX_SCRIPT_LENGTH} 字符）。`,
+    };
+  }
+  if (CONTROL_CHAR_PATTERN.test(code)) {
+    return {
+      ok: false,
+      error: '脚本包含非法控制字符或空字节。',
     };
   }
 
@@ -395,130 +399,6 @@ export function validateCustomScript(code: string): { ok: boolean; error: string
   }
 
   return { ok: true, error: null };
-}
-
-function cloneBotView(view: BotGameView): BotGameView {
-  const planets = view.planets.map((p) => ({ ...p }));
-  const fleets = view.fleets.map((f) => ({ ...f }));
-  const myPlanets = planets.filter((p) => p.owner === 1);
-  const neutralPlanets = planets.filter((p) => p.owner === 0);
-  const enemyPlanets = planets.filter((p) => p.owner === 2);
-  const notMyPlanets = planets.filter((p) => p.owner !== 1);
-  const myFleets = fleets.filter((f) => f.owner === 1);
-  const enemyFleets = fleets.filter((f) => f.owner === 2);
-
-  return {
-    turn: view.turn,
-    maxTurns: view.maxTurns,
-    planets,
-    fleets,
-    myPlanets,
-    neutralPlanets,
-    enemyPlanets,
-    notMyPlanets,
-    myFleets,
-    enemyFleets,
-    distance: (sourceId: number, destinationId: number) =>
-      view.distance(sourceId, destinationId),
-  };
-}
-
-const SHADOW_GLOBALS = [
-  'window',
-  'document',
-  'globalThis',
-  'self',
-  'fetch',
-  'XMLHttpRequest',
-  'WebSocket',
-  'localStorage',
-  'sessionStorage',
-  'indexedDB',
-  'Function',
-  'process',
-  'require',
-  'postMessage',
-  'Worker',
-  'Proxy',
-  'Reflect',
-  'importScripts',
-  'setTimeout',
-  'setInterval',
-  'alert',
-  'confirm',
-  'prompt',
-] as const;
-
-export function compileCustomBot(
-  id: string,
-  name: string,
-  code: string
-): { bot: Bot | null; error: string | null } {
-  const validation = validateCustomScript(code);
-  if (!validation.ok) {
-    return { bot: null, error: validation.error };
-  }
-
-  let runner: (...args: unknown[]) => unknown;
-  try {
-    const wrappedBody = `"use strict";\n${code}\nif (typeof decideOrders === "function") {\n  return decideOrders(view);\n}\nreturn [];`;
-    runner = new Function('view', ...SHADOW_GLOBALS, wrappedBody) as (...args: unknown[]) => unknown;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return { bot: null, error: `语法编译错误: ${message}` };
-  }
-
-  const bot: Bot = {
-    info: {
-      id,
-      name,
-      level: 4,
-      tagline: '沙盒 JS 脚本 AI',
-      description: '由玩家编写并在安全沙盒中运行的自定义 JS 策略脚本。',
-      color: '#38bdf8',
-    },
-    decideOrders(view: BotGameView): Order[] {
-      try {
-        const clonedView = cloneBotView(view);
-        const undefinedArgs = SHADOW_GLOBALS.map(() => undefined);
-        const rawResult = runner(clonedView, ...undefinedArgs);
-        if (!Array.isArray(rawResult)) return [];
-
-        const validOrders: Order[] = [];
-        const maxOrders = Math.min(rawResult.length, 50);
-
-        for (let i = 0; i < maxOrders; i++) {
-          const item = rawResult[i] as Partial<Order> | null | undefined;
-          if (!item || typeof item !== 'object') continue;
-          const sourceId = item.sourceId;
-          const destinationId = item.destinationId;
-          const ships = typeof item.ships === 'number' ? Math.floor(item.ships) : NaN;
-
-          if (
-            !Number.isInteger(sourceId) ||
-            !Number.isInteger(destinationId) ||
-            sourceId === destinationId ||
-            !Number.isFinite(ships) ||
-            ships <= 0
-          ) {
-            continue;
-          }
-
-          validOrders.push({
-            sourceId: sourceId as number,
-            destinationId: destinationId as number,
-            ships,
-          });
-        }
-
-        return validOrders;
-      } catch {
-        return [];
-      }
-    },
-  };
-
-  return { bot, error: null };
 }
 
 export interface StarterScriptTemplate {

@@ -27,4 +27,22 @@ describe('isolated workshop scripts', () => {
     const bot = await createIsolatedBot('loop', 'Loop', 'function decideOrders() { while (true) {} }');
     expect(() => bot.decideOrders(view)).toThrow('资源限制');
   });
+
+  it('rejects wrapper-breakout payloads safely', async () => {
+    const payload = `function decideOrders(){ return []; } }; return 'pwned'; //`;
+    await expect(createIsolatedBot('breakout', 'Breakout', payload)).rejects.toThrow('脚本语法');
+  });
+
+  it('blocks host-escape attempts via validateCustomScript and QuickJS isolation', async () => {
+    const escapedPayloads = [
+      `function decideOrders(){ return globalThis; }`,
+      `function decideOrders(){ return ({}).constructor; }`,
+      `function decideOrders(){ return fetch('https://evil.example'); }`,
+      `function decideOrders(){ return WebAssembly; }`,
+      `function decideOrders(){ return []; }\0`,
+    ];
+    for (const payload of escapedPayloads) {
+      await expect(createIsolatedBot('escape', 'Escape', payload)).rejects.toThrow();
+    }
+  });
 });
