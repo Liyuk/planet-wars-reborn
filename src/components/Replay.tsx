@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { MatchResult } from '../core/engine';
 import type { FleetSkinId, PlanetSkinId, ThemeId } from '../core/progression';
 import type { TurnSnapshot } from '../core/types';
+import type { SpireTopology } from '../core/roguelike';
 import type { Preset } from './gameSetup';
 import { useI18n } from '../utils/i18n';
 import { outcomeLabel } from './Controls';
@@ -36,6 +37,7 @@ export interface ReplayProps {
   red: string;
   preset: Preset;
   cosmetics: Cosmetics;
+  topology?: SpireTopology;
   isLive?: boolean;
   isComplete?: boolean;
   autoStart?: boolean;
@@ -52,6 +54,7 @@ export function Replay({
   red,
   preset,
   cosmetics,
+  topology,
   isLive = false,
   isComplete,
   autoStart = false,
@@ -143,7 +146,7 @@ export function Replay({
           <span className="eyebrow">{isLive ? (complete ? t('LIVE · 已终局', 'LIVE · Finished') : t('LIVE · 实时演算', 'LIVE · Simulating')) : 'VS'}</span>
           <span className="red">{red}</span>
         </div>
-        <SpaceCanvas {...cosmetics} snapshot={snapshot} preset={preset} animate={animated} turnMs={turnMs} />
+        <SpaceCanvas {...cosmetics} snapshot={snapshot} preset={preset} topology={topology} animate={animated} turnMs={turnMs} />
         <div className="transport">
           <label className="scrubber">
             <span>

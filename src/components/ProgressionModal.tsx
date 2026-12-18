@@ -285,6 +285,7 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
           <span className="power-badge mono" title={t('PVP 战力值', 'PvP Combat Power')}>
             {t('PVP 战力值', 'PvP Power')} <b className="red">{pvpBadgeValue}</b>
           </span>
+          <span className="power-pill mono">{t('⚔️ 爬塔最高', '⚔️ Spire Best')} F{state.highestSpireFloor}/20</span>
           <span className="mono">{state.xp} {next ? `/ ${next.minXp}` : ''} XP</span>
         </div>
       </div>

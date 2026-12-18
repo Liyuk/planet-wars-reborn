@@ -6,6 +6,7 @@ import {
   createInitialState,
   DEFAULT_MAX_TURNS,
   planetDistance,
+  stepTurn,
 } from './engine';
 import { createRng, getMapByPreset, MAP_PRESETS } from './mapGenerator';
 import type {
@@ -747,6 +748,8 @@ export function rollRelicDraft(ownedRelicIds: readonly string[], seed: number): 
 // Battle State & Turn Engine (Roguelike wrapper around core types)
 // ============================================================================
 
+export type HazardMode = 'none' | 'asteroid' | 'blackhole';
+
 export interface SpireTopology {
   blackHole?: { cx: number; cy: number; radius: number };
   asteroidBelt?: { cx: number; cy: number; radius: number; delayTurns: number; attritionRate: number };
@@ -845,11 +848,20 @@ export function getSpireRouteInfo(
 }
 
 export function createSpireBotView(state: RoguelikeBattleState, player: PlayerId): BotGameView {
-  const base = createBotView(state.game, player);
+  return createTopologyBotView(state.game, player, state.topology);
+}
+
+export function createTopologyBotView(
+  state: GameState,
+  player: PlayerId,
+  topology?: SpireTopology
+): BotGameView {
+  const base = createBotView(state, player);
+  if (!topology) return base;
   return {
     ...base,
     distance(a: number, b: number) {
-      const info = getSpireRouteInfo(state, a, b);
+      const info = getSpireRouteInfo({ game: state, topology }, a, b);
       return info.blocked ? Infinity : info.turns;
     },
   };
@@ -912,6 +924,89 @@ function pickHyperspaceLanes(
   }
 
   return lanes;
+}
+
+export function createTopologyForMode(
+  planets: readonly Planet[],
+  mode: HazardMode,
+  seed: number
+): SpireTopology | undefined {
+  if (mode === 'none') return undefined;
+  if (planets.length === 0) return { hyperspaceLanes: [] };
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of planets) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  const minDistFrom = (px: number, py: number) => {
+    let best = Infinity;
+    for (const p of planets) {
+      const d = Math.hypot(p.x - px, p.y - py);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+
+  const minDistToPlanet = minDistFrom(cx, cy);
+
+  if (mode === 'asteroid') {
+    const radius = Math.min(
+      minDistToPlanet * 0.85,
+      Math.max(1.8, Math.min(3.8, minDistToPlanet * 0.65))
+    );
+    const hyperspaceLanes = pickHyperspaceLanes(planets, 1, cx, cy, seed);
+    return {
+      asteroidBelt: {
+        cx,
+        cy,
+        radius,
+        delayTurns: 2,
+        attritionRate: 0.1,
+      },
+      hyperspaceLanes,
+    };
+  }
+
+  // 'blackhole': safe central blackHole + 1-2 symmetric hyperspaceLanes pairs
+  let bhCx = cx;
+  let bhCy = cy;
+  let bhMinDist = minDistToPlanet;
+  if (bhMinDist < 2.25) {
+    const offsets: Array<[number, number]> = [
+      [0, 3.2],
+      [0, -3.2],
+      [3.2, 0],
+      [-3.2, 0],
+      [2.5, 2.5],
+      [-2.5, -2.5],
+    ];
+    for (const [ox, oy] of offsets) {
+      const d = minDistFrom(cx + ox, cy + oy);
+      if (d > bhMinDist) {
+        bhMinDist = d;
+        bhCx = cx + ox;
+        bhCy = cy + oy;
+      }
+    }
+  }
+  const bhRadius = Math.min(bhMinDist * 0.72, Math.max(1.6, Math.min(3.5, bhMinDist * 0.72)));
+  const blackHole = { cx: bhCx, cy: bhCy, radius: bhRadius };
+  const laneCount = seed % 2 === 0 ? 2 : 1;
+  const hyperspaceLanes = pickHyperspaceLanes(planets, laneCount, cx, cy, seed, blackHole);
+
+  return {
+    blackHole,
+    hyperspaceLanes,
+  };
 }
 
 function buildStageTopology(
@@ -1502,3 +1597,109 @@ export function stepRoguelikeTurn(
 }
 
 export const stepSpireTurn = stepRoguelikeTurn;
+
+const EMPTY_RELIC_SET = new Set<string>();
+const EMPTY_WONDER_MAP = new Map<number, PlanetWonder>();
+
+export function stepTurnWithTopology(
+  state: GameState,
+  p1Orders: readonly Order[],
+  p2Orders: readonly Order[],
+  topology?: SpireTopology
+): GameState {
+  if (!topology) {
+    return stepTurn(state, p1Orders, p2Orders);
+  }
+  if (state.winner !== null) {
+    return state;
+  }
+
+  const planets = clonePlanets(state.planets);
+  const fleets = cloneFleets(state.fleets);
+  const nextFleetIdRef = { value: state.nextFleetId };
+
+  // 1. Departure (filters blocked orders, applies hyperspace half-time and asteroid delay/attrition)
+  applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, EMPTY_RELIC_SET, EMPTY_WONDER_MAP, topology);
+  applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, EMPTY_RELIC_SET, EMPTY_WONDER_MAP, topology);
+
+  // 2. Advancement
+  for (const p of planets) {
+    if (p.owner !== 0) {
+      p.ships += p.growthRate;
+    }
+  }
+  for (const f of fleets) {
+    f.turnsRemaining -= 1;
+  }
+
+  // 3. Arrival
+  const arrivingByPlanet = new Map<number, Fleet[]>();
+  const remainingFleets: Fleet[] = [];
+
+  for (const f of fleets) {
+    if (f.turnsRemaining <= 0) {
+      const list = arrivingByPlanet.get(f.destinationId);
+      if (list) list.push(f);
+      else arrivingByPlanet.set(f.destinationId, [f]);
+    } else {
+      remainingFleets.push(f);
+    }
+  }
+
+  for (const [planetId, arriving] of arrivingByPlanet.entries()) {
+    const planet = planets[planetId];
+    if (!planet) continue;
+
+    const forces: Record<Owner, number> = { 0: 0, 1: 0, 2: 0 };
+    forces[planet.owner] += planet.ships;
+    for (const f of arriving) {
+      forces[f.owner] += f.ships;
+    }
+
+    const entries: Array<{ owner: Owner; ships: number }> = [
+      { owner: 0 as Owner, ships: forces[0] },
+      { owner: 1 as Owner, ships: forces[1] },
+      { owner: 2 as Owner, ships: forces[2] },
+    ]
+      .filter((e) => e.ships > 0)
+      .sort((a, b) => b.ships - a.ships);
+
+    if (entries.length === 0) {
+      planet.ships = 0;
+    } else if (entries.length === 1) {
+      planet.owner = entries[0].owner;
+      planet.ships = entries[0].ships;
+    } else if (entries[0].ships === entries[1].ships) {
+      planet.ships = 0;
+    } else {
+      planet.owner = entries[0].owner;
+      planet.ships = entries[0].ships - entries[1].ships;
+    }
+  }
+
+  // 4. Endgame check
+  const nextTurn = state.turn + 1;
+  const stats = computeStats(planets, remainingFleets);
+
+  let winner: MatchWinner = null;
+  if (stats.p1Ships === 0 && stats.p2Ships === 0) {
+    winner = 'draw';
+  } else if (stats.p1Ships === 0) {
+    winner = 2;
+  } else if (stats.p2Ships === 0) {
+    winner = 1;
+  } else if (nextTurn >= state.maxTurns) {
+    if (stats.p1Ships > stats.p2Ships) winner = 1;
+    else if (stats.p2Ships > stats.p1Ships) winner = 2;
+    else winner = 'draw';
+  }
+
+  return {
+    turn: nextTurn,
+    maxTurns: state.maxTurns,
+    planets,
+    fleets: remainingFleets,
+    nextFleetId: nextFleetIdRef.value,
+    winner,
+  };
+}

@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createBotView, createInitialState, createSnapshot, stepTurn } from '../core/engine';
+import { createInitialState, createSnapshot } from '../core/engine';
+import {
+  createTopologyBotView,
+  createTopologyForMode,
+  getSpireRouteInfo,
+  stepTurnWithTopology,
+  type HazardMode,
+  type SpireTopology,
+} from '../core/roguelike';
 import {
   createCompactReplay,
   estimateReplayBytes,
@@ -21,7 +29,7 @@ import { Replay, type Cosmetics } from './Replay';
 import { SpaceCanvas } from './SpaceCanvas';
 import { WinRateBar } from './WinRateBar';
 
-interface MatchConfig { bot: Bot; preset: Preset; seed: number }
+interface MatchConfig { bot: Bot; preset: Preset; seed: number; topology?: SpireTopology }
 interface PlayProps {
   cosmetics: Cosmetics;
   opponent?: Bot;
@@ -57,7 +65,16 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
   const [botId, setBotId] = useState(ALL_BOTS[0].info.id);
   const [preset, setPreset] = useState<Preset>('random');
   const [seed, setSeed] = useState(2010);
-  const [config, setConfig] = useState<MatchConfig>(() => ({ bot: opponent ?? ALL_BOTS[0], preset, seed }));
+  const [hazardMode, setHazardMode] = useState<HazardMode>('none');
+  const [config, setConfig] = useState<MatchConfig>(() => {
+    const planets = makeMap(preset, seed);
+    return {
+      bot: opponent ?? ALL_BOTS[0],
+      preset,
+      seed,
+      topology: createTopologyForMode(planets, 'none', seed),
+    };
+  });
   const [initial] = useState(() => init(config));
   const [snapshot, setSnapshot] = useState(() => createSnapshot(initial));
   const [ratio, setRatio] = useState(0.5);
@@ -104,6 +121,15 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
       });
     return () => { cancelled = true; };
   }, [append, customScripts, pilotId, t]);
+  function makeConfig(bot: Bot, nextPreset: Preset, nextSeed: number, mode: HazardMode): MatchConfig {
+    const planets = makeMap(nextPreset, nextSeed);
+    return {
+      bot,
+      preset: nextPreset,
+      seed: nextSeed,
+      topology: createTopologyForMode(planets, mode, nextSeed),
+    };
+  }
   function begin(next: MatchConfig) {
     state.current = init(next); const frame = createSnapshot(state.current); history.current = [frame];
     queued.current = []; ordersLog.current = []; fleetMax.current = 0; behind.current = false;
@@ -123,10 +149,10 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
           append(t('蓝方脚本正在加载或编译失败。', 'Blue pilot script is loading or failed to compile.'));
           return;
         }
-        p1Orders = pilotBotRef.current.decideOrders(createBotView(previous, 1));
+        p1Orders = pilotBotRef.current.decideOrders(createTopologyBotView(previous, 1, config.topology));
       }
-      p2Orders = config.bot.decideOrders(createBotView(previous, 2));
-      next = stepTurn(previous, p1Orders, p2Orders);
+      p2Orders = config.bot.decideOrders(createTopologyBotView(previous, 2, config.topology));
+      next = stepTurnWithTopology(previous, p1Orders, p2Orders, config.topology);
     }
     catch (err) {
       setAuto(false);
@@ -195,6 +221,13 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
     for (const sourceId of new Set(sources)) {
       const p = state.current.planets[sourceId];
       if (sourceId === destinationId || p?.owner !== 1) continue;
+      if (config.topology) {
+        const route = getSpireRouteInfo({ game: state.current, topology: config.topology }, sourceId, destinationId);
+        if (route.blocked) {
+          append(t(`航线受阻：#${sourceId} → #${destinationId} 无法穿越黑洞禁飞区`, `Route blocked: #${sourceId} → #${destinationId} cannot cross black hole`));
+          continue;
+        }
+      }
       const reserved = next.reduce((n, o) => n + (o.sourceId === sourceId ? o.ships : 0), 0);
       const ships = Math.floor((p.ships - reserved) * sendRatio);
       if (ships > 0) next.push({ sourceId, destinationId, ships });
@@ -233,13 +266,20 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
       />
       <BotSelect label={t('红方对手', 'Red Opponent')} value={botId} onChange={setBotId} />
       <MapFields preset={preset} seed={seed} setPreset={setPreset} setSeed={setSeed}
-        onRandom={s => begin({ bot: getBotById(botId), preset: 'random', seed: s })} />
-      <button className="primary" onClick={() => begin({ bot: getBotById(botId), preset, seed })}>{t('部署新对局', 'Deploy Match')}</button></section>}
+        onRandom={s => begin(makeConfig(getBotById(botId), 'random', s, hazardMode))} />
+      <label>{t('星域地形', 'Sector Terrain')}
+        <select value={hazardMode} onChange={e => setHazardMode(e.target.value as HazardMode)}>
+          <option value="none">{t('经典 2010', 'Classic 2010')}</option>
+          <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
+          <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
+        </select>
+      </label>
+      <button className="primary" onClick={() => begin(makeConfig(getBotById(botId), preset, seed, hazardMode))}>{t('部署新对局', 'Deploy Match')}</button></section>}
     {replay && winner !== null ? <><button onClick={() => setReplay(false)}>{t('‹ 返回战果', '‹ Back to Report')}</button>
-      <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} /></> :
+      <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} topology={config.topology} /></> :
     <div className="game-layout"><section className="panel battle-panel">
       <div className="battle-title"><span className="blue">{t('玩家指挥部', 'Player Command')}</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>
-      <div className="battle-stage"><SpaceCanvas key={round} {...cosmetics} snapshot={snapshot} preset={config.preset} turnMs={auto ? 1000 / speed : 300}
+      <div className="battle-stage"><SpaceCanvas key={round} {...cosmetics} snapshot={snapshot} preset={config.preset} topology={config.topology} turnMs={auto ? 1000 / speed : 300}
         selected={selected} orders={orders} sendRatio={ratio} onSelect={winner === null ? select : undefined} onSend={send} />
       {winner !== null && showResult && <div className="result-overlay"><div className="panel"><p className="eyebrow">MISSION REPORT / T{snapshot.turn}</p><h2>{resultName(winner)}</h2>
         {reward && <><p className="blue">+{reward.xpGained} XP</p>{earnedPower !== null && <p className="mono">{t('获得 PVE 战力值：', 'Earned PvE Power: ')}<b className="blue">+{earnedPower}</b></p>}{reward.newlyUnlocked.map(a => <p key={a.id}>{a.icon} {a.name}</p>)}</>}

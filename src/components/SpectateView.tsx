@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   DEFAULT_MAX_TURNS,
-  createBotView,
   createInitialState,
   createSnapshot,
-  stepTurn,
   type MatchResult,
 } from '../core/engine';
+import {
+  createTopologyBotView,
+  createTopologyForMode,
+  stepTurnWithTopology,
+  type HazardMode,
+  type SpireTopology,
+} from '../core/roguelike';
 import { recordReplaySaved, recordSpectateMatch, type ProgressionUpdateResult } from '../core/progression';
 import {
   createCompactReplay,
@@ -32,6 +37,7 @@ interface LiveEngine {
   blueBot: Bot;
   redBot: Bot;
   state: GameState;
+  topology?: SpireTopology;
   orders: CompactReplay['orders'];
   blueTotalMs: number;
   redTotalMs: number;
@@ -47,6 +53,7 @@ interface SpectateSession {
   preset: Preset;
   maxTurns: number;
   snapshots: TurnSnapshot[];
+  topology?: SpireTopology;
   isComplete: boolean;
   replay: CompactReplay | null;
   matchResult?: MatchResult;
@@ -69,9 +76,12 @@ function createLiveSetup(
   config: SpectateConfig,
   sessionId: number,
   blueBot: Bot = getBotById(config.blueId),
-  redBot: Bot = getBotById(config.redId)
+  redBot: Bot = getBotById(config.redId),
+  hazardMode: HazardMode = 'none'
 ): { engine: LiveEngine; session: SpectateSession } {
-  const state = createInitialState(makeMap(config.preset, config.seed), DEFAULT_MAX_TURNS);
+  const planets = makeMap(config.preset, config.seed);
+  const topology = createTopologyForMode(planets, hazardMode, config.seed);
+  const state = createInitialState(planets, DEFAULT_MAX_TURNS);
   const initialSnapshot = createSnapshot(state);
 
   const engine: LiveEngine = {
@@ -79,6 +89,7 @@ function createLiveSetup(
     blueBot,
     redBot,
     state,
+    topology,
     orders: [],
     blueTotalMs: 0,
     redTotalMs: 0,
@@ -94,6 +105,7 @@ function createLiveSetup(
     preset: config.preset,
     maxTurns: state.maxTurns,
     snapshots: [initialSnapshot],
+    topology,
     isComplete: false,
     replay: null,
     telemetry: {
@@ -121,12 +133,12 @@ function advanceOneTurn(engine: LiveEngine): {
   const prev = engine.state;
   if (prev.winner !== null) return null;
 
-  const p1View = createBotView(prev, 1);
+  const p1View = createTopologyBotView(prev, 1, engine.topology);
   const t1Start = performance.now();
   const p1Orders = engine.blueBot.decideOrders(p1View);
   const blueMs = performance.now() - t1Start;
 
-  const p2View = createBotView(prev, 2);
+  const p2View = createTopologyBotView(prev, 2, engine.topology);
   const t2Start = performance.now();
   const p2Orders = engine.redBot.decideOrders(p2View);
   const redMs = performance.now() - t2Start;
@@ -137,7 +149,7 @@ function advanceOneTurn(engine: LiveEngine): {
     engine.orders.push({ t: prev.turn, p1: p1Tuples, p2: p2Tuples });
   }
 
-  const next = stepTurn(prev, p1Orders, p2Orders);
+  const next = stepTurnWithTopology(prev, p1Orders, p2Orders, engine.topology);
   engine.state = next;
   engine.blueTotalMs += blueMs;
   engine.redTotalMs += redMs;
@@ -215,6 +227,7 @@ export function SpectateView({
 }) {
   const { t } = useI18n();
   const [config, setConfig] = useState(initialConfig ?? defaults);
+  const [hazardMode, setHazardMode] = useState<HazardMode>('none');
   const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
   const [scriptError, setScriptError] = useState<string | null>(null);
   const sessionCounterRef = useRef(1);
@@ -242,14 +255,14 @@ export function SpectateView({
   }, []);
 
   const startLive = useCallback(
-    async (settings: SpectateConfig) => {
+    async (settings: SpectateConfig, mode: HazardMode = hazardMode) => {
       try {
         setScriptError(null);
         const [blueBot, redBot] = await Promise.all([
           resolveBotOrScript(settings.blueId, customScripts),
           resolveBotOrScript(settings.redId, customScripts),
         ]);
-        const setup = createLiveSetup(settings, sessionCounterRef.current++, blueBot, redBot);
+        const setup = createLiveSetup(settings, sessionCounterRef.current++, blueBot, redBot, mode);
         engineRef.current = setup.engine;
         setSession(setup.session);
         setSavedMsg(false);
@@ -257,7 +270,7 @@ export function SpectateView({
         setScriptError(err instanceof Error ? err.message : t('脚本编译失败。', 'Script compilation failed.'));
       }
     },
-    [customScripts, t]
+    [customScripts, hazardMode, t]
   );
 
   function startRandomClash() {
@@ -274,7 +287,7 @@ export function SpectateView({
       seed: newSeed(),
     };
     setConfig(nextConfig);
-    void startLive(nextConfig);
+    void startLive(nextConfig, hazardMode);
   }
 
   const handleStepForward = useCallback(() => {
@@ -441,9 +454,17 @@ export function SpectateView({
           seed={config.seed}
           setPreset={(preset) => setConfig((c) => ({ ...c, preset }))}
           setSeed={(seed) => setConfig((c) => ({ ...c, seed }))}
-          onRandom={(seed) => void startLive({ ...config, seed, preset: 'random' })}
+          onRandom={(seed) => void startLive({ ...config, seed, preset: 'random' }, hazardMode)}
         />
-        <button className="primary" onClick={() => void startLive(config)}>
+        <label>
+          {t('星域地形', 'Sector Terrain')}
+          <select value={hazardMode} onChange={(e) => setHazardMode(e.target.value as HazardMode)}>
+            <option value="none">{t('经典 2010', 'Classic 2010')}</option>
+            <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
+            <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
+          </select>
+        </label>
+        <button className="primary" onClick={() => void startLive(config, hazardMode)}>
           {t('▶ 开始实时对战', '▶ Start Live Match')}
         </button>
         <button onClick={startRandomClash}>{t('🎲 随机神仙打架', '🎲 Random AI Clash')}</button>
@@ -477,6 +498,7 @@ export function SpectateView({
             red={session.redName}
             preset={session.preset}
             cosmetics={cosmetics}
+            topology={session.topology}
             isLive
             isComplete={session.isComplete}
             autoStart
