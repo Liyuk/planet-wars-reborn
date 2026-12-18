@@ -644,6 +644,12 @@ footer {
   border-top: 1px solid var(--border-subtle);
 }
 
+.ratio-label {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .transport label:not(.scrubber) {
   align-items: start;
 }

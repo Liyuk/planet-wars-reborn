@@ -949,11 +949,32 @@ export function SpaceCanvas(props: Props) {
       };
       const leave = () => { setHover(undefined); setTooltip(null); };
       const context = (ev: Event) => ev.preventDefault();
+      const onWheel = (ev: WheelEvent) => {
+        ev.preventDefault();
+        if (ev.deltaY === 0) return;
+        const { x, y } = coordinates(ev);
+        const cam = cameraRef.current;
+        const prevZoom = cam.targetZoom;
+        const factor = ev.deltaY < 0 ? 1.12 : 1 / 1.12;
+        const nextZoom = Math.max(0.65, Math.min(2.5, Number((prevZoom * factor).toFixed(4))));
+        if (Math.abs(nextZoom - prevZoom) < 0.0001) return;
+        const ratio = nextZoom / prevZoom;
+        const maxPanX = Math.max(width * 0.35, 16 * fit * nextZoom);
+        const maxPanY = Math.max(height * 0.35, 16 * fit * nextZoom);
+        const nextPanX = (x - width / 2) * (1 - ratio) + cam.targetPanX * ratio;
+        const nextPanY = (y - height / 2) * (1 - ratio) + cam.targetPanY * ratio;
+        cam.targetZoom = nextZoom;
+        cam.targetPanX = Math.max(-maxPanX, Math.min(maxPanX, nextPanX));
+        cam.targetPanY = Math.max(-maxPanY, Math.min(maxPanY, nextPanY));
+        setZoom(nextZoom);
+        syncResetFlag();
+      };
       const events = new AbortController(), signal = events.signal;
       canvas.addEventListener('pointerdown', down, { signal }); canvas.addEventListener('pointermove', move, { signal });
       canvas.addEventListener('pointerup', end, { signal }); canvas.addEventListener('pointercancel', end, { signal });
       canvas.addEventListener('lostpointercapture', end, { signal });
       canvas.addEventListener('pointerleave', leave, { signal }); canvas.addEventListener('contextmenu', context, { signal });
+      node.addEventListener('wheel', onWheel, { signal, passive: false });
 
       function setHover(id: number | undefined, force = false) {
         if (hoverId === id && !force) return;
@@ -1340,7 +1361,7 @@ export function SpaceCanvas(props: Props) {
           background: 'transparent', color: zoom >= 2.399 ? '#475569' : '#e2e8f0',
           cursor: zoom >= 2.399 ? 'default' : 'pointer', fontSize: 15, fontWeight: 700,
         }}>+</button>
-      {(zoom > 1.001 || isPanned) && <button type="button" aria-label={t('重置视角', 'Reset camera')} title={t('重置缩放与位置', 'Reset zoom & pan')}
+      {(Math.abs(zoom - 1) > 0.001 || isPanned) && <button type="button" aria-label={t('重置视角', 'Reset camera')} title={t('重置缩放与位置', 'Reset zoom & pan')}
         onClick={handleResetCamera}
         style={{
           minWidth: 24, height: 24, padding: '0 5px', borderRadius: 999,
