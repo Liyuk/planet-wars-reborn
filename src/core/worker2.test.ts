@@ -296,6 +296,11 @@ describe('progression', () => {
       },
     };
 
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('offline in test');
+    }) as typeof fetch;
+
     try {
       const pve = recordPvEMatch({
         won: true,
@@ -352,6 +357,7 @@ describe('progression', () => {
       recordArenaRun();
       recordScriptUpload();
     } finally {
+      globalThis.fetch = prevFetch;
       if (prevStorage === undefined) {
         delete (globalThis as { localStorage?: Storage }).localStorage;
       } else {
@@ -383,6 +389,11 @@ describe('soundEngine & workerApi offline fallback', () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new Error('offline'));
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('offline in test');
+    }) as typeof fetch;
+
     try {
       expect(isWorkerConfigured()).toBe(false);
       const scripts = await fetchScripts();
@@ -434,6 +445,11 @@ describe('soundEngine & workerApi offline fallback', () => {
       }
       return new Response('{}', { status: 404 });
     });
+
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('offline in test');
+    }) as typeof fetch;
 
     try {
       const lb = await fetchLeaderboard();
@@ -560,6 +576,11 @@ describe('soundEngine & workerApi offline fallback', () => {
       },
     };
 
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('offline in test');
+    }) as typeof fetch;
+
     try {
       const firstUpload = await uploadScript({
         userId: 'usr_local_dup',
@@ -598,6 +619,7 @@ describe('soundEngine & workerApi offline fallback', () => {
       expect(manualUpdated?.userId).toBe('usr_local_dup_9');
       expect(loadUserProfile()?.userId).toBe('usr_local_dup_9');
     } finally {
+      globalThis.fetch = prevFetch;
       if (prevStorage === undefined) {
         delete (globalThis as { localStorage?: Storage }).localStorage;
       } else {
@@ -723,12 +745,18 @@ describe('compact replay', () => {
         return memStorage.size;
       },
     };
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('offline in test');
+    }) as typeof fetch;
+
     try {
       saveLocalReplay(replay);
       expect(loadLocalReplays()).toHaveLength(1);
       deleteLocalReplay(replay.id);
       expect(loadLocalReplays()).toHaveLength(0);
     } finally {
+      globalThis.fetch = prevFetch;
       if (prevStorage === undefined) {
         delete (globalThis as { localStorage?: Storage }).localStorage;
       } else {
