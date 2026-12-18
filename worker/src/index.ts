@@ -72,11 +72,21 @@ interface CompactReplayRecord {
   }>;
 }
 
+interface CloudProfileRecord {
+  userId: string;
+  token: string;
+  nickname: string;
+  progression: Record<string, unknown>;
+  updatedAt: number;
+}
+
 const SCRIPTS_KEY = 'scripts_v1';
 const LEADERBOARD_KEY = 'leaderboard_v1';
 const USERS_KEY = 'users_v1';
 const REPLAYS_KEY = 'replays_v1';
 const MAX_BODY_BYTES = 32768;
+const MAX_PROFILE_BODY_BYTES = 16 * 1024;
+const MAX_PROGRESSION_BYTES = 12 * 1024;
 const MAX_REPLAY_BYTES = 24 * 1024;
 const MAX_CODE_CHARS = 12000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -705,6 +715,89 @@ export default {
         const next = [replay, ...replays.filter((r) => r.id !== replay.id)].slice(0, 50);
         await env.PLANET_WARS_KV.put(REPLAYS_KEY, JSON.stringify(next));
         return jsonResponse({ ok: true, replay }, 201);
+      }
+
+      if (request.method === 'POST' && path === '/api/profile') {
+        const { data, error, status } = await readJsonBody<{
+          userId?: unknown;
+          token?: unknown;
+          nickname?: unknown;
+          progression?: unknown;
+        }>(request, MAX_PROFILE_BODY_BYTES);
+        if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
+          return jsonResponse({ ok: false, error: error ?? 'Invalid body.' }, status ?? 400);
+        }
+
+        const userId = sanitizeText(data.userId, 64);
+        const token = sanitizeText(data.token, 128);
+        const nickname = sanitizeText(data.nickname, 24);
+        if (!userId || !token) {
+          return jsonResponse({ ok: false, error: 'userId and token are required.' }, 400);
+        }
+
+        if (
+          !data.progression ||
+          typeof data.progression !== 'object' ||
+          Array.isArray(data.progression)
+        ) {
+          return jsonResponse({ ok: false, error: 'progression must be a plain object.' }, 400);
+        }
+        const progressionJson = JSON.stringify(data.progression);
+        if (new TextEncoder().encode(progressionJson).length > MAX_PROGRESSION_BYTES) {
+          return jsonResponse({ ok: false, error: 'Progression exceeds 12KB limit.' }, 413);
+        }
+
+        const key = `profile_v1:${userId}`;
+        const existing = (await env.PLANET_WARS_KV.get(key, 'json')) as CloudProfileRecord | null;
+        if (existing && typeof existing === 'object' && existing.token !== token) {
+          return jsonResponse({ ok: false, error: 'Token mismatch.' }, 403);
+        }
+
+        const updatedAt = Date.now();
+        const record: CloudProfileRecord = {
+          userId,
+          token,
+          nickname: nickname || existing?.nickname || 'Commander',
+          progression: data.progression as Record<string, unknown>,
+          updatedAt,
+        };
+        await env.PLANET_WARS_KV.put(key, JSON.stringify(record));
+        return jsonResponse({ ok: true, updatedAt }, 200);
+      }
+
+      if (request.method === 'POST' && path === '/api/profile/restore') {
+        const { data, error, status } = await readJsonBody<{
+          userId?: unknown;
+          token?: unknown;
+        }>(request, MAX_PROFILE_BODY_BYTES);
+        if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
+          return jsonResponse({ ok: false, error: error ?? 'Invalid body.' }, status ?? 400);
+        }
+
+        const userId = sanitizeText(data.userId, 64);
+        const token = sanitizeText(data.token, 128);
+        if (!userId || !token) {
+          return jsonResponse({ ok: false, error: 'userId and token are required.' }, 400);
+        }
+
+        const key = `profile_v1:${userId}`;
+        const existing = (await env.PLANET_WARS_KV.get(key, 'json')) as CloudProfileRecord | null;
+        if (!existing || typeof existing !== 'object') {
+          return jsonResponse({ ok: false, notFound: true, error: 'Profile not found.' }, 404);
+        }
+        if (existing.token !== token) {
+          return jsonResponse({ ok: false, error: 'Invalid token.' }, 403);
+        }
+
+        return jsonResponse(
+          {
+            ok: true,
+            nickname: existing.nickname,
+            progression: existing.progression,
+            updatedAt: existing.updatedAt,
+          },
+          200
+        );
       }
 
       return jsonResponse({ error: 'Not Found' }, 404);

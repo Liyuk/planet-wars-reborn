@@ -1,8 +1,9 @@
-import { lazy, Suspense, useCallback, useState, type CSSProperties } from 'react';
-import { loadUserProfile, loginOrRegister, logoutUser } from './core/auth';
-import { getRankForXp, loadProgression, PLAYER_COLORS, recordSpectateMatch, THEMES, type AchievementDef, type ProgressionUpdateResult } from './core/progression';
+import { lazy, Suspense, useCallback, useRef, useState, type CSSProperties } from 'react';
+import { exportUserToken, importUserToken, loadUserProfile, loginOrRegister, logoutUser, type UserProfile } from './core/auth';
+import { getRankForXp, loadProgression, mergeProgressionState, PLAYER_COLORS, recordSpectateMatch, THEMES, type AchievementDef, type ProgressionState, type ProgressionUpdateResult } from './core/progression';
 import { soundEngine } from './utils/sound';
 import { useI18n } from './utils/i18n';
+import { restoreCloudProfile, saveCloudProfile } from './utils/workerApi';
 import { AchievementToast } from './components/AchievementToast';
 import { ArenaView } from './components/ArenaView';
 import { CoopView } from './components/CoopView';
@@ -46,12 +47,30 @@ export default function App() {
   const [progress, setProgress] = useState(loadProgression);
   const [toasts, setToasts] = useState<AchievementDef[]>([]);
   const [spectate, setSpectate] = useState<SpectateConfig>();
+  const [syncStatus, setSyncStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [credFallback, setCredFallback] = useState<string | null>(null);
+  const [importText, setImportText] = useState('');
+  const lastCloudSyncRef = useRef(0);
   const dismiss = useCallback(() => setToasts(queue => queue.slice(1)), []);
-  const onProgress = useCallback((result: ProgressionUpdateResult) => {
-    setProgress(result.state);
-    setUser(loadUserProfile());
-    if (result.newlyUnlocked.length) setToasts(queue => [...queue, ...result.newlyUnlocked]);
+  const syncCloudSilent = useCallback((profile: UserProfile | null, nextState: ProgressionState) => {
+    if (!profile) return;
+    const now = Date.now();
+    if (now - lastCloudSyncRef.current < 5000) return;
+    lastCloudSyncRef.current = now;
+    void saveCloudProfile(profile, nextState).catch(() => {});
   }, []);
+  const onProgress = useCallback((result: ProgressionUpdateResult) => {
+    const nextUser = loadUserProfile();
+    setProgress(result.state);
+    setUser(nextUser);
+    syncCloudSilent(nextUser, result.state);
+    if (result.newlyUnlocked.length) setToasts(queue => [...queue, ...result.newlyUnlocked]);
+  }, [syncCloudSilent]);
+  const onEquip = useCallback((nextState: ProgressionState) => {
+    setProgress(nextState);
+    syncCloudSilent(user, nextState);
+  }, [user, syncCloudSilent]);
   const page = tabs.find(item => item.id === tab) ?? tabs[0];
   const tabText: Record<Tab, { title: string; detail: string }> = {
     play: {
@@ -99,7 +118,100 @@ export default function App() {
     '--blue': playerColorDef.hex,
     '--red': activeTheme.p2Hex,
   } as CSSProperties;
-  function login() { const profile = loadUserProfile() ?? user; setNickname(profile?.nickname ?? ''); setModal('login'); }
+  function login() {
+    const profile = loadUserProfile() ?? user;
+    setNickname(profile?.nickname ?? '');
+    setSyncStatus(null);
+    setCredFallback(null);
+    setModal('login');
+  }
+  async function handleSaveToCloud() {
+    if (!user || syncBusy) return;
+    setSyncBusy(true);
+    setSyncStatus(null);
+    try {
+      const res = await saveCloudProfile(user, progress);
+      if (res.ok) {
+        lastCloudSyncRef.current = Date.now();
+        setSyncStatus({ type: 'ok', text: t('已同步至云端存档。', 'Synced to cloud save.') });
+      } else {
+        setSyncStatus({ type: 'err', text: res.error ?? t('云端存档失败。', 'Cloud save failed.') });
+      }
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+  async function handleCopyCredentials() {
+    if (!user || syncBusy) return;
+    setSyncBusy(true);
+    setSyncStatus(null);
+    setCredFallback(null);
+    try {
+      const saveRes = await saveCloudProfile(user, progress);
+      if (saveRes.ok) {
+        lastCloudSyncRef.current = Date.now();
+      }
+      const exported = exportUserToken(user);
+      try {
+        await navigator.clipboard.writeText(exported);
+        setSyncStatus({
+          type: 'ok',
+          text: saveRes.ok
+            ? t('已先同步云端，并复制身份凭证到剪贴板！', 'Synced to cloud and copied credentials to clipboard!')
+            : t('已复制身份凭证到剪贴板（云端同步未完成，请留意网络）。', 'Copied credentials to clipboard (cloud sync skipped/failed).'),
+        });
+      } catch {
+        setCredFallback(exported);
+        setSyncStatus({
+          type: 'ok',
+          text: t('剪贴板受限，请手动复制下方身份凭证 JSON：', 'Clipboard unavailable. Please copy your credentials JSON below:'),
+        });
+      }
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+  async function handleImportCredentials() {
+    if (syncBusy) return;
+    const imported = importUserToken(importText.trim());
+    if (!imported) {
+      setSyncStatus({
+        type: 'err',
+        text: t('身份凭证 JSON 格式无效，请检查是否完整粘贴。', 'Invalid credentials JSON. Please check that the full JSON was pasted.'),
+      });
+      return;
+    }
+    setUser(imported);
+    setNickname(imported.nickname);
+    setSyncBusy(true);
+    setSyncStatus(null);
+    setCredFallback(null);
+    try {
+      const res = await restoreCloudProfile(imported);
+      if (res.ok && res.progression) {
+        const merged = mergeProgressionState(progress, res.progression);
+        setProgress(merged);
+        setImportText('');
+        setSyncStatus({
+          type: 'ok',
+          text: t('身份已导入，并成功恢复与合并云端 XP、成就、皮肤与爬塔进度！', 'Credentials imported and cloud XP, achievements, skins & spire progress restored!'),
+        });
+      } else if (res.notFound) {
+        setImportText('');
+        setSyncStatus({
+          type: 'ok',
+          text: t('身份已导入！云端暂无该账号存档，已保留本地进度。', 'Credentials imported! No cloud save found yet; local progress kept.'),
+        });
+      } else {
+        setSyncStatus({
+          type: 'err',
+          text: t(`身份已导入，但云端恢复失败：${res.error ?? '未知错误'}`, `Credentials imported, but cloud restore failed: ${res.error ?? 'Unknown error'}`),
+        });
+      }
+    } finally {
+      setSyncBusy(false);
+    }
+  }
   function activate(next: Tab) {
     if (next === tab) return;
     setSpectate(undefined); setTab(next); soundEngine.playClick();
@@ -141,20 +253,45 @@ export default function App() {
     {tab === 'spectate' && <SpectateView initialConfig={spectate} cosmetics={cosmetics} onProgress={onProgress} />}
     {tab === 'workshop' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载星海竞技场…', 'Loading Star Arena…')}</p>}><WorkshopView user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
     {tab === 'arena' && <ArenaView onProgress={onProgress} onSpectate={config => { onProgress(recordSpectateMatch()); setSpectate(config); setTab('spectate'); }} />}
-    {tab === 'profile' && <ProgressionModal asPage state={progress} onEquip={setProgress} />}
+    {tab === 'profile' && <ProgressionModal asPage state={progress} onEquip={onEquip} />}
     <footer><span>© 2026 <a href="https://github.com/Liyuk/planet-wars-reborn" target="_blank" rel="noopener noreferrer">Liyuk</a> · PLANET WARS REBORN</span><span>2010 GOOGLE AI CHALLENGE: PLANET WARS</span></footer>
   </main>
   {modal === 'login' && <Modal title={user ? t('指挥官档案', 'Commander Profile') : t('指挥官登录', 'Commander Login')} onClose={() => setModal(null)}>
     {user && <div className="identity-strip"><span>{t('当前身份：', 'Signed in as: ')}<b>{user.nickname}</b></span><span className="uid-badge mono">{shortUid(user.userId)}</span></div>}
     <div className="cloud-notice">
-      <p className="hint">{t('本地 uid、昵称与鉴权 token 保存在此浏览器的 localStorage 中。', 'Your local uid, nickname, and auth token are stored in this browser’s localStorage.')}</p>
-      <p className="hint">{t('当提交人机高分榜、上传脚本或进行异步 PvP 对战时，你的昵称、UID、脚本及胜/负/平/Elo 战绩会上传至 Cloudflare Worker 云端排行榜（离线匹配仅保留在本地）。', 'When submitting PvE scores, uploading scripts, or playing async PvP, your nickname, UID, script, and W/L/D/Elo stats sync to the Cloudflare Worker leaderboard (offline matches stay local).')}</p>
+      <p className="hint">{t('免邮箱/免密码轻量登录：昵称只是显示名，UID + 密钥（token）才是你的唯一身份；换新电脑直接输入相同昵称会生成新 UID（算新号）。', 'Passwordless lightweight login: Nickname is only a display name; UID + token is your unique identity. Entering the same nickname on a new device creates a brand new UID.')}</p>
+      <p className="hint">{t('换电脑如何继承账号：导出身份凭证（JSON）并在新电脑粘贴导入，即可认领同一云端身份，并自动同步恢复你的 XP、成就、皮肤与爬塔进度。', 'How to transfer your account: Export your Credentials (JSON) and paste them on your new device to claim the same cloud identity and automatically restore your XP, achievements, skins, and spire progress.')}</p>
     </div>
     <form onSubmit={ev => { ev.preventDefault(); setUser(loginOrRegister(nickname)); setModal(null); }}>
       <label>{t('指挥官昵称', 'Commander Nickname')}<input autoFocus required maxLength={24} value={nickname} onChange={ev => setNickname(ev.target.value)} /></label>
       <div className="controls form-fields"><button className="primary" type="submit">{user ? t('保存昵称', 'Save Nickname') : t('进入控制台', 'Enter Console')}</button>
         {user && <button type="button" onClick={() => { logoutUser(); setUser(null); setModal(null); }}>{t('退出登录', 'Log Out')}</button>}</div>
-    </form></Modal>}
+    </form>
+    {user && <div className="auth-sync-box">
+      <div className="controls">
+        <button type="button" disabled={syncBusy} onClick={handleSaveToCloud}>{t('☁️ 立即云端存档', '☁️ Save to Cloud')}</button>
+        <button type="button" disabled={syncBusy} onClick={handleCopyCredentials}>{t('📋 复制身份凭证', '📋 Copy Credentials')}</button>
+      </div>
+      {credFallback && <textarea className="mono" readOnly value={credFallback} onFocus={ev => ev.currentTarget.select()} />}
+    </div>}
+    <details className="auth-import-details">
+      <summary>{t('🔑 换设备导入凭证 / Import Credentials', '🔑 Import Credentials from Another Device')}</summary>
+      <div className="auth-import-body">
+        <textarea
+          className="mono"
+          placeholder={t('在此粘贴从旧设备复制的身份凭证 JSON…', 'Paste exported credentials JSON here…')}
+          value={importText}
+          onChange={ev => setImportText(ev.target.value)}
+        />
+        <div className="controls">
+          <button type="button" className="primary" disabled={syncBusy || !importText.trim()} onClick={handleImportCredentials}>
+            {t('导入并恢复云端存档', 'Import & Restore')}
+          </button>
+        </div>
+      </div>
+    </details>
+    {syncStatus && <p className={syncStatus.type === 'ok' ? 'hint blue' : 'hint red'} role="status">{syncStatus.text}</p>}
+  </Modal>}
   {modal === 'onboarding' && <OnboardingModal onClose={closeOnboarding} onStartMode={startFromOnboarding} />}
   {modal === 'rules' && <Modal title={t('星际交战规则', 'Galactic Engagement Rules')} onClose={() => setModal(null)}><ul className="rules">
     <li>{t('蓝方与红方同时下达舰队指令。舰队飞行时间是星球距离向上取整的回合数。', 'Blue and Red issue fleet orders simultaneously. Flight time equals the ceiling of Euclidean distance between planets.')}</li>

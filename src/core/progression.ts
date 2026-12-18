@@ -613,7 +613,7 @@ export const RANKS: RankDef[] = [
   { level: 6, title: '传说执政官', minXp: 3000, color: '#f43f5e' },
 ];
 
-function createDefaultState(): ProgressionState {
+export function createDefaultProgression(): ProgressionState {
   return {
     xp: 0,
     pvePower: 0,
@@ -643,6 +643,10 @@ function createDefaultState(): ProgressionState {
     playerColorId: 'cyan',
     backdropId: 'auto',
   };
+}
+
+function createDefaultState(): ProgressionState {
+  return createDefaultProgression();
 }
 
 function hasStorage(): boolean {
@@ -1118,4 +1122,119 @@ export function setSpaceBackdrop(id: BackdropId): ProgressionState {
     saveProgression(state);
   }
   return state;
+}
+
+export const saveProgressionState = saveProgression;
+
+function maxCounter(a: unknown, b: unknown, fallback = 0): number {
+  const va = typeof a === 'number' && Number.isFinite(a) ? Math.max(0, a) : fallback;
+  const vb = typeof b === 'number' && Number.isFinite(b) ? Math.max(0, b) : fallback;
+  return Math.max(va, vb);
+}
+
+function unionStringArray(a: unknown, b: unknown): string[] {
+  const arrA = Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : [];
+  const arrB = Array.isArray(b) ? b.filter((x): x is string => typeof x === 'string') : [];
+  return Array.from(new Set([...arrA, ...arrB]));
+}
+
+export function mergeProgressionState(
+  local: ProgressionState,
+  remote: Partial<ProgressionState>
+): ProgressionState {
+  const base = createDefaultProgression();
+  const safeRemote = remote && typeof remote === 'object' ? remote : {};
+
+  const unlockedThemes = unionStringArray(local.unlockedThemes, safeRemote.unlockedThemes).filter(
+    (t): t is ThemeId => t in THEMES
+  );
+  if (!unlockedThemes.includes('deep-space')) unlockedThemes.unshift('deep-space');
+
+  const unlockedSkins = unionStringArray(local.unlockedSkins, safeRemote.unlockedSkins).filter(
+    (s): s is FleetSkinId => s in FLEET_SKINS
+  );
+  if (!unlockedSkins.includes('chevron')) unlockedSkins.unshift('chevron');
+
+  const unlockedPlanetSkins = unionStringArray(
+    local.unlockedPlanetSkins,
+    safeRemote.unlockedPlanetSkins
+  ).filter((s): s is PlanetSkinId => s in PLANET_SKINS);
+  if (!unlockedPlanetSkins.includes('terrestrial')) unlockedPlanetSkins.unshift('terrestrial');
+
+  const merged: ProgressionState = {
+    ...base,
+    xp: maxCounter(local.xp, safeRemote.xp, base.xp),
+    pvePower: maxCounter(local.pvePower, safeRemote.pvePower, base.pvePower),
+    pvpPower: maxCounter(local.pvpPower, safeRemote.pvpPower, base.pvpPower),
+    wins: maxCounter(local.wins, safeRemote.wins, base.wins),
+    losses: maxCounter(local.losses, safeRemote.losses, base.losses),
+    draws: maxCounter(local.draws, safeRemote.draws, base.draws),
+    winStreak: maxCounter(local.winStreak, safeRemote.winStreak, base.winStreak),
+    spectateCount: maxCounter(local.spectateCount, safeRemote.spectateCount, base.spectateCount),
+    arenaRuns: maxCounter(local.arenaRuns, safeRemote.arenaRuns, base.arenaRuns),
+    scriptsUploaded: maxCounter(local.scriptsUploaded, safeRemote.scriptsUploaded, base.scriptsUploaded),
+    highestSpireFloor: maxCounter(
+      local.highestSpireFloor,
+      safeRemote.highestSpireFloor,
+      base.highestSpireFloor
+    ),
+    skillsUsed: maxCounter(local.skillsUsed, safeRemote.skillsUsed, base.skillsUsed),
+    dailyClears: maxCounter(local.dailyClears, safeRemote.dailyClears, base.dailyClears),
+    coopWins: maxCounter(local.coopWins, safeRemote.coopWins, base.coopWins),
+    coopReinforcements: maxCounter(
+      local.coopReinforcements,
+      safeRemote.coopReinforcements,
+      base.coopReinforcements
+    ),
+    replaysSaved: maxCounter(local.replaysSaved, safeRemote.replaysSaved, base.replaysSaved),
+    beatenBots: unionStringArray(local.beatenBots, safeRemote.beatenBots),
+    mapsPlayed: unionStringArray(local.mapsPlayed, safeRemote.mapsPlayed),
+    unlockedAchievements: unionStringArray(
+      local.unlockedAchievements,
+      safeRemote.unlockedAchievements
+    ),
+    unlockedThemes,
+    unlockedSkins,
+    unlockedPlanetSkins,
+    equippedTheme:
+      safeRemote.equippedTheme &&
+      safeRemote.equippedTheme in THEMES &&
+      unlockedThemes.includes(safeRemote.equippedTheme)
+        ? safeRemote.equippedTheme
+        : unlockedThemes.includes(local.equippedTheme)
+          ? local.equippedTheme
+          : base.equippedTheme,
+    equippedSkin:
+      safeRemote.equippedSkin &&
+      safeRemote.equippedSkin in FLEET_SKINS &&
+      unlockedSkins.includes(safeRemote.equippedSkin)
+        ? safeRemote.equippedSkin
+        : unlockedSkins.includes(local.equippedSkin)
+          ? local.equippedSkin
+          : base.equippedSkin,
+    equippedPlanetSkin:
+      safeRemote.equippedPlanetSkin &&
+      safeRemote.equippedPlanetSkin in PLANET_SKINS &&
+      unlockedPlanetSkins.includes(safeRemote.equippedPlanetSkin)
+        ? safeRemote.equippedPlanetSkin
+        : unlockedPlanetSkins.includes(local.equippedPlanetSkin)
+          ? local.equippedPlanetSkin
+          : base.equippedPlanetSkin,
+    playerColorId:
+      safeRemote.playerColorId && safeRemote.playerColorId in PLAYER_COLORS
+        ? safeRemote.playerColorId
+        : local.playerColorId in PLAYER_COLORS
+          ? local.playerColorId
+          : base.playerColorId,
+    backdropId:
+      safeRemote.backdropId && safeRemote.backdropId in SPACE_BACKDROPS
+        ? safeRemote.backdropId
+        : local.backdropId in SPACE_BACKDROPS
+          ? local.backdropId
+          : base.backdropId,
+  };
+
+  syncCosmeticUnlocks(merged);
+  saveProgressionState(merged);
+  return merged;
 }

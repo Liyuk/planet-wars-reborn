@@ -1,4 +1,5 @@
-import { loadUserProfile, sanitizeText, updateUserId } from '../core/auth';
+import { loadUserProfile, sanitizeText, updateUserId, type UserProfile } from '../core/auth';
+import type { ProgressionState } from '../core/progression';
 import {
   COMMUNITY_DEMO_SCRIPTS,
   normalizeStrategyConfig,
@@ -590,4 +591,91 @@ export async function submitPvEScore(input: SubmitScoreInput): Promise<Leaderboa
   const top = deduplicateLeaderboard(entries);
   saveLocalLeaderboard(top);
   return top;
+}
+
+export async function saveCloudProfile(
+  profile: UserProfile,
+  progression: ProgressionState
+): Promise<{ ok: boolean; updatedAt?: number; error?: string }> {
+  const baseUrl = getWorkerBaseUrl();
+  if (!baseUrl) {
+    return { ok: false, error: 'Cloud worker not configured.' };
+  }
+  try {
+    const res = await fetch(`${baseUrl}/api/profile`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        userId: profile.userId,
+        token: profile.token,
+        nickname: profile.nickname,
+        progression,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      updatedAt?: number;
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error ?? `Save failed (${res.status})` };
+    }
+    return { ok: true, updatedAt: data.updatedAt };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error.' };
+  }
+}
+
+export async function restoreCloudProfile(profile: UserProfile): Promise<{
+  ok: boolean;
+  progression?: Partial<ProgressionState>;
+  nickname?: string;
+  updatedAt?: number;
+  notFound?: boolean;
+  error?: string;
+}> {
+  const baseUrl = getWorkerBaseUrl();
+  if (!baseUrl) {
+    return { ok: false, error: 'Cloud worker not configured.' };
+  }
+  try {
+    const res = await fetch(`${baseUrl}/api/profile/restore`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        userId: profile.userId,
+        token: profile.token,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      progression?: Partial<ProgressionState>;
+      nickname?: string;
+      updatedAt?: number;
+      notFound?: boolean;
+      error?: string;
+    };
+    if (res.status === 404 || data.notFound) {
+      return {
+        ok: false,
+        notFound: true,
+        error: data.error ?? 'Profile not found.',
+      };
+    }
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error ?? `Restore failed (${res.status})` };
+    }
+    return {
+      ok: true,
+      nickname: data.nickname,
+      progression: data.progression,
+      updatedAt: data.updatedAt,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error.' };
+  }
 }

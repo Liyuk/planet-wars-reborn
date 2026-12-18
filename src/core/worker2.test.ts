@@ -40,7 +40,9 @@ import {
   FLEET_SKINS,
   RANKS,
   THEMES,
+  createDefaultProgression,
   getRankForXp,
+  mergeProgressionState,
   recordArenaRun,
   recordCoopReinforce,
   recordCoopWin,
@@ -1005,5 +1007,175 @@ describe('worker hardening', () => {
       expect(script.userId.startsWith('bot_')).toBe(true);
       expect(script.isBot).toBe(true);
     }
+  });
+
+  it('supports authenticated POST /api/profile and POST /api/profile/restore with 403/404 handling', async () => {
+    const env = createMockEnv();
+
+    // 404 when profile does not exist
+    const missingRes = await workerHandler.fetch(
+      new Request('https://example.com/api/profile/restore', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.200',
+        },
+        body: JSON.stringify({
+          userId: 'usr_cloud_missing',
+          token: 'tok_cloud_123456',
+        }),
+      }),
+      env
+    );
+    expect(missingRes.status).toBe(404);
+    const missingData = (await missingRes.json()) as { ok: boolean; notFound?: boolean };
+    expect(missingData.ok).toBe(false);
+    expect(missingData.notFound).toBe(true);
+
+    // Save profile
+    const progression = {
+      ...createDefaultProgression(),
+      xp: 950,
+      wins: 12,
+      highestSpireFloor: 14,
+      unlockedAchievements: ['first-win', 'beat-lv4'],
+      equippedTheme: 'cyber-neon',
+    };
+    const saveRes = await workerHandler.fetch(
+      new Request('https://example.com/api/profile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.200',
+        },
+        body: JSON.stringify({
+          userId: 'usr_cloud_1',
+          token: 'tok_cloud_secret_1',
+          nickname: 'CloudCmdr',
+          progression,
+        }),
+      }),
+      env
+    );
+    expect(saveRes.status).toBe(200);
+    const saveData = (await saveRes.json()) as { ok: boolean; updatedAt?: number };
+    expect(saveData.ok).toBe(true);
+    expect(typeof saveData.updatedAt).toBe('number');
+
+    // Overwrite with wrong token -> 403
+    const mismatchSave = await workerHandler.fetch(
+      new Request('https://example.com/api/profile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.200',
+        },
+        body: JSON.stringify({
+          userId: 'usr_cloud_1',
+          token: 'tok_wrong',
+          nickname: 'Hacker',
+          progression,
+        }),
+      }),
+      env
+    );
+    expect(mismatchSave.status).toBe(403);
+
+    // Restore with wrong token -> 403
+    const mismatchRestore = await workerHandler.fetch(
+      new Request('https://example.com/api/profile/restore', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.200',
+        },
+        body: JSON.stringify({
+          userId: 'usr_cloud_1',
+          token: 'tok_wrong',
+        }),
+      }),
+      env
+    );
+    expect(mismatchRestore.status).toBe(403);
+
+    // Restore with valid token -> 200
+    const restoreRes = await workerHandler.fetch(
+      new Request('https://example.com/api/profile/restore', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.200',
+        },
+        body: JSON.stringify({
+          userId: 'usr_cloud_1',
+          token: 'tok_cloud_secret_1',
+        }),
+      }),
+      env
+    );
+    expect(restoreRes.status).toBe(200);
+    const restoreData = (await restoreRes.json()) as {
+      ok: boolean;
+      nickname?: string;
+      progression?: { xp?: number; highestSpireFloor?: number };
+      updatedAt?: number;
+    };
+    expect(restoreData.ok).toBe(true);
+    expect(restoreData.nickname).toBe('CloudCmdr');
+    expect(restoreData.progression?.xp).toBe(950);
+    expect(restoreData.progression?.highestSpireFloor).toBe(14);
+    expect(restoreData.updatedAt).toBe(saveData.updatedAt);
+  });
+
+  it('merges local and remote progression via mergeProgressionState', () => {
+    const local = {
+      ...createDefaultProgression(),
+      xp: 300,
+      wins: 5,
+      losses: 2,
+      highestSpireFloor: 4,
+      unlockedAchievements: ['first-win'],
+      unlockedThemes: ['deep-space', 'cyber-neon'] as Array<'deep-space' | 'cyber-neon'>,
+      beatenBots: ['random'],
+      mapsPlayed: ['classic-ring'],
+      equippedTheme: 'deep-space' as const,
+      playerColorId: 'cyan' as const,
+    };
+    const remote = {
+      xp: 900,
+      wins: 3,
+      losses: 7,
+      highestSpireFloor: 12,
+      coopWins: 2,
+      unlockedAchievements: ['beat-lv4', 'first-win'],
+      unlockedThemes: ['solar-gold'] as Array<'solar-gold'>,
+      unlockedPlanetSkins: ['crystal-core'] as Array<'crystal-core'>,
+      beatenBots: ['overlord'],
+      mapsPlayed: ['twin-bridges'],
+      equippedTheme: 'solar-gold' as const,
+      equippedPlanetSkin: 'crystal-core' as const,
+      playerColorId: 'gold' as const,
+      backdropId: 'event-horizon' as const,
+    };
+
+    const merged = mergeProgressionState(local, remote);
+    expect(merged.xp).toBe(900);
+    expect(merged.wins).toBe(5);
+    expect(merged.losses).toBe(7);
+    expect(merged.highestSpireFloor).toBe(12);
+    expect(merged.coopWins).toBe(2);
+    expect(merged.unlockedAchievements).toEqual(expect.arrayContaining(['first-win', 'beat-lv4']));
+    expect(merged.unlockedThemes).toEqual(
+      expect.arrayContaining(['deep-space', 'cyber-neon', 'solar-gold'])
+    );
+    expect(merged.unlockedPlanetSkins).toEqual(
+      expect.arrayContaining(['terrestrial', 'crystal-core'])
+    );
+    expect(merged.beatenBots).toEqual(expect.arrayContaining(['random', 'overlord']));
+    expect(merged.mapsPlayed).toEqual(expect.arrayContaining(['classic-ring', 'twin-bridges']));
+    expect(merged.equippedTheme).toBe('solar-gold');
+    expect(merged.equippedPlanetSkin).toBe('crystal-core');
+    expect(merged.playerColorId).toBe('gold');
+    expect(merged.backdropId).toBe('event-horizon');
   });
 });
