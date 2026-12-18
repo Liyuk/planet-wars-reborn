@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, PLANET_SKINS, RANKS, THEMES, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
+import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, PLANET_SKINS, RANKS, THEMES, type AchievementCategory, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
 import { useI18n } from '../utils/i18n';
 import { fetchLeaderboard, fetchScripts, isWorkerConfigured, type LeaderboardEntry, type UploadedScript } from '../utils/workerApi';
 import { ALL_BOTS } from './gameSetup';
@@ -97,6 +97,7 @@ function PlanetSkinPreview({ skinId, color }: { skinId: PlanetSkinId; color: str
 export function ProgressionModal({ state, onEquip, onClose }: { state: ProgressionState; onEquip: (state: ProgressionState) => void; onClose: () => void }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<'progress' | 'pve' | 'pvp'>('progress');
+  const [achCategory, setAchCategory] = useState<'all' | AchievementCategory>('all');
   const [pveList, setPveList] = useState<LeaderboardEntry[] | null>(null);
   const [pveError, setPveError] = useState(false);
   const [pvpList, setPvpList] = useState<UploadedScript[] | null>(null);
@@ -233,12 +234,28 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
           <span className="mono blue">{achPct}%</span>
         </div>
         <progress aria-label={t('成就完成进度', 'Achievement Progress')} value={achDone} max={achTotal} />
-        <div className="achievement-grid">{ACHIEVEMENTS.map(a => {
+        <div className="segmented controls" role="group" aria-label={t('成就分类筛选', 'Achievement Category Filter')} style={{ flexWrap: 'wrap' }}>
+          {(
+            [
+              ['all', t('全部', 'All')],
+              ['battle', t('经典对战', 'Battle')],
+              ['mastery', t('宗师试炼', 'Mastery')],
+              ['roguelike', t('星海肉鸽', 'Roguelike')],
+              ['coop', t('2v2合作', '2v2 Co-op')],
+              ['community', t('探索社区', 'Community')],
+            ] as const
+          ).map(([catId, label]) => (
+            <button key={catId} aria-pressed={achCategory === catId} onClick={() => setAchCategory(catId)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="achievement-grid">{ACHIEVEMENTS.filter(a => achCategory === 'all' || a.category === achCategory).map(a => {
           const earned = state.unlockedAchievements.includes(a.id);
           return (
             <article className={earned ? 'earned' : ''} key={a.id}>
-              <b>{a.icon} {a.name}</b>
-              <p>{a.description}</p>
+              <b>{a.icon} {t(a.name, a.nameEn)}</b>
+              <p>{t(a.description, a.descriptionEn)}</p>
               <small>{earned ? t('已达成', 'Unlocked') : t('未解锁', 'Locked')} · +{a.xpReward} XP</small>
             </article>
           );

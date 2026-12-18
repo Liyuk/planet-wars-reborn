@@ -29,10 +29,15 @@ export interface PlanetSkinDef {
   unlockHintEn: string;
 }
 
+export type AchievementCategory = 'battle' | 'mastery' | 'roguelike' | 'coop' | 'community';
+
 export interface AchievementDef {
   id: string;
+  category: AchievementCategory;
   name: string;
+  nameEn: string;
   description: string;
+  descriptionEn: string;
   xpReward: number;
   icon: string;
 }
@@ -51,9 +56,16 @@ export interface ProgressionState {
   wins: number;
   losses: number;
   draws: number;
+  winStreak: number;
   spectateCount: number;
   arenaRuns: number;
   scriptsUploaded: number;
+  highestSpireFloor: number;
+  skillsUsed: number;
+  dailyClears: number;
+  coopWins: number;
+  coopReinforcements: number;
+  replaysSaved: number;
   beatenBots: string[];
   mapsPlayed: string[];
   unlockedAchievements: string[];
@@ -186,89 +198,314 @@ export const PLANET_SKINS: Record<PlanetSkinId, PlanetSkinDef> = {
 };
 
 export const ACHIEVEMENTS: AchievementDef[] = [
+  // Battle (8)
   {
     id: 'first-win',
+    category: 'battle',
     name: '初露锋芒',
+    nameEn: 'First Blood',
     description: '在 PvE 对战中取得首场胜利',
+    descriptionEn: 'Win your first PvE match',
     xpReward: 100,
     icon: '🏆',
   },
   {
+    id: 'win-streak-3',
+    category: 'battle',
+    name: '三连捷报',
+    nameEn: 'Hat Trick',
+    description: '在 PvE 对战中取得 3 连胜',
+    descriptionEn: 'Win 3 PvE matches in a row',
+    xpReward: 150,
+    icon: '🔥',
+  },
+  {
+    id: 'win-streak-5',
+    category: 'battle',
+    name: '连战连捷',
+    nameEn: 'Unstoppable',
+    description: '在 PvE 对战中取得 5 连胜',
+    descriptionEn: 'Win 5 PvE matches in a row',
+    xpReward: 250,
+    icon: '💫',
+  },
+  {
     id: 'blitz-40',
+    category: 'battle',
     name: '闪电战',
+    nameEn: 'Blitzkrieg',
     description: '在 40 回合内闪电击败对手',
+    descriptionEn: 'Win a match within 40 turns',
     xpReward: 150,
     icon: '⚡',
   },
   {
+    id: 'blitz-25',
+    category: 'battle',
+    name: '光速突袭',
+    nameEn: 'Lightspeed Strike',
+    description: '在 25 回合内极速击败对手',
+    descriptionEn: 'Win a match within 25 turns',
+    xpReward: 240,
+    icon: '☄️',
+  },
+  {
     id: 'fleet-100',
+    category: 'battle',
     name: '百舰齐发',
+    nameEn: 'Armada',
     description: '单支舰队规模达到 100 艘以上',
+    descriptionEn: 'Launch a single fleet of 100+ ships',
     xpReward: 120,
     icon: '🚀',
   },
   {
     id: 'galaxy-80',
+    category: 'battle',
     name: '星海霸主',
+    nameEn: 'Galactic Hegemony',
     description: '获胜时占领全图 80% 以上星球',
+    descriptionEn: 'Win while controlling 80%+ of all planets',
     xpReward: 150,
     icon: '🌌',
   },
   {
+    id: 'comeback',
+    category: 'battle',
+    name: '绝地翻盘',
+    nameEn: 'Against All Odds',
+    description: '在一度处于劣势的情况下逆转取胜',
+    descriptionEn: 'Win a match after falling behind in ships',
+    xpReward: 220,
+    icon: '🛡️',
+  },
+
+  // Mastery (7)
+  {
     id: 'beat-lv4',
+    category: 'mastery',
     name: '战术大师',
+    nameEn: 'Tactician',
     description: '击败 Lv.4 及以上 AI 对手',
+    descriptionEn: 'Defeat a Lv.4+ AI opponent',
     xpReward: 200,
     icon: '🎖️',
   },
   {
     id: 'beat-lv5',
+    category: 'mastery',
     name: '深空统帅',
+    nameEn: 'Deep Space Marshal',
     description: '击败 Lv.5 及以上 AI 对手',
+    descriptionEn: 'Defeat a Lv.5+ AI opponent',
     xpReward: 300,
     icon: '👑',
   },
   {
     id: 'beat-lv6',
-    name: '终极征服者',
-    description: '击败 Lv.6 最高难度 AI 对手',
-    xpReward: 500,
+    category: 'mastery',
+    name: '星区征服者',
+    nameEn: 'Sector Conqueror',
+    description: '击败 Lv.6 及以上 AI 对手',
+    descriptionEn: 'Defeat a Lv.6+ AI opponent',
+    xpReward: 400,
     icon: '💎',
   },
   {
+    id: 'beat-lv7',
+    category: 'mastery',
+    name: '奇点破局者',
+    nameEn: 'Singularity Breaker',
+    description: '击败 Lv.7 及以上 AI 对手',
+    descriptionEn: 'Defeat a Lv.7+ AI opponent',
+    xpReward: 500,
+    icon: '🌀',
+  },
+  {
+    id: 'beat-lv8',
+    category: 'mastery',
+    name: '神谕克星',
+    nameEn: 'Oracle Slayer',
+    description: '击败 Lv.8 及以上 AI 对手',
+    descriptionEn: 'Defeat a Lv.8+ AI opponent',
+    xpReward: 650,
+    icon: '🔱',
+  },
+  {
+    id: 'beat-lv9',
+    category: 'mastery',
+    name: '终极执政官',
+    nameEn: 'Apex Archon',
+    description: '击败 Lv.9 最高难度 AI 对手',
+    descriptionEn: 'Defeat a Lv.9 Apex AI opponent',
+    xpReward: 800,
+    icon: '🌠',
+  },
+  {
+    id: 'power-2000',
+    category: 'mastery',
+    name: '战力破两千',
+    nameEn: '2000+ Power',
+    description: 'PvE 最高战力值达到 2000 以上',
+    descriptionEn: 'Reach 2000+ PvE Combat Power',
+    xpReward: 350,
+    icon: '💠',
+  },
+
+  // Roguelike (6)
+  {
+    id: 'spire-act1',
+    category: 'roguelike',
+    name: '初入星塔',
+    nameEn: 'Spire Act I',
+    description: '在星海爬塔中通关第 5 层',
+    descriptionEn: 'Clear Floor 5 in Cosmic Spire',
+    xpReward: 150,
+    icon: '🏔️',
+  },
+  {
+    id: 'spire-act2',
+    category: 'roguelike',
+    name: '星渊行者',
+    nameEn: 'Spire Act II',
+    description: '在星海爬塔中通关第 10 层',
+    descriptionEn: 'Clear Floor 10 in Cosmic Spire',
+    xpReward: 250,
+    icon: '🧭',
+  },
+  {
+    id: 'spire-act3',
+    category: 'roguelike',
+    name: '星海登阶',
+    nameEn: 'Spire Act III',
+    description: '在星海爬塔中通关第 15 层',
+    descriptionEn: 'Clear Floor 15 in Cosmic Spire',
+    xpReward: 400,
+    icon: '🗡️',
+  },
+  {
+    id: 'spire-clear',
+    category: 'roguelike',
+    name: '星海登顶',
+    nameEn: 'Spire Conqueror',
+    description: '通关星海爬塔全部 20 层',
+    descriptionEn: 'Clear all 20 floors of Cosmic Spire',
+    xpReward: 700,
+    icon: '🏯',
+  },
+  {
+    id: 'skill-master',
+    category: 'roguelike',
+    name: '战术大师·技能',
+    nameEn: 'Skill Virtuoso',
+    description: '在肉鸽模式中累计释放 5 次指挥官技能',
+    descriptionEn: 'Use Commander Skills 5 times in Roguelike',
+    xpReward: 140,
+    icon: '✨',
+  },
+  {
+    id: 'daily-clear',
+    category: 'roguelike',
+    name: '每日试炼官',
+    nameEn: 'Daily Challenger',
+    description: '完成 1 次每日挑战胜利',
+    descriptionEn: 'Win a Daily Challenge match',
+    xpReward: 200,
+    icon: '📅',
+  },
+
+  // Co-op (3)
+  {
+    id: 'coop-first-win',
+    category: 'coop',
+    name: '同盟首胜',
+    nameEn: 'Allied Victory',
+    description: '在 2v2 合作模式中取得首场胜利',
+    descriptionEn: 'Win your first 2v2 Co-op match',
+    xpReward: 150,
+    icon: '🤝',
+  },
+  {
+    id: 'coop-ally-reinforce',
+    category: 'coop',
+    name: '驰援友军',
+    nameEn: 'Wingman',
+    description: '在 2v2 模式中向友军星球派遣增援舰队',
+    descriptionEn: 'Send reinforcement fleets to an ally planet in 2v2',
+    xpReward: 100,
+    icon: '🛸',
+  },
+  {
+    id: 'coop-veteran',
+    category: 'coop',
+    name: '黄金搭档',
+    nameEn: 'Co-op Veteran',
+    description: '在 2v2 合作模式中累计取得 3 场胜利',
+    descriptionEn: 'Win 3 matches in 2v2 Co-op mode',
+    xpReward: 280,
+    icon: '🌟',
+  },
+
+  // Community (6)
+  {
+    id: 'explorer',
+    category: 'community',
+    name: '星图探索家',
+    nameEn: 'Star Explorer',
+    description: '在至少 5 种不同地图上完成对战',
+    descriptionEn: 'Play matches on at least 5 different maps',
+    xpReward: 140,
+    icon: '🗺️',
+  },
+  {
+    id: 'cartographer',
+    category: 'community',
+    name: '全图制图师',
+    nameEn: 'Grand Cartographer',
+    description: '在至少 12 种不同地图上完成对战',
+    descriptionEn: 'Play matches on at least 12 different maps',
+    xpReward: 320,
+    icon: '🌐',
+  },
+  {
     id: 'cyber-watcher',
+    category: 'community',
     name: '赛博观察者',
+    nameEn: 'Cyber Watcher',
     description: '观战至少 1 场 AI vs AI 对局',
+    descriptionEn: 'Spectate at least 1 AI vs AI match',
     xpReward: 80,
     icon: '👁️',
   },
   {
     id: 'arena-runner',
+    category: 'community',
     name: '天梯试炼',
+    nameEn: 'Arena Runner',
     description: '运行至少 1 次竞技场评测',
+    descriptionEn: 'Run at least 1 Local Arena tournament',
     xpReward: 100,
     icon: '⚔️',
   },
   {
-    id: 'explorer',
-    name: '星图探索家',
-    description: '在至少 3 种不同地图上完成对战',
-    xpReward: 120,
-    icon: '🗺️',
-  },
-  {
-    id: 'comeback',
-    name: '绝地翻盘',
-    description: '在一度处于劣势的情况下逆转取胜',
-    xpReward: 220,
-    icon: '🔥',
-  },
-  {
     id: 'script-author',
+    category: 'community',
     name: 'AI 造物主',
+    nameEn: 'Script Author',
     description: '创建并上传 1 个自定义策略或脚本',
+    descriptionEn: 'Create and publish a custom strategy or JS bot',
     xpReward: 150,
     icon: '🧠',
+  },
+  {
+    id: 'replay-collector',
+    category: 'community',
+    name: '战史典藏家',
+    nameEn: 'Replay Collector',
+    description: '保存至少 1 份紧凑战局录像',
+    descriptionEn: 'Save at least 1 compact battle replay',
+    xpReward: 100,
+    icon: '📼',
   },
 ];
 
@@ -289,9 +526,16 @@ function createDefaultState(): ProgressionState {
     wins: 0,
     losses: 0,
     draws: 0,
+    winStreak: 0,
     spectateCount: 0,
     arenaRuns: 0,
     scriptsUploaded: 0,
+    highestSpireFloor: 0,
+    skillsUsed: 0,
+    dailyClears: 0,
+    coopWins: 0,
+    coopReinforcements: 0,
+    replaysSaved: 0,
     beatenBots: [],
     mapsPlayed: [],
     unlockedAchievements: [],
@@ -332,10 +576,35 @@ export function loadProgression(): ProgressionState {
       wins: typeof parsed.wins === 'number' ? Math.max(0, parsed.wins) : 0,
       losses: typeof parsed.losses === 'number' ? Math.max(0, parsed.losses) : 0,
       draws: typeof parsed.draws === 'number' ? Math.max(0, parsed.draws) : 0,
+      winStreak: typeof parsed.winStreak === 'number' && Number.isFinite(parsed.winStreak) ? Math.max(0, parsed.winStreak) : 0,
       spectateCount: typeof parsed.spectateCount === 'number' ? Math.max(0, parsed.spectateCount) : 0,
       arenaRuns: typeof parsed.arenaRuns === 'number' ? Math.max(0, parsed.arenaRuns) : 0,
       scriptsUploaded:
         typeof parsed.scriptsUploaded === 'number' ? Math.max(0, parsed.scriptsUploaded) : 0,
+      highestSpireFloor:
+        typeof parsed.highestSpireFloor === 'number' && Number.isFinite(parsed.highestSpireFloor)
+          ? Math.max(0, parsed.highestSpireFloor)
+          : 0,
+      skillsUsed:
+        typeof parsed.skillsUsed === 'number' && Number.isFinite(parsed.skillsUsed)
+          ? Math.max(0, parsed.skillsUsed)
+          : 0,
+      dailyClears:
+        typeof parsed.dailyClears === 'number' && Number.isFinite(parsed.dailyClears)
+          ? Math.max(0, parsed.dailyClears)
+          : 0,
+      coopWins:
+        typeof parsed.coopWins === 'number' && Number.isFinite(parsed.coopWins)
+          ? Math.max(0, parsed.coopWins)
+          : 0,
+      coopReinforcements:
+        typeof parsed.coopReinforcements === 'number' && Number.isFinite(parsed.coopReinforcements)
+          ? Math.max(0, parsed.coopReinforcements)
+          : 0,
+      replaysSaved:
+        typeof parsed.replaysSaved === 'number' && Number.isFinite(parsed.replaysSaved)
+          ? Math.max(0, parsed.replaysSaved)
+          : 0,
       beatenBots: Array.isArray(parsed.beatenBots) ? parsed.beatenBots.filter((x) => typeof x === 'string') : [],
       mapsPlayed: Array.isArray(parsed.mapsPlayed) ? parsed.mapsPlayed.filter((x) => typeof x === 'string') : [],
       unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
@@ -468,6 +737,7 @@ export function recordPvEMatch(input: PvEMatchInput): ProgressionUpdateResult {
 
   if (input.won) {
     state.wins += 1;
+    state.winStreak += 1;
     xpGained += 80 + (input.botLevel ?? 1) * 25;
     const earnedPower = computePvECombatPower(
       input.botLevel ?? 1,
@@ -480,9 +750,11 @@ export function recordPvEMatch(input: PvEMatchInput): ProgressionUpdateResult {
     }
   } else if (input.draw) {
     state.draws += 1;
+    state.winStreak = 0;
     xpGained += 40;
   } else {
     state.losses += 1;
+    state.winStreak = 0;
     xpGained += 25;
   }
 
@@ -492,8 +764,17 @@ export function recordPvEMatch(input: PvEMatchInput): ProgressionUpdateResult {
 
   if (input.won) {
     xpGained += grantAchievement(state, 'first-win', newlyUnlocked);
+    if (state.winStreak >= 3) {
+      xpGained += grantAchievement(state, 'win-streak-3', newlyUnlocked);
+    }
+    if (state.winStreak >= 5) {
+      xpGained += grantAchievement(state, 'win-streak-5', newlyUnlocked);
+    }
     if (input.turns <= 40) {
       xpGained += grantAchievement(state, 'blitz-40', newlyUnlocked);
+    }
+    if (input.turns <= 25) {
+      xpGained += grantAchievement(state, 'blitz-25', newlyUnlocked);
     }
     if ((input.finalPlanetShare ?? 0) >= 0.8) {
       xpGained += grantAchievement(state, 'galaxy-80', newlyUnlocked);
@@ -507,6 +788,18 @@ export function recordPvEMatch(input: PvEMatchInput): ProgressionUpdateResult {
     if ((input.botLevel ?? 0) >= 6) {
       xpGained += grantAchievement(state, 'beat-lv6', newlyUnlocked);
     }
+    if ((input.botLevel ?? 0) >= 7) {
+      xpGained += grantAchievement(state, 'beat-lv7', newlyUnlocked);
+    }
+    if ((input.botLevel ?? 0) >= 8) {
+      xpGained += grantAchievement(state, 'beat-lv8', newlyUnlocked);
+    }
+    if ((input.botLevel ?? 0) >= 9) {
+      xpGained += grantAchievement(state, 'beat-lv9', newlyUnlocked);
+    }
+    if (state.pvePower >= 2000) {
+      xpGained += grantAchievement(state, 'power-2000', newlyUnlocked);
+    }
     if (input.wasBehind) {
       xpGained += grantAchievement(state, 'comeback', newlyUnlocked);
     }
@@ -515,8 +808,11 @@ export function recordPvEMatch(input: PvEMatchInput): ProgressionUpdateResult {
   if ((input.maxSingleFleet ?? 0) >= 100) {
     xpGained += grantAchievement(state, 'fleet-100', newlyUnlocked);
   }
-  if (state.mapsPlayed.length >= 3) {
+  if (state.mapsPlayed.length >= 5) {
     xpGained += grantAchievement(state, 'explorer', newlyUnlocked);
+  }
+  if (state.mapsPlayed.length >= 12) {
+    xpGained += grantAchievement(state, 'cartographer', newlyUnlocked);
   }
 
   state.xp += xpGained;
@@ -561,6 +857,112 @@ export function recordScriptUpload(): ProgressionUpdateResult {
   let xpGained = 50;
 
   xpGained += grantAchievement(state, 'script-author', newlyUnlocked);
+  state.xp += xpGained;
+  syncCosmeticUnlocks(state);
+  saveProgression(state);
+
+  return { state, xpGained, newlyUnlocked };
+}
+
+export function recordSpireStageWin(floor: number, isDaily = false): ProgressionUpdateResult {
+  const state = loadProgression();
+  const newlyUnlocked: AchievementDef[] = [];
+  let xpGained = 0;
+
+  if (isDaily) {
+    state.dailyClears += 1;
+    xpGained += 120;
+    if (state.dailyClears >= 1) {
+      xpGained += grantAchievement(state, 'daily-clear', newlyUnlocked);
+    }
+  } else {
+    state.highestSpireFloor = Math.max(state.highestSpireFloor, floor);
+    xpGained += 60 + floor * 10;
+    if (state.highestSpireFloor >= 5) {
+      xpGained += grantAchievement(state, 'spire-act1', newlyUnlocked);
+    }
+    if (state.highestSpireFloor >= 10) {
+      xpGained += grantAchievement(state, 'spire-act2', newlyUnlocked);
+    }
+    if (state.highestSpireFloor >= 15) {
+      xpGained += grantAchievement(state, 'spire-act3', newlyUnlocked);
+    }
+    if (state.highestSpireFloor >= 20) {
+      xpGained += grantAchievement(state, 'spire-clear', newlyUnlocked);
+    }
+  }
+
+  state.xp += xpGained;
+  syncCosmeticUnlocks(state);
+  saveProgression(state);
+
+  return { state, xpGained, newlyUnlocked };
+}
+
+export function recordSkillUsed(): ProgressionUpdateResult {
+  const state = loadProgression();
+  const newlyUnlocked: AchievementDef[] = [];
+  state.skillsUsed += 1;
+  let xpGained = 5;
+
+  if (state.skillsUsed >= 5) {
+    xpGained += grantAchievement(state, 'skill-master', newlyUnlocked);
+  }
+
+  state.xp += xpGained;
+  syncCosmeticUnlocks(state);
+  saveProgression(state);
+
+  return { state, xpGained, newlyUnlocked };
+}
+
+export function recordCoopWin(): ProgressionUpdateResult {
+  const state = loadProgression();
+  const newlyUnlocked: AchievementDef[] = [];
+  state.coopWins += 1;
+  let xpGained = 100;
+
+  if (state.coopWins >= 1) {
+    xpGained += grantAchievement(state, 'coop-first-win', newlyUnlocked);
+  }
+  if (state.coopWins >= 3) {
+    xpGained += grantAchievement(state, 'coop-veteran', newlyUnlocked);
+  }
+
+  state.xp += xpGained;
+  syncCosmeticUnlocks(state);
+  saveProgression(state);
+
+  return { state, xpGained, newlyUnlocked };
+}
+
+export function recordCoopReinforce(): ProgressionUpdateResult {
+  const state = loadProgression();
+  const newlyUnlocked: AchievementDef[] = [];
+  state.coopReinforcements += 1;
+  let xpGained = 10;
+
+  if (state.coopReinforcements >= 1) {
+    xpGained += grantAchievement(state, 'coop-ally-reinforce', newlyUnlocked);
+  }
+
+  state.xp += xpGained;
+  syncCosmeticUnlocks(state);
+  saveProgression(state);
+
+  return { state, xpGained, newlyUnlocked };
+}
+
+export function recordReplaySaved(): ProgressionUpdateResult {
+  const state = loadProgression();
+  const newlyUnlocked: AchievementDef[] = [];
+  state.replaysSaved += 1;
+  let xpGained = 20;
+
+  if (state.replaysSaved >= 1) {
+    xpGained += grantAchievement(state, 'replay-collector', newlyUnlocked);
+  }
+
   state.xp += xpGained;
   syncCosmeticUnlocks(state);
   saveProgression(state);

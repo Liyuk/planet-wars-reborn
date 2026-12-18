@@ -10,7 +10,14 @@ import {
   type CoopSlot,
   type CoopState,
 } from '../core/coop';
-import type { FleetSkinId, PlanetSkinId, ThemeId } from '../core/progression';
+import {
+  recordCoopReinforce,
+  recordCoopWin,
+  type FleetSkinId,
+  type PlanetSkinId,
+  type ProgressionUpdateResult,
+  type ThemeId,
+} from '../core/progression';
 import type { Order } from '../core/types';
 import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
@@ -23,6 +30,7 @@ interface CoopViewProps {
   themeId: ThemeId;
   fleetSkinId: FleetSkinId;
   planetSkinId?: PlanetSkinId;
+  onProgress?: (r: ProgressionUpdateResult) => void;
 }
 
 interface CoopConfig {
@@ -48,7 +56,7 @@ function initCoopState(seed: number): CoopState {
   return createInitialCoopState(generateCoopMap(seed));
 }
 
-export function CoopView({ themeId, fleetSkinId, planetSkinId }: CoopViewProps) {
+export function CoopView({ themeId, fleetSkinId, planetSkinId, onProgress }: CoopViewProps) {
   const { t } = useI18n();
   const defaultAlly = ALL_BOTS[1]?.info.id ?? ALL_BOTS[0].info.id;
   const defaultEnemyA = ALL_BOTS[2]?.info.id ?? ALL_BOTS[0].info.id;
@@ -188,10 +196,14 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId }: CoopViewProps) 
 
     if (next.winnerTeam !== null) {
       setAuto(false);
-      if (next.winnerTeam === 1) soundEngine.playVictory();
-      else if (next.winnerTeam === 2) soundEngine.playDefeat();
+      if (next.winnerTeam === 1) {
+        soundEngine.playVictory();
+        onProgress?.(recordCoopWin());
+      } else if (next.winnerTeam === 2) {
+        soundEngine.playDefeat();
+      }
     }
-  }, [append, config.allyId, config.enemyAId, config.enemyBId, t, watchAllAi]);
+  }, [append, config.allyId, config.enemyAId, config.enemyBId, onProgress, t, watchAllAi]);
 
   useEffect(() => {
     if (!auto) return;
@@ -248,15 +260,22 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId }: CoopViewProps) 
   const send = (sources: readonly number[], destinationId: number, sendRatio: number) => {
     if (watchAllAi || stateRef.current.winnerTeam !== null) return;
     const next = [...queuedRef.current];
+    let added = 0;
     for (const sourceId of new Set(sources)) {
       const p = stateRef.current.planets[sourceId];
       if (sourceId === destinationId || p?.owner !== 1) continue;
       const reserved = next.reduce((n, o) => n + (o.sourceId === sourceId ? o.ships : 0), 0);
       const ships = Math.floor((p.ships - reserved) * sendRatio);
-      if (ships > 0) next.push({ sourceId, destinationId, ships });
+      if (ships > 0) {
+        next.push({ sourceId, destinationId, ships });
+        added += 1;
+      }
     }
     queuedRef.current = next;
     setOrders(next);
+    if (added > 0 && stateRef.current.planets[destinationId]?.owner === 2) {
+      onProgress?.(recordCoopReinforce());
+    }
   };
 
   const { snapshot, slotOwners, fleetSlots } = useMemo(() => toCanvasSnapshot(coopState), [coopState]);

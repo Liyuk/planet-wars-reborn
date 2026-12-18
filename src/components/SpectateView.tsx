@@ -7,7 +7,7 @@ import {
   stepTurn,
   type MatchResult,
 } from '../core/engine';
-import { recordSpectateMatch, type ProgressionUpdateResult } from '../core/progression';
+import { recordReplaySaved, recordSpectateMatch, type ProgressionUpdateResult } from '../core/progression';
 import {
   createCompactReplay,
   deleteLocalReplay,
@@ -353,6 +353,7 @@ export function SpectateView({
     const next = saveLocalReplay(session.replay);
     setReplays(next);
     setSavedMsg(true);
+    onProgress(recordReplaySaved());
   }
 
   function handleLoadReplay(replay: CompactReplay) {

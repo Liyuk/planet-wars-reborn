@@ -2,7 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBotById } from '../core/bots';
 import { createBotView, createInitialState, createSnapshot } from '../core/engine';
 import { createRng, getMapByPreset } from '../core/mapGenerator';
-import type { AchievementDef, FleetSkinId, PlanetSkinId, ThemeId } from '../core/progression';
+import {
+  recordSkillUsed,
+  recordSpireStageWin,
+  type AchievementDef,
+  type FleetSkinId,
+  type PlanetSkinId,
+  type ProgressionUpdateResult,
+  type ThemeId,
+} from '../core/progression';
 import {
   COMMANDER_SKILLS,
   INITIAL_ENERGY,
@@ -39,6 +47,7 @@ interface RoguelikeViewProps {
   fleetSkinId: FleetSkinId;
   planetSkinId?: PlanetSkinId;
   onAchievements?: (unlocked: AchievementDef[]) => void;
+  onProgress?: (result: ProgressionUpdateResult) => void;
 }
 
 type RoguelikeMode = 'spire' | 'daily';
@@ -129,7 +138,7 @@ function wonderBadgeText(w: PlanetWonder): string {
   return `🕳️ 坍缩奇点 #${w.planetId}`;
 }
 
-export function RoguelikeView({ themeId, fleetSkinId, planetSkinId }: RoguelikeViewProps) {
+export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, onAchievements, onProgress }: RoguelikeViewProps) {
   const { t } = useI18n();
   const [mode, setMode] = useState<RoguelikeMode>('spire');
   const [run, setRun] = useState<SpireRunState>(() => loadSpireRun() ?? createNewSpireRun());
@@ -241,13 +250,19 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId }: RoguelikeV
       battleRef.current = next;
       setBattle(next);
       soundEngine.playClick();
+      const progressRes = recordSkillUsed();
+      if (onProgress) {
+        onProgress(progressRes);
+      } else if (progressRes.newlyUnlocked.length > 0) {
+        onAchievements?.(progressRes.newlyUnlocked);
+      }
       if (next.events.length > current.events.length) {
         const added = next.events.slice(current.events.length);
         appendLogs(added.map((e) => `T${next.game.turn} · ${e}`));
         showBanner(`⚡ ${added[added.length - 1]}`, 'skill');
       }
     },
-    [appendLogs, showBanner]
+    [appendLogs, onAchievements, onProgress, showBanner]
   );
 
   const step = useCallback(() => {
@@ -305,6 +320,12 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId }: RoguelikeV
       setAuto(false);
       if (next.game.winner === 1) {
         soundEngine.playVictory();
+        const progressRes = recordSpireStageWin(current.stage, mode === 'daily');
+        if (onProgress) {
+          onProgress(progressRes);
+        } else if (progressRes.newlyUnlocked.length > 0) {
+          onAchievements?.(progressRes.newlyUnlocked);
+        }
         if (mode === 'spire') {
           if (run.currentStage < SPIRE_STAGES.length) {
             const draft = rollRelicDraft(run.ownedRelicIds, run.seed + run.currentStage * 97);
@@ -330,7 +351,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId }: RoguelikeV
         }
       }
     }
-  }, [appendLogs, mode, run, showBanner]);
+  }, [appendLogs, mode, onAchievements, onProgress, run, showBanner]);
 
   useEffect(() => {
     if (!auto) return;

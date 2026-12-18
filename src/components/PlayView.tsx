@@ -9,7 +9,7 @@ import {
 } from '../core/replay';
 import type { Bot, GameState, Order, TurnSnapshot } from '../core/types';
 import * as progression from '../core/progression';
-import { recordPvEMatch, type ProgressionUpdateResult } from '../core/progression';
+import { recordPvEMatch, recordReplaySaved, type ProgressionUpdateResult } from '../core/progression';
 import { loadUserProfile } from '../core/auth';
 import { useI18n } from '../utils/i18n';
 import { submitPvEScore } from '../utils/workerApi';
@@ -179,6 +179,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
     if (!currentReplay) return;
     saveLocalReplay(currentReplay);
     setSavedMsg(true);
+    onProgress?.(recordReplaySaved());
   };
   return <>
     {!opponent && <section className="panel setup controls"><BotSelect label={t('红方对手', 'Red Opponent')} value={botId} onChange={setBotId} />

@@ -124,8 +124,8 @@ export default function App() {
     <section className="page-heading"><div><p className="eyebrow">COMMAND CONSOLE / {page.label}</p><div className="heading-inline"><h2>{pageText.title}</h2><p>{pageText.detail}</p></div></div>
       <button className="rank-chip" onClick={() => setModal('progress')}><span style={{ color: rank.color }}>Lv.{rank.level} · {rank.title}</span><b className="mono">{progress.xp} XP</b></button></section>
     {tab === 'play' && <PlayView cosmetics={cosmetics} onProgress={onProgress} />}
-    {tab === 'coop' && <CoopView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} />}
-    {tab === 'roguelike' && <RoguelikeView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} onAchievements={unlocked => { if (unlocked.length) setToasts(queue => [...queue, ...unlocked]); }} />}
+    {tab === 'coop' && <CoopView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} onProgress={onProgress} />}
+    {tab === 'roguelike' && <RoguelikeView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} onProgress={onProgress} onAchievements={unlocked => { if (unlocked.length) setToasts(queue => [...queue, ...unlocked]); }} />}
     {tab === 'spectate' && <SpectateView initialConfig={spectate} cosmetics={cosmetics} onProgress={onProgress} />}
     {tab === 'workshop' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载脚本工坊…', 'Loading Bot Workshop…')}</p>}><WorkshopView user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
     {tab === 'arena' && <ArenaView onProgress={onProgress} onSpectate={config => { onProgress(recordSpectateMatch()); setSpectate(config); setTab('spectate'); }} />}

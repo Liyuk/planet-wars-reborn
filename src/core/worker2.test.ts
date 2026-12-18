@@ -42,9 +42,14 @@ import {
   THEMES,
   getRankForXp,
   recordArenaRun,
+  recordCoopReinforce,
+  recordCoopWin,
   recordPvEMatch,
+  recordReplaySaved,
   recordScriptUpload,
+  recordSkillUsed,
   recordSpectateMatch,
+  recordSpireStageWin,
 } from './progression';
 import type { Planet } from './types';
 import { soundEngine } from '../utils/sound';
@@ -228,30 +233,93 @@ describe('auth', () => {
 });
 
 describe('progression', () => {
-  it('has 12 achievements, 6 ranks, 4 themes, 3 fleet skins and records events', () => {
-    expect(ACHIEVEMENTS).toHaveLength(12);
+  it('has 30 achievements, 6 ranks, 4 themes, 3 fleet skins and records events', () => {
+    expect(ACHIEVEMENTS).toHaveLength(30);
     expect(RANKS).toHaveLength(6);
     expect(Object.keys(THEMES)).toHaveLength(4);
     expect(Object.keys(FLEET_SKINS)).toHaveLength(3);
     expect(getRankForXp(0).title).toBe('星际见习生');
     expect(getRankForXp(5000).title).toBe('传说执政官');
 
-    const pve = recordPvEMatch({
-      won: true,
-      turns: 30,
-      botId: 'bot-lv6',
-      botLevel: 6,
-      mapId: 'classic-ring',
-      maxSingleFleet: 120,
-      finalPlanetShare: 0.9,
-      wasBehind: true,
-    });
-    expect(pve.xpGained).toBeGreaterThan(0);
-    expect(pve.state.wins).toBeGreaterThanOrEqual(1);
+    const memStorage = new Map<string, string>();
+    const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    (globalThis as { localStorage?: Storage }).localStorage = {
+      getItem: (k: string) => memStorage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        memStorage.set(k, v);
+      },
+      removeItem: (k: string) => {
+        memStorage.delete(k);
+      },
+      clear: () => memStorage.clear(),
+      key: (i: number) => Array.from(memStorage.keys())[i] ?? null,
+      get length() {
+        return memStorage.size;
+      },
+    };
 
-    recordSpectateMatch();
-    recordArenaRun();
-    recordScriptUpload();
+    try {
+      const pve = recordPvEMatch({
+        won: true,
+        turns: 24,
+        botId: 'bot-lv9',
+        botLevel: 9,
+        mapId: 'classic-ring',
+        maxSingleFleet: 120,
+        finalPlanetShare: 0.9,
+        wasBehind: true,
+      });
+      expect(pve.xpGained).toBeGreaterThan(0);
+      expect(pve.state.wins).toBeGreaterThanOrEqual(1);
+      expect(pve.state.unlockedAchievements).toContain('blitz-25');
+      expect(pve.state.unlockedAchievements).toContain('beat-lv9');
+      expect(pve.state.unlockedAchievements).toContain('power-2000');
+
+      const spire5 = recordSpireStageWin(5, false);
+      expect(spire5.state.highestSpireFloor).toBeGreaterThanOrEqual(5);
+      expect(spire5.state.unlockedAchievements).toContain('spire-act1');
+
+      const spire20 = recordSpireStageWin(20, false);
+      expect(spire20.state.highestSpireFloor).toBe(20);
+      expect(spire20.state.unlockedAchievements).toContain('spire-clear');
+
+      const dailyWin = recordSpireStageWin(6, true);
+      expect(dailyWin.state.dailyClears).toBeGreaterThanOrEqual(1);
+      expect(dailyWin.state.unlockedAchievements).toContain('daily-clear');
+
+      for (let i = 0; i < 4; i++) {
+        recordSkillUsed();
+      }
+      const skillRes = recordSkillUsed();
+      expect(skillRes.state.skillsUsed).toBeGreaterThanOrEqual(5);
+      expect(skillRes.state.unlockedAchievements).toContain('skill-master');
+
+      const coopReinforce = recordCoopReinforce();
+      expect(coopReinforce.state.coopReinforcements).toBeGreaterThanOrEqual(1);
+      expect(coopReinforce.state.unlockedAchievements).toContain('coop-ally-reinforce');
+
+      const coop1 = recordCoopWin();
+      expect(coop1.state.coopWins).toBeGreaterThanOrEqual(1);
+      expect(coop1.state.unlockedAchievements).toContain('coop-first-win');
+      recordCoopWin();
+      const coop3 = recordCoopWin();
+      expect(coop3.state.coopWins).toBeGreaterThanOrEqual(3);
+      expect(coop3.state.unlockedAchievements).toContain('coop-veteran');
+
+      const replayRes = recordReplaySaved();
+      expect(replayRes.state.replaysSaved).toBeGreaterThanOrEqual(1);
+      expect(replayRes.state.unlockedAchievements).toContain('replay-collector');
+
+      recordSpectateMatch();
+      recordArenaRun();
+      recordScriptUpload();
+    } finally {
+      if (prevStorage === undefined) {
+        delete (globalThis as { localStorage?: Storage }).localStorage;
+      } else {
+        (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+      }
+    }
   });
 });
 
