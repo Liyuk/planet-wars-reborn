@@ -59,7 +59,8 @@ const liftTint = (color: number, white: number) => {
 };
 
 function bakePlanetSkin(skin: PlanetSkinId, variant: number) {
-  const size = skin === 'dyson-ring' ? 160 : 128, half = size / 2;
+  const size = skin === 'dyson-ring' || skin === 'saturn-halo' || skin === 'quantum-orb' ? 160 : 128;
+  const half = size / 2;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
@@ -173,6 +174,204 @@ function bakePlanetSkin(skin: PlanetSkinId, variant: number) {
     return Texture.from(canvas);
   }
 
+  if (skin === 'volcanic-forge') {
+    const r = half - 3;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(half, half, r, 0, TAU); ctx.clip();
+    const crust = ctx.createRadialGradient(half - 14, half - 14, 4, half, half, r);
+    crust.addColorStop(0, '#3a343b');
+    crust.addColorStop(0.55, '#1e1a20');
+    crust.addColorStop(1, '#0c0a0e');
+    ctx.fillStyle = crust;
+    ctx.fillRect(0, 0, size, size);
+
+    // Glowing magma crack lines (bright white/warm core so tinting preserves owner/neutral hue)
+    const rot = variant * 0.55;
+    ctx.translate(half, half);
+    ctx.rotate(rot);
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.strokeStyle = pass === 0 ? 'rgba(255, 224, 184, 0.48)' : '#ffffff';
+      ctx.lineWidth = pass === 0 ? 5.2 : 1.9;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let i = 0; i < 6; i++) {
+        const a = (i * TAU) / 6 + Math.sin(variant + i) * 0.2;
+        const midR = r * (0.42 + 0.14 * Math.cos(i * 1.9 + variant));
+        const endR = r * 0.96;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 6, Math.sin(a) * 6);
+        ctx.lineTo(Math.cos(a + 0.22) * midR, Math.sin(a + 0.22) * midR);
+        ctx.lineTo(Math.cos(a - 0.12) * endR, Math.sin(a - 0.12) * endR);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.38, 0.4, 2.3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.62, 3.3, 5.1);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Warm ember rim
+    ctx.beginPath(); ctx.arc(half, half, r - 1, 0, TAU);
+    ctx.strokeStyle = 'rgba(255, 232, 200, 0.45)'; ctx.lineWidth = 5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(half, half, r - 0.5, 0, TAU);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.0; ctx.stroke();
+    return Texture.from(canvas);
+  }
+
+  if (skin === 'saturn-halo') {
+    const coreR = 48;
+    const tilt = -0.42 + (variant - 2) * 0.12;
+    const drawTwinRings = (front: boolean) => {
+      ctx.save();
+      ctx.translate(half, half);
+      ctx.rotate(tilt);
+      const startA = front ? 0 : Math.PI;
+      const endA = front ? Math.PI : TAU;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 75, 23, 0, startA, endA);
+      ctx.strokeStyle = front ? 'rgba(255, 255, 255, 0.72)' : 'rgba(220, 232, 245, 0.38)';
+      ctx.lineWidth = front ? 5.5 : 4.2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 64, 18, 0, startA, endA);
+      ctx.strokeStyle = front ? 'rgba(255, 255, 255, 0.52)' : 'rgba(200, 218, 236, 0.28)';
+      ctx.lineWidth = front ? 3.2 : 2.5;
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawTwinRings(false);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(half, half, coreR, 0, TAU); ctx.clip();
+    const gas = ctx.createRadialGradient(half - 16, half - 16, 4, half, half, coreR);
+    gas.addColorStop(0, '#ffffff');
+    gas.addColorStop(0.55, '#b8c7d9');
+    gas.addColorStop(1, '#263347');
+    ctx.fillStyle = gas;
+    ctx.fillRect(0, 0, size, size);
+    // Subtle atmospheric latitude bands
+    ctx.translate(half, half);
+    ctx.rotate(tilt);
+    for (const [yOff, h, alpha] of [
+      [-24, 6, 0.18], [-11, 7, 0.24], [3, 8, 0.16], [17, 6, 0.26], [30, 5, 0.18],
+    ] as const) {
+      ctx.fillStyle = `rgba(12, 18, 32, ${alpha})`;
+      ctx.fillRect(-coreR, yOff, coreR * 2, h);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.fillRect(-coreR, yOff + h, coreR * 2, 1.5);
+    }
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(half, half, coreR, 0, TAU);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)'; ctx.lineWidth = 1.4; ctx.stroke();
+    drawTwinRings(true);
+    return Texture.from(canvas);
+  }
+
+  if (skin === 'quantum-orb') {
+    const coreR = 44;
+    const sphere = ctx.createRadialGradient(half - 10, half - 10, 3, half, half, coreR);
+    sphere.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    sphere.addColorStop(0.32, 'rgba(215, 238, 255, 0.65)');
+    sphere.addColorStop(0.72, 'rgba(72, 108, 148, 0.36)');
+    sphere.addColorStop(1, 'rgba(18, 32, 54, 0.85)');
+    ctx.beginPath(); ctx.arc(half, half, coreR, 0, TAU);
+    ctx.fillStyle = sphere; ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)'; ctx.lineWidth = 1.8; ctx.stroke();
+
+    // Bright inner core dot
+    const pulse = ctx.createRadialGradient(half, half, 1, half, half, 16);
+    pulse.addColorStop(0, '#ffffff');
+    pulse.addColorStop(0.45, 'rgba(255, 255, 255, 0.85)');
+    pulse.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = pulse;
+    ctx.beginPath(); ctx.arc(half, half, 16, 0, TAU); ctx.fill();
+
+    // Dual crossed orbital ellipses
+    const baseRot = (variant - 2) * 0.16;
+    for (const angle of [baseRot + 0.58, baseRot - 0.58]) {
+      ctx.save();
+      ctx.translate(half, half);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 71, 24, 0, 0, TAU);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 71, 24, 0, 0, TAU);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.9;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(71, 0, 3.6, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(-71, 0, 3.6, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+    return Texture.from(canvas);
+  }
+
+  if (skin === 'citadel-hex') {
+    const r = 55;
+    const rot = -Math.PI / 2 + (variant % 2) * (Math.PI / 6);
+    const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i < 6; i++) {
+      const a = rot + (i * TAU) / 6;
+      pts.push({ x: half + r * Math.cos(a), y: half + r * Math.sin(a) });
+    }
+    // Faceted hexagonal armor plating
+    for (let i = 0; i < 6; i++) {
+      const j = (i + 1) % 6;
+      const a = rot + ((i + 0.5) * TAU) / 6;
+      const light = 0.5 + 0.5 * (-0.55 * Math.cos(a) - 0.65 * Math.sin(a));
+      const shade = Math.round(62 + light * 155);
+      ctx.beginPath();
+      ctx.moveTo(half, half);
+      ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.lineTo(pts[j].x, pts[j].y);
+      ctx.closePath();
+      ctx.fillStyle = `rgb(${shade}, ${Math.min(255, shade + 8)}, ${Math.min(255, shade + 18)})`;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    // Outer hex rim
+    ctx.beginPath();
+    pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    // Inner armored bastion ring
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = rot + (i * TAU) / 6;
+      const x = half + 26 * Math.cos(a), y = half + 26 * Math.sin(a);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#334155';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    // 6 turret ticks around the perimeter
+    for (let i = 0; i < 6; i++) {
+      const a = rot + (i * TAU) / 6;
+      ctx.save();
+      ctx.translate(half + (r + 1) * Math.cos(a), half + (r + 1) * Math.sin(a));
+      ctx.rotate(a);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-4, -3.5, 9, 7);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-4, -3.5, 9, 7);
+      ctx.restore();
+    }
+    return Texture.from(canvas);
+  }
+
   // dyson-ring
   const coreR = 54;
   const tilt = -0.38 + (variant - 2) * 0.14;
@@ -219,7 +418,32 @@ function bakeShip(app: Application, skin: FleetSkinId) {
     g.poly([23, 0, 4, 4, -12, 7, -9, 2, -15, 0, -9, -2, -12, -7, 4, -4]).fill(0xc1dbee);
     g.poly([19, 0, 1, 3, -10, 5, -6, 0]).fill(0x4c6c8c);
     g.poly([19, 0, 1, -3, -10, -5, -6, 0]).fill(0x87adca);
+  } else if (skin === 'crescent') {
+    // Curved sweeping crescent blade with inner plasma edge
+    g.poly([17, 0, 5, 10, -11, 14, -15, 11, -3, 5, -7, 0, -3, -5, -15, -11, -11, -14, 5, -10]).fill(0xc1dbee);
+    g.poly([14, 0, 4, 8, -10, 12, -4, 3]).fill(0x4c6c8c);
+    g.poly([14, 0, 4, -8, -10, -12, -4, -3]).fill(0x87adca);
+    g.poly([13, 0, 2, 5, -5, 0, 2, -5]).stroke({ width: 1.5, color: 0xf4fbff });
+  } else if (skin === 'valkyrie') {
+    // Forward-swept twin-wing interceptor with twin engine dots
+    g.poly([18, 0, 7, 3, 13, 11, 4, 13, -11, 7, -14, 2, -14, -2, -11, -7, 4, -13, 13, -11, 7, -3]).fill(0xc1dbee);
+    g.poly([12, 0, 11, 10, 4, 11, -9, 5]).fill(0x4c6c8c);
+    g.poly([12, 0, 11, -10, 4, -11, -9, -5]).fill(0x87adca);
+    g.circle(-12, 4.5, 2.2).fill(0xffffff).circle(-12, -4.5, 2.2).fill(0xffffff);
+  } else if (skin === 'trident') {
+    // 3-pronged heavy cruiser hull with central spear
+    g.poly([22, 0, 8, 3, 14, 9, 4, 11, -12, 11, -15, 5, -11, 2, -11, -2, -15, -5, -12, -11, 4, -11, 14, -9, 8, -3]).fill(0xc1dbee);
+    g.poly([19, 0, 6, 2, -10, 3, -10, -3, 6, -2]).fill(0x87adca);
+    g.poly([12, 8, 2, 9, -11, 9, -13, 6]).fill(0x4c6c8c);
+    g.poly([12, -8, 2, -9, -11, -9, -13, -6]).fill(0x87adca);
+  } else if (skin === 'phoenix') {
+    // Wide swept feathered wings + glowing tail plume
+    g.poly([19, 0, 6, 4, -2, 14, -11, 13, -6, 7, -14, 6, -9, 2, -17, 0, -9, -2, -14, -6, -6, -7, -11, -13, -2, -14, 6, -4]).fill(0xc1dbee);
+    g.poly([12, 0, -1, 12, -9, 11, -4, 4]).fill(0x4c6c8c);
+    g.poly([12, 0, -1, -12, -9, -11, -4, -4]).fill(0x87adca);
+    g.poly([-8, 0, -15, 3, -20, 0, -15, -3]).fill(0xfef08a);
   } else {
+    // starwing
     g.poly([17, 0, 5, 4, -6, 13, -14, 8, -9, 2, -14, 0, -9, -2, -14, -8, -6, -13, 5, -4]).fill(0xc1dbee);
     g.poly([10, 0, -6, 11, -12, 8, -5, 1]).fill(0x4c6c8c);
     g.poly([10, 0, -6, -11, -12, -8, -5, -1]).fill(0x87adca);
@@ -227,7 +451,7 @@ function bakeShip(app: Application, skin: FleetSkinId) {
   g.poly([10, 0, 0, 2.4, -7, 0, 0, -2.4]).fill(0xf4fbff)
     .ellipse(-11, 0, 5.4, 2.5).fill(0x81d8ff)
     .ellipse(-12, 0, 3.8, 1.1).fill(0xffffff);
-  // A common pivot for all three silhouettes and their exhaust.
+  // A common pivot for all silhouettes and their exhaust.
   g.rect(-24, -15, 48, 30).fill({ color: 0xffffff, alpha: 0 });
   return texture(app, g);
 }
@@ -602,13 +826,23 @@ export function SpaceCanvas(props: Props) {
       const dot = texture(app, new Graphics().circle(0, 0, 8).fill(0xffffff));
       const ripple = texture(app, new Graphics().circle(0, 0, 32).stroke({ width: 2, color: 0xffffff }));
       const shipTextures: Record<FleetSkinId, Texture> = {
-        chevron: bakeShip(app, 'chevron'), lance: bakeShip(app, 'lance'), starwing: bakeShip(app, 'starwing'),
+        chevron: bakeShip(app, 'chevron'),
+        lance: bakeShip(app, 'lance'),
+        starwing: bakeShip(app, 'starwing'),
+        crescent: bakeShip(app, 'crescent'),
+        valkyrie: bakeShip(app, 'valkyrie'),
+        trident: bakeShip(app, 'trident'),
+        phoenix: bakeShip(app, 'phoenix'),
       };
       const skinSurfaces: Record<PlanetSkinId, Texture[]> = {
         terrestrial: Array.from({ length: 5 }, (_, i) => bakePlanetSkin('terrestrial', i)),
         'cyber-grid': Array.from({ length: 5 }, (_, i) => bakePlanetSkin('cyber-grid', i)),
         'crystal-core': Array.from({ length: 5 }, (_, i) => bakePlanetSkin('crystal-core', i)),
         'dyson-ring': Array.from({ length: 5 }, (_, i) => bakePlanetSkin('dyson-ring', i)),
+        'volcanic-forge': Array.from({ length: 5 }, (_, i) => bakePlanetSkin('volcanic-forge', i)),
+        'saturn-halo': Array.from({ length: 5 }, (_, i) => bakePlanetSkin('saturn-halo', i)),
+        'quantum-orb': Array.from({ length: 5 }, (_, i) => bakePlanetSkin('quantum-orb', i)),
+        'citadel-hex': Array.from({ length: 5 }, (_, i) => bakePlanetSkin('citadel-hex', i)),
       };
       const halo = texture(app, new Graphics().circle(0, 0, 44).stroke({ width: 7, color: 0x8dddff, alpha: 0.24 })
         .circle(0, 0, 44).stroke({ width: 2, color: 0xe4faff })
@@ -1184,7 +1418,7 @@ export function SpaceCanvas(props: Props) {
             // Preserve the owner hue without crushing the lit side of the sphere.
             v.surface.tint = liftTint(c, 0.23); v.surface.scale.set(r / 63);
             v.idRing.visible = true;
-            v.idRing.scale.set((r + (planetSkinId === 'dyson-ring' ? 0.11 : 0.08)) / 44);
+            v.idRing.scale.set((r + (planetSkinId === 'dyson-ring' || planetSkinId === 'saturn-halo' || planetSkinId === 'quantum-orb' ? 0.11 : 0.08)) / 44);
             v.idRing.tint = isOwnedOrEnemy ? liftTint(c, 0.12) : NEUTRAL_COLOR;
             v.idRing.alpha = isOwnedOrEnemy ? 0.96 : 0.26;
             v.label.text = String(planet.ships);

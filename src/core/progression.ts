@@ -1,6 +1,21 @@
 export type ThemeId = 'deep-space' | 'cyber-neon' | 'solar-gold' | 'emerald-nebula';
-export type FleetSkinId = 'chevron' | 'lance' | 'starwing';
-export type PlanetSkinId = 'terrestrial' | 'cyber-grid' | 'crystal-core' | 'dyson-ring';
+export type FleetSkinId =
+  | 'chevron'
+  | 'lance'
+  | 'starwing'
+  | 'crescent'
+  | 'valkyrie'
+  | 'trident'
+  | 'phoenix';
+export type PlanetSkinId =
+  | 'terrestrial'
+  | 'cyber-grid'
+  | 'crystal-core'
+  | 'dyson-ring'
+  | 'volcanic-forge'
+  | 'saturn-halo'
+  | 'quantum-orb'
+  | 'citadel-hex';
 export type PlayerColorId = 'cyan' | 'emerald' | 'gold' | 'violet';
 export type BackdropId =
   | 'auto'
@@ -41,7 +56,9 @@ export interface ThemeDef {
 export interface FleetSkinDef {
   id: FleetSkinId;
   name: string;
+  nameEn?: string;
   unlockHint: string;
+  unlockHintEn?: string;
 }
 
 export interface PlanetSkinDef {
@@ -248,17 +265,51 @@ export const FLEET_SKINS: Record<FleetSkinId, FleetSkinDef> = {
   chevron: {
     id: 'chevron',
     name: '经典箭矢',
+    nameEn: 'Classic Chevron',
     unlockHint: '初始解锁',
+    unlockHintEn: 'Default unlocked',
   },
   lance: {
     id: 'lance',
     name: '光矛战机',
+    nameEn: 'Light Lance',
     unlockHint: '获得首场胜利或达到 150 XP 解锁',
+    unlockHintEn: 'First win or 150 XP',
   },
   starwing: {
     id: 'starwing',
     name: '星翼旗舰',
+    nameEn: 'Starwing Flagship',
     unlockHint: '击败 T5 强敌或达到 1200 XP 解锁',
+    unlockHintEn: 'Win vs T5+ or 1200 XP',
+  },
+  crescent: {
+    id: 'crescent',
+    name: '新月镰刃',
+    nameEn: 'Crescent Scythe',
+    unlockHint: '达到 300 XP 或获得 3 场胜利解锁',
+    unlockHintEn: '300 XP or 3 wins',
+  },
+  valkyrie: {
+    id: 'valkyrie',
+    name: '女武神双翼',
+    nameEn: 'Valkyrie Twin-Wing',
+    unlockHint: '达到 700 XP 或星海爬塔第 8 层解锁',
+    unlockHintEn: '700 XP or Spire Floor 8',
+  },
+  trident: {
+    id: 'trident',
+    name: '三叉戟母舰',
+    nameEn: 'Trident Cruiser',
+    unlockHint: '达到 1200 XP、1 场 2v2 胜利或 8 场胜利解锁',
+    unlockHintEn: '1200 XP, 1 Co-op win or 8 wins',
+  },
+  phoenix: {
+    id: 'phoenix',
+    name: '烈焰凤凰',
+    nameEn: 'Solar Phoenix',
+    unlockHint: '达到 2000 XP 或星海爬塔第 15 层解锁',
+    unlockHintEn: '2000 XP or Spire Floor 15',
   },
 };
 
@@ -290,6 +341,34 @@ export const PLANET_SKINS: Record<PlanetSkinId, PlanetSkinDef> = {
     nameEn: 'Dyson Ring',
     unlockHint: '击败 T7+ 强敌或达成 8 项成就解锁',
     unlockHintEn: 'Win vs T7+ or 8 achievements',
+  },
+  'volcanic-forge': {
+    id: 'volcanic-forge',
+    name: '熔岩铸炉',
+    nameEn: 'Magma Forge',
+    unlockHint: '达到 200 XP 或获得 2 场胜利解锁',
+    unlockHintEn: '200 XP or 2 wins',
+  },
+  'saturn-halo': {
+    id: 'saturn-halo',
+    name: '双环气巨',
+    nameEn: 'Twin-Ring Giant',
+    unlockHint: '达到 500 XP 或星海爬塔第 5 层解锁',
+    unlockHintEn: '500 XP or Spire Floor 5',
+  },
+  'quantum-orb': {
+    id: 'quantum-orb',
+    name: '量子星核',
+    nameEn: 'Quantum Core',
+    unlockHint: '达到 1000 XP 或星海爬塔第 10 层解锁',
+    unlockHintEn: '1000 XP or Spire Floor 10',
+  },
+  'citadel-hex': {
+    id: 'citadel-hex',
+    name: '铁壁六棱',
+    nameEn: 'Hex Citadel',
+    unlockHint: '达到 1600 XP 或达成 10 项成就解锁',
+    unlockHintEn: '1600 XP or 10 achievements',
   },
 };
 
@@ -801,10 +880,34 @@ function syncCosmeticUnlocks(state: ProgressionState, wonBotLevel = 0): void {
     state.unlockedSkins.push('lance');
   }
   if (
+    !state.unlockedSkins.includes('crescent') &&
+    (state.xp >= 300 || state.wins >= 3)
+  ) {
+    state.unlockedSkins.push('crescent');
+  }
+  if (
+    !state.unlockedSkins.includes('valkyrie') &&
+    (state.xp >= 700 || state.highestSpireFloor >= 8)
+  ) {
+    state.unlockedSkins.push('valkyrie');
+  }
+  if (
     !state.unlockedSkins.includes('starwing') &&
     (hasAch('beat-lv5') || state.xp >= 1200)
   ) {
     state.unlockedSkins.push('starwing');
+  }
+  if (
+    !state.unlockedSkins.includes('trident') &&
+    (state.xp >= 1200 || state.coopWins >= 1 || state.wins >= 8)
+  ) {
+    state.unlockedSkins.push('trident');
+  }
+  if (
+    !state.unlockedSkins.includes('phoenix') &&
+    (state.xp >= 2000 || state.highestSpireFloor >= 15)
+  ) {
+    state.unlockedSkins.push('phoenix');
   }
 
   if (
@@ -814,16 +917,40 @@ function syncCosmeticUnlocks(state: ProgressionState, wonBotLevel = 0): void {
     state.unlockedPlanetSkins.push('cyber-grid');
   }
   if (
+    !state.unlockedPlanetSkins.includes('volcanic-forge') &&
+    (state.xp >= 200 || state.wins >= 2)
+  ) {
+    state.unlockedPlanetSkins.push('volcanic-forge');
+  }
+  if (
     !state.unlockedPlanetSkins.includes('crystal-core') &&
     (hasAch('beat-lv4') || wonBotLevel >= 4 || achCount >= 5)
   ) {
     state.unlockedPlanetSkins.push('crystal-core');
   }
   if (
+    !state.unlockedPlanetSkins.includes('saturn-halo') &&
+    (state.xp >= 500 || state.highestSpireFloor >= 5)
+  ) {
+    state.unlockedPlanetSkins.push('saturn-halo');
+  }
+  if (
     !state.unlockedPlanetSkins.includes('dyson-ring') &&
     (wonBotLevel >= 7 || achCount >= 8)
   ) {
     state.unlockedPlanetSkins.push('dyson-ring');
+  }
+  if (
+    !state.unlockedPlanetSkins.includes('quantum-orb') &&
+    (state.xp >= 1000 || state.highestSpireFloor >= 10)
+  ) {
+    state.unlockedPlanetSkins.push('quantum-orb');
+  }
+  if (
+    !state.unlockedPlanetSkins.includes('citadel-hex') &&
+    (state.xp >= 1600 || achCount >= 10)
+  ) {
+    state.unlockedPlanetSkins.push('citadel-hex');
   }
 }
 

@@ -38,6 +38,7 @@ import {
 import {
   ACHIEVEMENTS,
   FLEET_SKINS,
+  PLANET_SKINS,
   RANKS,
   THEMES,
   createDefaultProgression,
@@ -271,11 +272,12 @@ describe('auth', () => {
 });
 
 describe('progression', () => {
-  it('has 30 achievements, 6 ranks, 4 themes, 3 fleet skins and records events', () => {
+  it('has 30 achievements, 6 ranks, 4 themes, 7 fleet skins, 8 planet skins and records events', () => {
     expect(ACHIEVEMENTS).toHaveLength(30);
     expect(RANKS).toHaveLength(6);
     expect(Object.keys(THEMES)).toHaveLength(4);
-    expect(Object.keys(FLEET_SKINS)).toHaveLength(3);
+    expect(Object.keys(FLEET_SKINS)).toHaveLength(7);
+    expect(Object.keys(PLANET_SKINS)).toHaveLength(8);
     expect(getRankForXp(0).title).toBe('星际见习生');
     expect(getRankForXp(5000).title).toBe('传说执政官');
 

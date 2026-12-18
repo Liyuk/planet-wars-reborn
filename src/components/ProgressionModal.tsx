@@ -15,6 +15,10 @@ const SKIN_POLYGONS: Record<FleetSkinId, string> = {
   chevron: '12,0 -9,7 -5,0 -9,-7',
   lance: '17,0 -8,4 -4,0 -8,-4',
   starwing: '13,0 0,4 -5,9 -9,3 -6,0 -9,-3 -5,-9 0,-4',
+  crescent: '12,0 3,8 -9,10 -12,8 -2,3 -5,0 -2,-3 -12,-8 -9,-10 3,-8',
+  valkyrie: '12,0 4,2 9,8 3,9 -8,5 -10,1 -10,-1 -8,-5 3,-9 9,-8 4,-2',
+  trident: '16,0 5,2 10,6 3,8 -9,8 -11,4 -8,1 -8,-1 -11,-4 -9,-8 3,-8 10,-6 5,-2',
+  phoenix: '13,0 4,3 -2,10 -8,9 -4,5 -10,4 -6,1 -12,0 -6,-1 -10,-4 -4,-5 -8,-9 -2,-10 4,-3',
 };
 
 const hexColor = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
@@ -93,6 +97,58 @@ function PlanetSkinPreview({ skinId, color }: { skinId: PlanetSkinId; color: str
             <path d="M -25 0 A 25 7.5 0 0 0 25 0" fill="none" stroke="#fbbf24" strokeWidth="2.8" strokeDasharray="9 3" />
             <path d="M -21 0 A 21 5.5 0 0 0 21 0" fill="none" stroke="#fef3c7" strokeWidth="1.2" strokeDasharray="5 4" />
           </g>
+        </>
+      )}
+      {skinId === 'volcanic-forge' && (
+        <>
+          <circle cx="0" cy="0" r="16.5" fill="#181216" stroke={color} strokeWidth="1.8" />
+          <path d="M -12 -6 L -3 -2 L 4 -12 M -14 5 L -4 3 L 2 14 M 4 0 L 14 -3 M -3 -2 L 4 0 L 10 10" fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="0" cy="0" r="16.5" fill="none" stroke="#ffffff" strokeOpacity="0.35" strokeWidth="0.8" />
+        </>
+      )}
+      {skinId === 'saturn-halo' && (
+        <>
+          <defs>
+            <radialGradient id={gradId} cx="35%" cy="32%" r="65%">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
+              <stop offset="55%" stopColor={color} stopOpacity="0.88" />
+              <stop offset="100%" stopColor="#0f172a" stopOpacity="0.95" />
+            </radialGradient>
+          </defs>
+          <g transform="rotate(-24)">
+            <path d="M -25 0 A 25 7.5 0 0 1 25 0" fill="none" stroke={color} strokeOpacity="0.45" strokeWidth="2.2" />
+            <path d="M -20.5 0 A 20.5 5.6 0 0 1 20.5 0" fill="none" stroke="#ffffff" strokeOpacity="0.3" strokeWidth="1.3" />
+          </g>
+          <circle cx="0" cy="0" r="13.5" fill={`url(#${gradId})`} />
+          <g transform="rotate(-24)">
+            <path d="M -12 -4 L 12 -4" stroke="#081020" strokeOpacity="0.28" strokeWidth="2" />
+            <path d="M -13 3 L 13 3" stroke="#ffffff" strokeOpacity="0.22" strokeWidth="1.6" />
+            <path d="M -25 0 A 25 7.5 0 0 0 25 0" fill="none" stroke={color} strokeOpacity="0.85" strokeWidth="2.4" />
+            <path d="M -20.5 0 A 20.5 5.6 0 0 0 20.5 0" fill="none" stroke="#ffffff" strokeOpacity="0.6" strokeWidth="1.4" />
+          </g>
+        </>
+      )}
+      {skinId === 'quantum-orb' && (
+        <>
+          <circle cx="0" cy="0" r="13" fill={color} fillOpacity="0.22" stroke={color} strokeWidth="1.2" />
+          <g transform="rotate(34)">
+            <ellipse cx="0" cy="0" rx="23" ry="7.5" fill="none" stroke={color} strokeOpacity="0.8" strokeWidth="1.3" />
+            <circle cx="23" cy="0" r="1.8" fill="#ffffff" />
+          </g>
+          <g transform="rotate(-34)">
+            <ellipse cx="0" cy="0" rx="23" ry="7.5" fill="none" stroke="#ffffff" strokeOpacity="0.7" strokeWidth="1.2" />
+            <circle cx="-23" cy="0" r="1.8" fill={color} />
+          </g>
+          <circle cx="0" cy="0" r="4.2" fill="#ffffff" />
+        </>
+      )}
+      {skinId === 'citadel-hex' && (
+        <>
+          <polygon points="0,-17 14.7,-8.5 14.7,8.5 0,17 -14.7,8.5 -14.7,-8.5" fill={color} fillOpacity="0.32" stroke={color} strokeWidth="1.6" />
+          <polygon points="0,-8.5 7.4,-4.2 7.4,4.2 0,8.5 -7.4,4.2 -7.4,-4.2" fill="#0f172a" stroke="#ffffff" strokeOpacity="0.75" strokeWidth="1.1" />
+          {[0, 60, 120, 180, 240, 300].map(deg => (
+            <rect key={deg} x="-2" y="-19.5" width="4" height="4" fill="#ffffff" stroke={color} strokeWidth="0.8" transform={`rotate(${deg})`} />
+          ))}
         </>
       )}
     </svg>
@@ -326,6 +382,7 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
         </div>
 
         <h3>{t('太空星域背景', 'Space Sector Backdrop')}</h3>
+        <p className="hint">{t('画布底层星云壁纸（纯视觉背景，不改变阵营颜色）', 'Canvas nebula wallpaper only (does not change faction colors).')}</p>
         <div className="cosmetics-grid">{Object.values(SPACE_BACKDROPS).map(b => {
           const equipped = activeBackdropId === b.id;
           return (
@@ -339,7 +396,8 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
           );
         })}</div>
 
-        <h3>{t('星图主题', 'Galaxy Themes')}</h3>
+        <h3>{t('战场配色方案', 'Battle Color Theme')}</h3>
+        <p className="hint">{t('控制敌方阵营颜色与界面按钮高亮色（不影响你的固定我方色）', 'Controls enemy faction color and UI accents (keeps your fixed player color).')}</p>
         <div className="cosmetics-grid">{Object.values(THEMES).map(theme => {
           const unlocked = state.unlockedThemes.includes(theme.id);
           const equipped = state.equippedTheme === theme.id;
@@ -368,11 +426,11 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
           const equipped = state.equippedSkin === s.id;
           return (
             <article className={equipped ? 'equipped-card' : ''} key={s.id}>
-              <b>{s.name}</b>
+              <b>{t(s.name, s.nameEn ?? s.name)}</b>
               <div className="skin-preview-box">
                 <FleetFormationPreview skinId={s.id} color={activePlayerColor.hex} />
               </div>
-              <p>{s.unlockHint}</p>
+              <p>{t(s.unlockHint, s.unlockHintEn ?? s.unlockHint)}</p>
               <button disabled={!unlocked || equipped} onClick={() => onEquip(equipFleetSkin(s.id))}>
                 {equipped ? t('使用中', 'Equipped') : unlocked ? t('装备皮肤', 'Equip') : t('未解锁', 'Locked')}
               </button>
