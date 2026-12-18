@@ -13,6 +13,7 @@ import {
 import {
   recordCoopReinforce,
   recordCoopWin,
+  type BackdropId,
   type FleetSkinId,
   type PlanetSkinId,
   type ProgressionUpdateResult,
@@ -30,6 +31,8 @@ interface CoopViewProps {
   themeId: ThemeId;
   fleetSkinId: FleetSkinId;
   planetSkinId?: PlanetSkinId;
+  playerColor?: number;
+  backdropId?: BackdropId;
   onProgress?: (r: ProgressionUpdateResult) => void;
 }
 
@@ -56,7 +59,7 @@ function initCoopState(seed: number): CoopState {
   return createInitialCoopState(generateCoopMap(seed));
 }
 
-export function CoopView({ themeId, fleetSkinId, planetSkinId, onProgress }: CoopViewProps) {
+export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, backdropId, onProgress }: CoopViewProps) {
   const { t } = useI18n();
   const defaultAlly = ALL_BOTS[1]?.info.id ?? ALL_BOTS[0].info.id;
   const defaultEnemyA = ALL_BOTS[2]?.info.id ?? ALL_BOTS[0].info.id;
@@ -356,6 +359,8 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, onProgress }: Coo
               themeId={themeId}
               fleetSkinId={fleetSkinId}
               planetSkinId={planetSkinId}
+              playerColor={playerColor}
+              backdropId={backdropId}
               snapshot={snapshot}
               slotOwners={slotOwners}
               fleetSlots={fleetSlots}

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useState, type CSSProperties } from 'react';
 import { loadUserProfile, loginOrRegister, logoutUser } from './core/auth';
-import { getRankForXp, loadProgression, recordSpectateMatch, THEMES, type AchievementDef, type ProgressionUpdateResult } from './core/progression';
+import { getRankForXp, loadProgression, PLAYER_COLORS, recordSpectateMatch, THEMES, type AchievementDef, type ProgressionUpdateResult } from './core/progression';
 import { soundEngine } from './utils/sound';
 import { useI18n } from './utils/i18n';
 import { AchievementToast } from './components/AchievementToast';
@@ -80,11 +80,18 @@ export default function App() {
   };
   const pageText = tabText[page.id];
   const rank = getRankForXp(progress.xp);
-  const cosmetics = { themeId: progress.equippedTheme, fleetSkinId: progress.equippedSkin, planetSkinId: progress.equippedPlanetSkin };
+  const playerColorDef = PLAYER_COLORS[progress.playerColorId] ?? PLAYER_COLORS.cyan;
+  const cosmetics = {
+    themeId: progress.equippedTheme,
+    fleetSkinId: progress.equippedSkin,
+    planetSkinId: progress.equippedPlanetSkin,
+    playerColor: playerColorDef.num,
+    backdropId: progress.backdropId,
+  };
   const activeTheme = THEMES[progress.equippedTheme];
   const themeVars = {
     '--accent': activeTheme.accent,
-    '--blue': activeTheme.p1Hex,
+    '--blue': playerColorDef.hex,
     '--red': activeTheme.p2Hex,
   } as CSSProperties;
   function login() { const profile = loadUserProfile() ?? user; setNickname(profile?.nickname ?? ''); setModal('login'); }
@@ -124,8 +131,8 @@ export default function App() {
     <section className="page-heading"><div><p className="eyebrow">COMMAND CONSOLE / {page.label}</p><div className="heading-inline"><h2>{pageText.title}</h2><p>{pageText.detail}</p></div></div>
       <button className="rank-chip" onClick={() => setModal('progress')}><span style={{ color: rank.color }}>Lv.{rank.level} · {rank.title}</span><b className="mono">{progress.xp} XP</b></button></section>
     {tab === 'play' && <PlayView cosmetics={cosmetics} onProgress={onProgress} />}
-    {tab === 'coop' && <CoopView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} onProgress={onProgress} />}
-    {tab === 'roguelike' && <RoguelikeView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} onProgress={onProgress} onAchievements={unlocked => { if (unlocked.length) setToasts(queue => [...queue, ...unlocked]); }} />}
+    {tab === 'coop' && <CoopView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} playerColor={cosmetics.playerColor} backdropId={cosmetics.backdropId} onProgress={onProgress} />}
+    {tab === 'roguelike' && <RoguelikeView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} playerColor={cosmetics.playerColor} backdropId={cosmetics.backdropId} onProgress={onProgress} onAchievements={unlocked => { if (unlocked.length) setToasts(queue => [...queue, ...unlocked]); }} />}
     {tab === 'spectate' && <SpectateView initialConfig={spectate} cosmetics={cosmetics} onProgress={onProgress} />}
     {tab === 'workshop' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载脚本工坊…', 'Loading Bot Workshop…')}</p>}><WorkshopView user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
     {tab === 'arena' && <ArenaView onProgress={onProgress} onSpectate={config => { onProgress(recordSpectateMatch()); setSpectate(config); setTab('spectate'); }} />}

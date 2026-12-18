@@ -6,6 +6,7 @@ import {
   recordSkillUsed,
   recordSpireStageWin,
   type AchievementDef,
+  type BackdropId,
   type FleetSkinId,
   type PlanetSkinId,
   type ProgressionUpdateResult,
@@ -46,6 +47,8 @@ interface RoguelikeViewProps {
   themeId: ThemeId;
   fleetSkinId: FleetSkinId;
   planetSkinId?: PlanetSkinId;
+  playerColor?: number;
+  backdropId?: BackdropId;
   onAchievements?: (unlocked: AchievementDef[]) => void;
   onProgress?: (result: ProgressionUpdateResult) => void;
 }
@@ -138,7 +141,7 @@ function wonderBadgeText(w: PlanetWonder): string {
   return `🕳️ 坍缩奇点 #${w.planetId}`;
 }
 
-export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, onAchievements, onProgress }: RoguelikeViewProps) {
+export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor, backdropId, onAchievements, onProgress }: RoguelikeViewProps) {
   const { t } = useI18n();
   const [mode, setMode] = useState<RoguelikeMode>('spire');
   const [run, setRun] = useState<SpireRunState>(() => loadSpireRun() ?? createNewSpireRun());
@@ -600,6 +603,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, onAchievemen
               themeId={themeId}
               fleetSkinId={fleetSkinId}
               planetSkinId={planetSkinId}
+              playerColor={playerColor}
+              backdropId={backdropId}
               snapshot={snapshot}
               preset={preset}
               turnMs={auto ? 1000 / speed : 300}

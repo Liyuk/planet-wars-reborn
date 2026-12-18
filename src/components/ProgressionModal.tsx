@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, PLANET_SKINS, RANKS, THEMES, type AchievementCategory, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
+import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, PLANET_SKINS, PLAYER_COLORS, RANKS, setPlayerColor, setSpaceBackdrop, SPACE_BACKDROPS, THEMES, type AchievementCategory, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
 import { useI18n } from '../utils/i18n';
 import { fetchLeaderboard, fetchScripts, isWorkerConfigured, type LeaderboardEntry, type UploadedScript } from '../utils/workerApi';
 import { ALL_BOTS } from './gameSetup';
@@ -110,7 +110,9 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
   const achDone = state.unlockedAchievements.length;
   const achTotal = ACHIEVEMENTS.length;
   const achPct = achTotal > 0 ? Math.round((achDone / achTotal) * 100) : 0;
-  const activeTheme = THEMES[state.equippedTheme];
+  const activeColorId = state.playerColorId ?? 'cyan';
+  const activePlayerColor = PLAYER_COLORS[activeColorId] ?? PLAYER_COLORS.cyan;
+  const activeBackdropId = state.backdropId ?? 'auto';
 
   const extState = state as ProgressionState & { pvePower?: number; pvpPower?: number };
   const pvePower = extState.pvePower ?? 0;
@@ -260,6 +262,61 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
             </article>
           );
         })}</div>
+        <h3>{t('我方专属色系', 'My Faction Color')}</h3>
+        <p className="hint">
+          {t(
+            '我方阵营色系在所有星图主题与星球皮肤下保持固定，确保战场上随时一眼认出己方星球。',
+            'Your faction color stays fixed across all themes and planet skins so you never lose track of your planets.'
+          )}
+        </p>
+        <div className="controls" role="group" aria-label={t('我方专属色系', 'My Faction Color')} style={{ flexWrap: 'wrap', marginBottom: '1rem' }}>
+          {Object.values(PLAYER_COLORS).map(c => {
+            const active = activeColorId === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onEquip(setPlayerColor(c.id))}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  borderColor: active ? c.hex : undefined,
+                  boxShadow: active ? `0 0 0 1px ${c.hex}` : undefined,
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: '0.9rem',
+                    height: '0.9rem',
+                    borderRadius: '999px',
+                    background: c.hex,
+                    boxShadow: `0 0 8px ${c.hex}`,
+                    display: 'inline-block',
+                  }}
+                />
+                <span>{t(c.name, c.nameEn)}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <h3>{t('太空星域背景', 'Space Sector Backdrop')}</h3>
+        <div className="cosmetics-grid">{Object.values(SPACE_BACKDROPS).map(b => {
+          const equipped = activeBackdropId === b.id;
+          return (
+            <article className={equipped ? 'equipped-card' : ''} key={b.id}>
+              <b>{t(b.name, b.nameEn)}</b>
+              <div className="galaxy-preview" style={{ background: b.gradient }} />
+              <button disabled={equipped} onClick={() => onEquip(setSpaceBackdrop(b.id))}>
+                {equipped ? t('使用中', 'Equipped') : t('切换背景', 'Select')}
+              </button>
+            </article>
+          );
+        })}</div>
+
         <h3>{t('星图主题', 'Galaxy Themes')}</h3>
         <div className="cosmetics-grid">{Object.values(THEMES).map(theme => {
           const unlocked = state.unlockedThemes.includes(theme.id);
@@ -291,7 +348,7 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
             <article className={equipped ? 'equipped-card' : ''} key={s.id}>
               <b>{s.name}</b>
               <div className="skin-preview-box">
-                <FleetFormationPreview skinId={s.id} color={activeTheme.p1Hex} />
+                <FleetFormationPreview skinId={s.id} color={activePlayerColor.hex} />
               </div>
               <p>{s.unlockHint}</p>
               <button disabled={!unlocked || equipped} onClick={() => onEquip(equipFleetSkin(s.id))}>
@@ -308,7 +365,7 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
             <article className={equipped ? 'equipped-card' : ''} key={s.id}>
               <b>{t(s.name, s.nameEn)}</b>
               <div className="skin-preview-box">
-                <PlanetSkinPreview skinId={s.id} color={activeTheme.p1Hex} />
+                <PlanetSkinPreview skinId={s.id} color={activePlayerColor.hex} />
               </div>
               <p>{t(s.unlockHint, s.unlockHintEn)}</p>
               <button disabled={!unlocked || equipped} onClick={() => onEquip(equipPlanetSkin(s.id))}>

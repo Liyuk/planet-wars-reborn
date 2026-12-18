@@ -14,6 +14,8 @@ interface Props {
   planetSkinId?: PlanetSkinId;
   preset?: Preset;
   seed?: number;
+  playerColor?: number;
+  backdropId?: string;
   slotOwners?: Readonly<Record<number, 0 | 1 | 2 | 3 | 4>>;
   fleetSlots?: Readonly<Record<number, 1 | 2 | 3 | 4>>;
   turnMs?: number;
@@ -32,7 +34,7 @@ interface Flight {
   owner: 1 | 2; color: number; tier: number; arrived: boolean;
 }
 interface PlanetView {
-  root: Container; surface: Sprite; halo: Sprite; crown: Sprite; orbit: Container; pips: Sprite[];
+  root: Container; surface: Sprite; idRing: Sprite; halo: Sprite; crown: Sprite; orbit: Container; pips: Sprite[];
   wonderRing: Sprite; label: Text; countdown: Container; counter: Text;
   radius: number; phase: number; wonder?: PlanetWonder['type'];
 }
@@ -47,6 +49,7 @@ const formationY = [0, -0.31, 0.31, -0.58, 0.58];
 const actionLabels = ['占领中立', '增援己星', '进攻敌星'];
 const actionColors = [0xfbd681, 0x8ceeff, 0xff819c];
 const uiFont = 'system-ui, sans-serif';
+const NEUTRAL_COLOR = 0x94a3b8;
 const liftTint = (color: number, white: number) => {
   const keep = 1 - white, bias = white * 255;
   return (((color >>> 16) * keep + bias) << 16) | ((((color >>> 8) & 255) * keep + bias) << 8) | (((color & 255) * keep + bias) | 0);
@@ -232,14 +235,339 @@ function texture(app: Application, g: Graphics) {
   return result;
 }
 
+type ResolvedBackdropId = 'deep-cosmos' | 'carina-nebula' | 'crab-remnant' | 'andromeda-core' | 'event-horizon';
+
+function resolveBackdropId(backdropId: string | undefined, preset: Preset | undefined): ResolvedBackdropId {
+  if (backdropId === 'deep-cosmos' || backdropId === 'carina-nebula' || backdropId === 'crab-remnant' ||
+      backdropId === 'andromeda-core' || backdropId === 'event-horizon') {
+    return backdropId;
+  }
+  if (preset === 'spiral-galaxy') return 'andromeda-core';
+  if (preset === 'nebula-ring') return 'carina-nebula';
+  if (preset === 'singularity-void') return 'event-horizon';
+  if (preset === 'twin-archipelago') return 'crab-remnant';
+  return 'deep-cosmos';
+}
+
+function bakeSectorBackdrop(vista: ResolvedBackdropId, preset: Preset | undefined, seedVal: number | undefined): Texture {
+  const W = 1024, H = 640;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+
+  let rng = ((seedVal ?? 42) ^ 0x9e3779b9) >>> 0;
+  const tag = `${vista}:${preset ?? ''}`;
+  for (let i = 0; i < tag.length; i++) rng = (Math.imul(rng ^ tag.charCodeAt(i), 1664525) + 1013904223) >>> 0;
+  const rand = () => {
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    return rng / 4294967296;
+  };
+
+  const paintCloud = (
+    x: number, y: number, rx: number, ry: number, rot: number,
+    stops: readonly [number, string][], composite: GlobalCompositeOperation = 'screen'
+  ) => {
+    ctx.save();
+    ctx.globalCompositeOperation = composite;
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(1, ry / Math.max(1, rx));
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    for (const [offset, color] of stops) grad.addColorStop(offset, color);
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, rx, 0, TAU); ctx.fill();
+    ctx.restore();
+  };
+
+  const paintStars = (count: number, cx = W * 0.5, cy = H * 0.5, spreadX = W * 0.55, spreadY = H * 0.55,
+    palette = ['#f8fafc', '#bae6fd', '#e0e7ff', '#fde68a', '#fbcfe8'], glowChance = 0.08) => {
+    for (let i = 0; i < count; i++) {
+      const r1 = (rand() + rand() - 1);
+      const r2 = (rand() + rand() - 1);
+      const x = cx + r1 * spreadX;
+      const y = cy + r2 * spreadY;
+      if (x < -10 || x > W + 10 || y < -10 || y > H + 10) continue;
+      const col = palette[Math.floor(rand() * palette.length)];
+      const size = 0.4 + Math.pow(rand(), 3) * 1.9;
+      const alpha = 0.35 + rand() * 0.65;
+      if (rand() < glowChance) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, size * 6.5);
+        g.addColorStop(0, col);
+        g.addColorStop(0.3, `${col}55`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, size * 6.5, 0, TAU); ctx.fill();
+        if (size > 1.35) {
+          ctx.save();
+          ctx.strokeStyle = `${col}88`;
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(x - size * 5, y); ctx.lineTo(x + size * 5, y);
+          ctx.moveTo(x, y - size * 5); ctx.lineTo(x, y + size * 5);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(x, y, size, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  const paintMilkyWay = (angle: number, c1: string, c2: string, dustStrength = 0.55) => {
+    ctx.save();
+    ctx.translate(W * 0.5, H * 0.5);
+    ctx.rotate(angle);
+    for (let i = 0; i < 9; i++) {
+      const lx = (i - 4) * 135 + (rand() - 0.5) * 60;
+      const ly = (rand() - 0.5) * 55;
+      paintCloud(W * 0.5 + Math.cos(angle) * lx - Math.sin(angle) * ly,
+        H * 0.5 + Math.sin(angle) * lx + Math.cos(angle) * ly,
+        210 + rand() * 90, 75 + rand() * 45, angle + (rand() - 0.5) * 0.25,
+        [[0, i % 2 ? c1 : c2], [0.55, 'rgba(30, 41, 82, 0.06)'], [1, 'rgba(0,0,0,0)']]);
+    }
+    // Dark dust lane occlusion
+    ctx.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 12; i++) {
+      const dx = (i - 5.5) * 105 + (rand() - 0.5) * 40;
+      const dy = (rand() - 0.5) * 28;
+      const grad = ctx.createRadialGradient(dx, dy, 0, dx, dy, 95 + rand() * 65);
+      grad.addColorStop(0, `rgba(2, 4, 12, ${dustStrength})`);
+      grad.addColorStop(1, 'rgba(2, 4, 12, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.ellipse(dx, dy, 130, 32 + rand() * 20, (rand() - 0.5) * 0.2, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  if (vista === 'deep-cosmos') {
+    const bg = ctx.createRadialGradient(W * 0.48, H * 0.44, 40, W * 0.5, H * 0.5, W * 0.72);
+    bg.addColorStop(0, '#091128'); bg.addColorStop(0.55, '#040816'); bg.addColorStop(1, '#020309');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    paintMilkyWay(-0.42 + (rand() - 0.5) * 0.2, 'rgba(56, 189, 248, 0.09)', 'rgba(99, 102, 241, 0.08)', 0.52);
+    for (let i = 0; i < 3; i++) {
+      const cx = W * (0.2 + rand() * 0.6), cy = H * (0.2 + rand() * 0.6);
+      paintCloud(cx, cy, 170, 120, rand() * TAU, [[0, 'rgba(56, 189, 248, 0.11)'], [1, 'rgba(0,0,0,0)']]);
+      paintStars(70, cx, cy, 110, 80, ['#e0f2fe', '#93c5fd', '#c7d2fe'], 0.14);
+    }
+    paintStars(340, W * 0.5, H * 0.5, W * 0.56, H * 0.56);
+  } else if (vista === 'carina-nebula') {
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#04121d'); bg.addColorStop(0.5, '#0b0820'); bg.addColorStop(1, '#030b14');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    paintMilkyWay(-0.35, 'rgba(20, 184, 166, 0.13)', 'rgba(236, 72, 153, 0.12)', 0.45);
+    const clouds: [number, number, number, number, string][] = [
+      [0.28, 0.38, 280, 190, 'rgba(6, 182, 212, 0.22)'],
+      [0.68, 0.46, 300, 210, 'rgba(236, 72, 153, 0.20)'],
+      [0.48, 0.62, 250, 160, 'rgba(168, 85, 247, 0.17)'],
+      [0.75, 0.25, 210, 150, 'rgba(45, 212, 191, 0.16)'],
+      [0.22, 0.72, 220, 150, 'rgba(244, 63, 94, 0.14)'],
+    ];
+    for (const [fx, fy, rx, ry, col] of clouds) {
+      paintCloud(W * fx, H * fy, rx, ry, rand() * TAU, [[0, col], [0.55, col.replace(/[\d.]+\)$/, '0.07)')], [1, 'rgba(0,0,0,0)']]);
+    }
+    // Dark cosmic dust pillars with bright ionized rims
+    for (let p = 0; p < 3; p++) {
+      const px = W * (0.26 + p * 0.24 + (rand() - 0.5) * 0.06);
+      const pw = 36 + rand() * 26;
+      const topY = H * (0.22 + rand() * 0.18);
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      const pGrad = ctx.createLinearGradient(px, topY, px, H);
+      pGrad.addColorStop(0, 'rgba(6, 182, 212, 0.28)');
+      pGrad.addColorStop(0.08, 'rgba(6, 10, 24, 0.88)');
+      pGrad.addColorStop(1, 'rgba(3, 5, 14, 0.94)');
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.moveTo(px - pw * 0.45, H);
+      ctx.quadraticCurveTo(px - pw * 0.7, H * 0.65, px - pw * 0.35, topY + 20);
+      ctx.quadraticCurveTo(px, topY - 12, px + pw * 0.35, topY + 24);
+      ctx.quadraticCurveTo(px + pw * 0.75, H * 0.65, px + pw * 0.55, H);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    paintStars(120, W * 0.48, H * 0.44, 240, 160, ['#a5f3fc', '#f5d0fe', '#ffffff'], 0.16);
+    paintStars(260);
+  } else if (vista === 'crab-remnant') {
+    const bg = ctx.createRadialGradient(W * 0.5, H * 0.5, 20, W * 0.5, H * 0.5, W * 0.68);
+    bg.addColorStop(0, '#180c18'); bg.addColorStop(0.45, '#090b1a'); bg.addColorStop(1, '#02040a');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const cx = W * (0.48 + (rand() - 0.5) * 0.08), cy = H * (0.48 + (rand() - 0.5) * 0.08);
+    paintCloud(cx, cy, 290, 230, 0.2, [[0, 'rgba(34, 211, 238, 0.22)'], [0.45, 'rgba(249, 115, 22, 0.15)'], [1, 'rgba(0,0,0,0)']]);
+    paintCloud(cx - 50, cy + 30, 220, 170, -0.4, [[0, 'rgba(239, 68, 68, 0.18)'], [1, 'rgba(0,0,0,0)']]);
+    // Supernova filaments
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const filColors = ['#fb923c', '#f87171', '#22d3ee', '#fdba74'];
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * TAU + (rand() - 0.5) * 0.18;
+      const len = 140 + rand() * 170;
+      const cpx = cx + Math.cos(a + (rand() - 0.5) * 0.45) * len * 0.55;
+      const cpy = cy + Math.sin(a + (rand() - 0.5) * 0.45) * len * 0.45;
+      const ex = cx + Math.cos(a) * len, ey = cy + Math.sin(a) * len * 0.78;
+      const col = filColors[i % filColors.length];
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.18 + rand() * 0.24;
+      ctx.lineWidth = 3.2 + rand() * 2.8;
+      ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 18, cy + Math.sin(a) * 14);
+      ctx.quadraticCurveTo(cpx, cpy, ex, ey); ctx.stroke();
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+    ctx.restore();
+    paintCloud(cx, cy, 52, 52, 0, [[0, 'rgba(224, 242, 254, 0.75)'], [0.35, 'rgba(56, 189, 248, 0.28)'], [1, 'rgba(0,0,0,0)']]);
+    paintStars(110, cx, cy, 240, 180, ['#67e8f9', '#fed7aa', '#ffffff'], 0.15);
+    paintStars(240);
+  } else if (vista === 'andromeda-core') {
+    const bg = ctx.createRadialGradient(W * 0.5, H * 0.5, 30, W * 0.5, H * 0.5, W * 0.7);
+    bg.addColorStop(0, '#1a1106'); bg.addColorStop(0.5, '#070918'); bg.addColorStop(1, '#02030a');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const cx = W * 0.5, cy = H * 0.5, tilt = -0.34 + (rand() - 0.5) * 0.16;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+    ctx.scale(1, 0.44);
+    ctx.globalCompositeOperation = 'screen';
+    // Outer blue-violet spiral arms
+    for (let arm = 0; arm < 2; arm++) {
+      for (let s = 0; s < 16; s++) {
+        const t = s / 15;
+        const a = arm * Math.PI + t * 2.9;
+        const rad = 55 + t * 340;
+        const gx = Math.cos(a) * rad, gy = Math.sin(a) * rad;
+        const col = t < 0.35 ? 'rgba(251, 191, 36, 0.20)' : 'rgba(96, 165, 250, 0.16)';
+        const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, 95 + t * 40);
+        g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(gx, gy, 95 + t * 40, 0, TAU); ctx.fill();
+      }
+    }
+    // Golden galactic core bulge
+    const core = ctx.createRadialGradient(0, 0, 0, 0, 0, 220);
+    core.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+    core.addColorStop(0.25, 'rgba(245, 158, 11, 0.36)');
+    core.addColorStop(0.6, 'rgba(180, 83, 9, 0.14)');
+    core.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = core;
+    ctx.beginPath(); ctx.arc(0, 0, 220, 0, TAU); ctx.fill();
+    ctx.restore();
+    paintStars(130, cx, cy, 320, 150, ['#fef08a', '#93c5fd', '#ffffff'], 0.15);
+    paintStars(260);
+  } else {
+    // event-horizon
+    const bg = ctx.createRadialGradient(W * 0.5, H * 0.5, 25, W * 0.5, H * 0.5, W * 0.68);
+    bg.addColorStop(0, '#19051c'); bg.addColorStop(0.5, '#070412'); bg.addColorStop(1, '#010207');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const cx = W * 0.5, cy = H * 0.5, tilt = -0.22 + (rand() - 0.5) * 0.14;
+    paintCloud(cx, cy, 340, 200, tilt, [[0, 'rgba(147, 51, 234, 0.20)'], [0.5, 'rgba(220, 38, 38, 0.13)'], [1, 'rgba(0,0,0,0)']]);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+    ctx.globalCompositeOperation = 'screen';
+    // Gravitational lensing halo arc
+    for (let i = 0; i < 4; i++) {
+      ctx.strokeStyle = i % 2 ? 'rgba(244, 63, 94, 0.32)' : 'rgba(192, 132, 252, 0.28)';
+      ctx.lineWidth = 8 - i * 1.6;
+      ctx.beginPath(); ctx.ellipse(0, 0, 108 + i * 14, 92 + i * 10, 0, 0, TAU); ctx.stroke();
+    }
+    // Back half of accretion disk
+    for (let i = 0; i < 6; i++) {
+      ctx.strokeStyle = i < 2 ? 'rgba(251, 113, 133, 0.48)' : 'rgba(168, 85, 247, 0.28)';
+      ctx.lineWidth = 14 - i * 1.8;
+      ctx.beginPath(); ctx.ellipse(0, 0, 145 + i * 32, 42 + i * 9, 0, Math.PI, TAU); ctx.stroke();
+    }
+    ctx.restore();
+    // Pitch-black event horizon shadow + razor photon ring
+    ctx.save();
+    ctx.fillStyle = '#010104';
+    ctx.beginPath(); ctx.arc(cx, cy, 74, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(253, 164, 175, 0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(cx, cy, 75, 0, TAU); ctx.stroke();
+    ctx.restore();
+    // Front half of accretion disk
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 6; i++) {
+      ctx.strokeStyle = i < 2 ? 'rgba(254, 205, 211, 0.56)' : 'rgba(225, 29, 72, 0.34)';
+      ctx.lineWidth = 13 - i * 1.7;
+      ctx.beginPath(); ctx.ellipse(0, 0, 145 + i * 32, 42 + i * 9, 0, 0, Math.PI); ctx.stroke();
+    }
+    ctx.restore();
+    paintStars(260, W * 0.5, H * 0.5, W * 0.56, H * 0.56, ['#f8fafc', '#f5d0fe', '#fecdd3'], 0.08);
+  }
+
+  return Texture.from(canvas);
+}
+
 export function SpaceCanvas(props: Props) {
   const latest = useRef(props);
   const host = useRef<HTMLDivElement>(null);
-  const reset = useRef<() => void>(() => {});
   const sync = useRef<() => void>(() => {});
   useLayoutEffect(() => { latest.current = props; sync.current(); }, [props]);
   const [error, setError] = useState(false);
   const [tooltip, setTooltip] = useState<{ x: number; y: number; planet: Planet } | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [isPanned, setIsPanned] = useState(false);
+  const [panMode, setPanMode] = useState(false);
+  const cameraRef = useRef({ zoom: 1, panX: 0, panY: 0, targetZoom: 1, targetPanX: 0, targetPanY: 0, panMode: false });
+
+  const syncResetFlag = () => {
+    const cam = cameraRef.current;
+    setIsPanned(Math.abs(cam.targetPanX) > 1 || Math.abs(cam.targetPanY) > 1);
+  };
+
+  const handleZoomIn = () => {
+    const cam = cameraRef.current;
+    const prevZoom = cam.targetZoom;
+    const nextZoom = Math.min(2.4, Number((prevZoom + 0.25).toFixed(2)));
+    const ratio = nextZoom / prevZoom;
+    cam.targetZoom = nextZoom;
+    cam.targetPanX *= ratio;
+    cam.targetPanY *= ratio;
+    setZoom(nextZoom);
+    syncResetFlag();
+  };
+
+  const handleZoomOut = () => {
+    const cam = cameraRef.current;
+    const prevZoom = cam.targetZoom;
+    const nextZoom = Math.max(1, Number((prevZoom - 0.25).toFixed(2)));
+    if (nextZoom <= 1.001) {
+      cam.targetZoom = 1;
+      cam.targetPanX = 0;
+      cam.targetPanY = 0;
+    } else {
+      const ratio = nextZoom / prevZoom;
+      cam.targetZoom = nextZoom;
+      cam.targetPanX *= ratio;
+      cam.targetPanY *= ratio;
+    }
+    setZoom(nextZoom);
+    syncResetFlag();
+  };
+
+  const handleResetCamera = () => {
+    const cam = cameraRef.current;
+    cam.targetZoom = 1;
+    cam.targetPanX = 0;
+    cam.targetPanY = 0;
+    setZoom(1);
+    setIsPanned(false);
+  };
+
+  const handleTogglePanMode = () => {
+    setPanMode(prev => {
+      const next = !prev;
+      cameraRef.current.panMode = next;
+      return next;
+    });
+  };
 
   useEffect(() => {
     const el = host.current;
@@ -275,6 +603,10 @@ export function SpaceCanvas(props: Props) {
       const halo = texture(app, new Graphics().circle(0, 0, 44).stroke({ width: 7, color: 0x8dddff, alpha: 0.24 })
         .circle(0, 0, 44).stroke({ width: 2, color: 0xe4faff })
         .circle(0, 0, 49).stroke({ width: 1, color: 0xc7eeff, alpha: 0.38 }));
+      const factionRing = texture(app, new Graphics()
+        .circle(0, 0, 44).stroke({ width: 5.5, color: 0x040812, alpha: 0.78 })
+        .circle(0, 0, 44).stroke({ width: 2.6, color: 0xffffff })
+        .circle(0, 0, 47).stroke({ width: 1.2, color: 0xffffff, alpha: 0.36 }));
       const crown = texture(app, new Graphics().circle(0, 0, 44).stroke({ width: 4, color: 0xe69231, alpha: 0.35 })
         .circle(0, 0, 44).stroke({ width: 1.6, color: 0xffdc79 })
         .poly([0, -49, 3, -44, 0, -39, -3, -44]).fill(0xffebad)
@@ -318,9 +650,14 @@ export function SpaceCanvas(props: Props) {
         ctx.fillStyle = gradient; ctx.fillRect(0, 0, 128, 128);
       }
       const glow = Texture.from(glowCanvas);
+      const backdropSprite = new Sprite(Texture.EMPTY);
+      backdropSprite.anchor.set(0.5);
+      nebula.addChild(backdropSprite);
+      let backdropTex: Texture | null = null;
+      let lastBackdropKey = '';
       const haze: Sprite[] = [];
       for (let i = 0; i < 8; i++) {
-        const cloud = new Sprite(glow); cloud.anchor.set(0.5); cloud.alpha = 0.14;
+        const cloud = new Sprite(glow); cloud.anchor.set(0.5); cloud.alpha = 0.08;
         haze.push(cloud); nebula.addChild(cloud);
       }
       const sky = new Graphics();
@@ -346,6 +683,7 @@ export function SpaceCanvas(props: Props) {
       const wonderById = new Map<number, PlanetWonder>();
       const reservedById = new Map<number, number>();
       let lastSelection: ReadonlySet<number>, lastOrders: readonly Order[], lastTheme: ThemeId, lastSkin: FleetSkinId, lastPlanetSkin: PlanetSkinId | undefined, lastPreset: Preset | undefined, lastSeed: number | undefined;
+      let lastPlayerColor: number | undefined, lastBackdropId: string | undefined;
       let lastWonders: readonly PlanetWonder[], lastRatio: number, lastCanSend: boolean;
       let lastSlotOwners: Props['slotOwners'], lastFleetSlots: Props['fleetSlots'];
       let hoverId: number | undefined, previewTarget: Planet | undefined;
@@ -358,14 +696,23 @@ export function SpaceCanvas(props: Props) {
       let elapsed = 0, sparkTime = 0, shake = 0;
       let width = 1, height = 1, fit = 1;
       const centerX = 15, centerY = 15;
-      let zoom = 1, targetZoom = 1, panX = 0, panY = 0, targetX = 0, targetY = 0;
-      let anchorX = 0, anchorY = 0, anchorWorldX = 0, anchorWorldY = 0, anchored = false;
       let cx = 0, cy = 0, scale = 1;
-      let drag: { id: number; button: number; x: number; y: number; panX: number; panY: number; source?: Planet; moved: boolean; pan: boolean } | null = null;
-      reset.current = () => { targetZoom = 1; targetX = targetY = 0; anchored = false; };
-      function updateBackdrop(themeId: ThemeId, preset: Preset | undefined, seedVal: number | undefined) {
+      let drag: { id: number; button: number; x: number; y: number; lastX: number; lastY: number; source?: Planet; moved: boolean; mode: 'action' | 'pan' } | null = null;
+      function updateBackdrop(themeId: ThemeId, preset: Preset | undefined, seedVal: number | undefined, backdropId?: string) {
         const theme = THEMES[themeId];
         app.renderer.background.color = theme.bg;
+        const resolved = resolveBackdropId(backdropId, preset);
+        const key = `${resolved}|${preset ?? ''}|${seedVal ?? 42}`;
+        if (key !== lastBackdropKey) {
+          const nextTex = bakeSectorBackdrop(resolved, preset, seedVal);
+          backdropSprite.texture = nextTex;
+          backdropTex?.destroy(true);
+          backdropTex = nextTex;
+          lastBackdropKey = key;
+        }
+        backdropSprite.position.set(width * 0.5, height * 0.5);
+        backdropSprite.scale.set(Math.max((width + 140) / 1024, (height + 140) / 640));
+
         let rng = ((seedVal ?? 42) ^ 0x9e3779b9) >>> 0;
         const nextRand = () => {
           rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
@@ -388,7 +735,7 @@ export function SpaceCanvas(props: Props) {
             haze[i].width = baseW * (1.05 - step * 0.12);
             haze[i].height = baseH * (0.95 - step * 0.10);
             haze[i].tint = palette[i % palette.length];
-            haze[i].alpha = step === 0 ? 0.18 : 0.13;
+            haze[i].alpha = step === 0 ? 0.09 : 0.06;
           }
           for (let arm = 0; arm < 2; arm++) {
             const start = baseAngle + arm * Math.PI;
@@ -408,12 +755,12 @@ export function SpaceCanvas(props: Props) {
             if (i === 0) {
               haze[i].position.set(width * 0.5, height * 0.5);
               haze[i].width = baseW * 0.7; haze[i].height = baseH * 0.7;
-              haze[i].tint = 0x1e1b4b; haze[i].alpha = 0.10;
+              haze[i].tint = 0x1e1b4b; haze[i].alpha = 0.05;
             } else {
               const a = offset + ((i - 1) * TAU) / (haze.length - 1);
               haze[i].position.set(width * 0.5 + Math.cos(a) * minDim * 0.34, height * 0.5 + Math.sin(a) * minDim * 0.28);
               haze[i].width = baseW * 0.78; haze[i].height = baseH * 0.72;
-              haze[i].tint = palette[i % palette.length]; haze[i].alpha = 0.15;
+              haze[i].tint = palette[i % palette.length]; haze[i].alpha = 0.08;
             }
           }
           ring.circle(15, 15, 8.6).stroke({ color: theme.p1, width: 0.07, alpha: 0.18 })
@@ -428,7 +775,7 @@ export function SpaceCanvas(props: Props) {
             haze[i].width = baseW * (0.75 + nextRand() * 0.35);
             haze[i].height = baseH * (0.72 + nextRand() * 0.35);
             haze[i].tint = side < 0 ? (i % 2 ? 0x38bdf8 : theme.p1) : (i % 2 ? 0xa855f7 : theme.p2);
-            haze[i].alpha = 0.14;
+            haze[i].alpha = 0.07;
           }
           ring.moveTo(15, 2).lineTo(15, 28).stroke({ color: 0x64748b, width: 0.05, alpha: 0.14 });
         } else if (preset === 'singularity-void') {
@@ -440,7 +787,7 @@ export function SpaceCanvas(props: Props) {
             haze[i].width = baseW * (0.65 + (i % 2) * 0.35);
             haze[i].height = baseH * (0.65 + (i % 2) * 0.3);
             haze[i].tint = palette[i % palette.length];
-            haze[i].alpha = i < 4 ? 0.17 : 0.11;
+            haze[i].alpha = i < 4 ? 0.09 : 0.06;
           }
           for (let i = 0; i < 8; i++) ring.ellipse(15, 15, 1.8 + i * 0.27, 0.85 + i * 0.19)
             .stroke({ color: i % 2 ? theme.p1 : 0xb492ff, width: 0.07, alpha: 0.65 / (1 + i * 0.35) });
@@ -453,15 +800,24 @@ export function SpaceCanvas(props: Props) {
             haze[i].width = baseW * (0.7 + nextRand() * 0.55);
             haze[i].height = baseH * (0.68 + nextRand() * 0.55);
             haze[i].tint = palette[i % palette.length];
-            haze[i].alpha = 0.11 + nextRand() * 0.07;
+            haze[i].alpha = 0.06 + nextRand() * 0.04;
           }
         }
       }
 
+      const updateCameraTransform = () => {
+        const cam = cameraRef.current;
+        scale = fit * cam.zoom;
+        cx = width / 2 - centerX * scale + cam.panX;
+        cy = height / 2 - centerY * scale + cam.panY;
+        world.position.set(cx, cy);
+        world.scale.set(scale);
+      };
       const resize = () => {
         width = Math.max(1, node.clientWidth); height = Math.max(1, node.clientHeight);
         app.renderer.resize(width, height);
         fit = Math.min(width, height) / 33;
+        updateCameraTransform();
         sky.clear();
         let skySeed = 781;
         for (let i = 0; i < 260; i++) {
@@ -471,7 +827,7 @@ export function SpaceCanvas(props: Props) {
           sky.circle(x, (skySeed / 4294967296) * (height + 160) - 80, i % 9 === 0 ? 1.3 : 0.65)
             .fill({ color: i % 3 ? 0xd9edff : 0x87bbfc, alpha: 0.23 + (i % 7) * 0.07 });
         }
-        updateBackdrop(latest.current.themeId, latest.current.preset, latest.current.seed);
+        updateBackdrop(latest.current.themeId, latest.current.preset, latest.current.seed, latest.current.backdropId);
       };
       resize();
       const resizeObserver = new ResizeObserver(resize); resizeObserver.observe(node);
@@ -491,20 +847,22 @@ export function SpaceCanvas(props: Props) {
         const rect = canvas.getBoundingClientRect();
         return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
       };
-      const wheel = (ev: WheelEvent) => {
-        ev.preventDefault();
-        const { x, y } = coordinates(ev);
-        anchorX = x; anchorY = y; anchorWorldX = (x - cx) / scale; anchorWorldY = (y - cy) / scale; anchored = true;
-        targetZoom = Math.min(4, Math.max(0.6, targetZoom * Math.exp(-ev.deltaY * (ev.deltaMode ? 0.035 : 0.0015))));
-      };
       const down = (ev: PointerEvent) => {
-        if (drag || ev.button > 2) return;
-        const { x, y } = coordinates(ev), source = hit(x, y);
-        const pan = ev.button === 1 || (ev.button === 2 && !source);
-        if (!pan && (!latest.current.onSelect && !latest.current.onSend || latest.current.snapshot.winner !== null)) return;
-        ev.preventDefault(); canvas.focus({ preventScroll: true }); canvas.setPointerCapture(ev.pointerId); anchored = false;
-        drag = { id: ev.pointerId, button: ev.button, x, y, source, pan, panX: targetX, panY: targetY, moved: false };
-        setHover(pan ? undefined : source?.id, true);
+        if (drag || (ev.button !== 0 && ev.button !== 1 && ev.button !== 2)) return;
+        const { x, y } = coordinates(ev);
+        const isPanGesture = ev.button === 1 || (ev.button === 0 && ev.altKey);
+        const source = isPanGesture ? undefined : hit(x, y);
+        const panOnEmpty = ev.button === 0 && cameraRef.current.panMode && !source;
+        const mode: 'action' | 'pan' = isPanGesture || panOnEmpty ? 'pan' : 'action';
+        if (mode === 'action' && ((!latest.current.onSelect && !latest.current.onSend) || latest.current.snapshot.winner !== null)) return;
+        ev.preventDefault(); canvas.focus({ preventScroll: true }); canvas.setPointerCapture(ev.pointerId);
+        drag = { id: ev.pointerId, button: ev.button, x, y, lastX: x, lastY: y, source, moved: false, mode };
+        if (mode === 'pan') {
+          canvas.style.cursor = 'grabbing';
+          setHover(undefined, true);
+        } else {
+          setHover(source?.id, true);
+        }
         setTooltip(null);
       };
       const move = (ev: PointerEvent) => {
@@ -514,19 +872,35 @@ export function SpaceCanvas(props: Props) {
           setHover(planet?.id);
           setTooltip(planet ? { x: Math.min(x + 12, Math.max(0, width - 153)),
             y: previewTarget ? Math.min(y + 16, height - 86) : Math.max(4, y - 52), planet } : null);
-          canvas.style.cursor = planet ? 'pointer' : 'crosshair';
+          canvas.style.cursor = planet ? 'pointer' : (cameraRef.current.panMode ? 'grab' : 'crosshair');
           return;
         }
         if (drag.id !== ev.pointerId) return;
+        if (drag.mode === 'pan') {
+          const dx = x - drag.x, dy = y - drag.y;
+          if (!drag.moved && Math.hypot(dx, dy) > 4) drag.moved = true;
+          if (drag.moved) {
+            const cam = cameraRef.current;
+            const maxPanX = Math.max(width * 0.35, 16 * fit * cam.targetZoom);
+            const maxPanY = Math.max(height * 0.35, 16 * fit * cam.targetZoom);
+            cam.targetPanX = Math.max(-maxPanX, Math.min(maxPanX, cam.targetPanX + (x - drag.lastX)));
+            cam.targetPanY = Math.max(-maxPanY, Math.min(maxPanY, cam.targetPanY + (y - drag.lastY)));
+            cam.panX = cam.targetPanX;
+            cam.panY = cam.targetPanY;
+            updateCameraTransform();
+          }
+          drag.lastX = x;
+          drag.lastY = y;
+          return;
+        }
         const dx = x - drag.x, dy = y - drag.y;
         const beganDrag = !drag.moved && Math.hypot(dx, dy) > 5;
         if (beganDrag) drag.moved = true;
-        if (drag.pan) { targetX = drag.panX + dx; targetY = drag.panY + dy; return; }
         const target = hit(x, y);
         setHover(drag.moved && drag.button === 0 && drag.source?.owner !== 1 ? undefined : target?.id, beganDrag);
         gesture.clear();
         if (!drag.moved || drag.button !== 0) return;
-        const color = THEMES[latest.current.themeId].p1;
+        const color = latest.current.playerColor ?? THEMES[latest.current.themeId].p1;
         if (drag.source?.owner === 1 && !target) gesture.moveTo(drag.x, drag.y).lineTo(x, y).stroke({ color, alpha: 0.65, width: 1 });
         else if (!drag.source) gesture.rect(Math.min(x, drag.x), Math.min(y, drag.y), Math.abs(dx), Math.abs(dy))
           .fill({ color, alpha: 0.15 }).stroke({ color, width: 1 });
@@ -534,10 +908,22 @@ export function SpaceCanvas(props: Props) {
       const end = (ev: PointerEvent) => {
         if (!drag || drag.id !== ev.pointerId) return;
         const start = drag; drag = null; gesture.clear();
-        if (ev.type !== 'pointerup') { setHover(undefined, true); return; }
+        if (ev.type !== 'pointerup') {
+          canvas.style.cursor = cameraRef.current.panMode ? 'grab' : 'crosshair';
+          setHover(undefined, true); return;
+        }
         const { x, y } = coordinates(ev), target = hit(x, y);
+        canvas.style.cursor = target ? 'pointer' : (cameraRef.current.panMode ? 'grab' : 'crosshair');
+        if (start.mode === 'pan') {
+          if (start.moved) {
+            syncResetFlag();
+          } else if (start.button === 0 && !ev.altKey && !ev.shiftKey && latest.current.snapshot.winner === null) {
+            latest.current.onSelect?.([], false);
+          }
+          setHover(target?.id, true);
+          return;
+        }
         setHover(target?.id, true);
-        if (start.pan) return;
         const { selected = emptySelection, onSelect, onSend, sendRatio = 0.5, snapshot } = latest.current;
         if (start.button === 2) { if (target) onSend?.([...selected], target.id, sendRatio); return; }
         if (start.moved) {
@@ -555,7 +941,6 @@ export function SpaceCanvas(props: Props) {
       const leave = () => { setHover(undefined); setTooltip(null); };
       const context = (ev: Event) => ev.preventDefault();
       const events = new AbortController(), signal = events.signal;
-      canvas.addEventListener('wheel', wheel, { passive: false, signal });
       canvas.addEventListener('pointerdown', down, { signal }); canvas.addEventListener('pointermove', move, { signal });
       canvas.addEventListener('pointerup', end, { signal }); canvas.addEventListener('pointercancel', end, { signal });
       canvas.addEventListener('lostpointercapture', end, { signal });
@@ -625,6 +1010,7 @@ export function SpaceCanvas(props: Props) {
         const root = new Container(), orbit = new Container(), countdown = new Container();
         const selectionHalo = centered(halo, root), gold = centered(crown, root);
         const wonderRing = centered(Texture.EMPTY, root), surface = centered(skinSurfaces.terrestrial[0], root);
+        const idRing = centered(factionRing, root);
         root.addChild(orbit);
         const label = new Text({ style: { fontFamily: 'monospace', fontWeight: 'bold', fontSize: 23, fill: 0xf5fbff,
           stroke: { color: 0x081022, width: 4, join: 'round' } } });
@@ -634,7 +1020,7 @@ export function SpaceCanvas(props: Props) {
         countdown.addChild(new Graphics().roundRect(-19, -8, 38, 16, 5).fill(0x250b1b)
           .roundRect(-19, -8, 38, 16, 5).stroke({ width: 1, color: 0xff688c }), counter);
         root.addChild(countdown); planets.addChild(root);
-        return { root, surface, halo: selectionHalo, crown: gold, orbit, pips: [], wonderRing, label, countdown, counter, radius: 0, phase: 0 };
+        return { root, surface, idRing, halo: selectionHalo, crown: gold, orbit, pips: [], wonderRing, label, countdown, counter, radius: 0, phase: 0 };
       }
 
       function createFlight(): Flight {
@@ -646,16 +1032,18 @@ export function SpaceCanvas(props: Props) {
       }
 
       function rebuild(p: Props) {
-        const { snapshot, themeId, fleetSkinId, planetSkinId = 'terrestrial', preset, seed, slotOwners, fleetSlots,
+        const { snapshot, themeId, fleetSkinId, planetSkinId = 'terrestrial', preset, seed, playerColor, backdropId, slotOwners, fleetSlots,
           selected = emptySelection, orders: queued = emptyOrders, wonders = emptyWonders, sendRatio = 0.5 } = p;
         const canSend = !!p.onSend;
         if (old === snapshot && themeId === lastTheme && fleetSkinId === lastSkin && planetSkinId === lastPlanetSkin &&
-            preset === lastPreset && seed === lastSeed && slotOwners === lastSlotOwners && fleetSlots === lastFleetSlots &&
+            preset === lastPreset && seed === lastSeed && playerColor === lastPlayerColor && backdropId === lastBackdropId &&
+            slotOwners === lastSlotOwners && fleetSlots === lastFleetSlots &&
             selected === lastSelection && queued === lastOrders && wonders === lastWonders && sendRatio === lastRatio && canSend === lastCanSend) return;
         const theme = THEMES[themeId];
-        const ownerColor = (owner: number) => owner === 1 ? theme.p1 : owner === 2 ? theme.p2 : theme.neutral;
+        const p1Color = playerColor ?? theme.p1;
+        const ownerColor = (owner: number) => owner === 1 ? p1Color : owner === 2 ? theme.p2 : NEUTRAL_COLOR;
         const slotColor = (slot: number) =>
-          slot === 1 ? theme.p1 : slot === 2 ? 0x22c55e : slot === 3 ? theme.p2 : slot === 4 ? 0xf97316 : theme.neutral;
+          slot === 1 ? p1Color : slot === 2 ? 0x22c55e : slot === 3 ? theme.p2 : slot === 4 ? 0xf97316 : NEUTRAL_COLOR;
         const planetColor = (planet: Planet) => {
           const slot = slotOwners?.[planet.id];
           return slot !== undefined ? slotColor(slot) : ownerColor(planet.owner);
@@ -664,24 +1052,30 @@ export function SpaceCanvas(props: Props) {
           const slot = fleetSlots?.[fleet.id];
           return slot !== undefined ? slotColor(slot) : ownerColor(fleet.owner);
         };
-        if (themeId !== lastTheme || preset !== lastPreset || seed !== lastSeed || !old) {
-          updateBackdrop(themeId, preset, seed);
+        if (themeId !== lastTheme || preset !== lastPreset || seed !== lastSeed || backdropId !== lastBackdropId || !old) {
+          updateBackdrop(themeId, preset, seed, backdropId);
         }
         if (lastWonders !== wonders) {
           wonderById.clear();
           for (const w of wonders) wonderById.set(w.planetId, w);
         }
-        if (old !== snapshot || lastTheme !== themeId || lastPlanetSkin !== planetSkinId ||
+        if (old !== snapshot || lastTheme !== themeId || lastPlanetSkin !== planetSkinId || lastPlayerColor !== playerColor ||
             lastSlotOwners !== slotOwners || lastSelection !== selected || lastWonders !== wonders) {
           const skinList = skinSurfaces[planetSkinId] ?? skinSurfaces.terrestrial;
           for (let i = 0; i < snapshot.planets.length; i++) {
             const planet = snapshot.planets[i], r = radius(planet), c = planetColor(planet);
+            const slot = slotOwners?.[planet.id];
+            const isOwnedOrEnemy = slot !== undefined ? slot !== 0 : planet.owner !== 0;
             const v = planetViews[i] ?? (planetViews[i] = createPlanetView());
             v.radius = r; v.phase = planet.id * 2.39996;
             v.root.visible = true; v.root.position.set(planet.x, planet.y);
             v.surface.texture = skinList[planet.id % skinList.length];
             // Preserve the owner hue without crushing the lit side of the sphere.
             v.surface.tint = liftTint(c, 0.23); v.surface.scale.set(r / 63);
+            v.idRing.visible = true;
+            v.idRing.scale.set((r + (planetSkinId === 'dyson-ring' ? 0.11 : 0.08)) / 44);
+            v.idRing.tint = isOwnedOrEnemy ? liftTint(c, 0.12) : NEUTRAL_COLOR;
+            v.idRing.alpha = isOwnedOrEnemy ? 0.96 : 0.26;
             v.label.text = String(planet.ships);
             v.halo.visible = selected.has(planet.id);
             v.crown.visible = planet.growthRate >= 5; v.crown.scale.set((r + 0.11) / 44);
@@ -706,7 +1100,7 @@ export function SpaceCanvas(props: Props) {
           }
           for (let i = snapshot.planets.length; i < planetViews.length; i++) planetViews[i].root.visible = false;
         }
-        if (lastOrders !== queued || lastTheme !== themeId || old !== snapshot) {
+        if (lastOrders !== queued || lastTheme !== themeId || lastPlayerColor !== playerColor || old !== snapshot) {
           orders.clear(); reservedById.clear();
           for (const order of queued) {
             reservedById.set(order.sourceId, (reservedById.get(order.sourceId) ?? 0) + order.ships);
@@ -718,7 +1112,7 @@ export function SpaceCanvas(props: Props) {
               orders.moveTo(a.x + dx * i / d, a.y + dy * i / d).lineTo(a.x + dx * j / d, a.y + dy * j / d);
             }
           }
-          orders.stroke({ color: theme.p1, width: 0.055, alpha: 0.86 });
+          orders.stroke({ color: p1Color, width: 0.055, alpha: 0.86 });
         }
         if (snapshot !== old) {
           const forward = p.animate !== false && old?.turn === snapshot.turn - 1;
@@ -761,7 +1155,7 @@ export function SpaceCanvas(props: Props) {
           elapsed = forward ? 0 : Infinity;
           const reuse = prior; prior = next; next = reuse;
         }
-        if (snapshot !== old || lastSkin !== fleetSkinId || lastTheme !== themeId || lastFleetSlots !== fleetSlots) {
+        if (snapshot !== old || lastSkin !== fleetSkinId || lastTheme !== themeId || lastPlayerColor !== playerColor || lastFleetSlots !== fleetSlots) {
           for (const view of activeFlights) {
             const slot = fleetSlots?.[view.id];
             view.color = slot !== undefined ? slotColor(slot) : ownerColor(view.owner);
@@ -782,6 +1176,7 @@ export function SpaceCanvas(props: Props) {
           }
         }
         old = snapshot; lastSkin = fleetSkinId; lastPlanetSkin = planetSkinId; lastTheme = themeId; lastPreset = preset; lastSeed = seed;
+        lastPlayerColor = playerColor; lastBackdropId = backdropId;
         lastSlotOwners = slotOwners; lastFleetSlots = fleetSlots; lastSelection = selected; lastOrders = queued;
         lastWonders = wonders; lastRatio = sendRatio; lastCanSend = canSend;
         updatePreview(p);
@@ -809,19 +1204,20 @@ export function SpaceCanvas(props: Props) {
       // Scene/text changes are committed above or in pointer handlers; frames only mutate pooled objects.
       app.ticker.add(ticker => {
         const p = latest.current;
-        const dt = Math.min(ticker.deltaMS, 50), ease = 1 - Math.exp(-dt / 75);
-        zoom += (targetZoom - zoom) * ease;
-        scale = fit * zoom;
-        if (anchored) {
-          panX = targetX = anchorX - width / 2 - (anchorWorldX - centerX) * scale;
-          panY = targetY = anchorY - height / 2 - (anchorWorldY - centerY) * scale;
-        } else { panX += (targetX - panX) * ease; panY += (targetY - panY) * ease; }
+        const dt = Math.min(ticker.deltaMS, 50);
+        const cam = cameraRef.current;
+        const lerp = 1 - Math.exp(-dt / 85);
+        cam.zoom += (cam.targetZoom - cam.zoom) * lerp;
+        cam.panX += (cam.targetPanX - cam.panX) * lerp;
+        cam.panY += (cam.targetPanY - cam.panY) * lerp;
+        if (Math.abs(cam.targetZoom - cam.zoom) < 0.0005) cam.zoom = cam.targetZoom;
+        if (Math.abs(cam.targetPanX - cam.panX) < 0.05) cam.panX = cam.targetPanX;
+        if (Math.abs(cam.targetPanY - cam.panY) < 0.05) cam.panY = cam.targetPanY;
+        scale = fit * cam.zoom;
         shake *= Math.exp(-dt / 110);
-        cx = width / 2 + panX - centerX * scale + Math.sin(ticker.lastTime * 0.09) * shake;
-        cy = height / 2 + panY - centerY * scale + Math.cos(ticker.lastTime * 0.07) * shake;
+        cx = width / 2 - centerX * scale + cam.panX + Math.sin(ticker.lastTime * 0.09) * shake;
+        cy = height / 2 - centerY * scale + cam.panY + Math.cos(ticker.lastTime * 0.07) * shake;
         world.position.set(cx, cy); world.scale.set(scale);
-        stars.position.set(Math.max(-65, Math.min(65, panX * 0.15)), Math.max(-65, Math.min(65, panY * 0.15)));
-        nebula.position.set(stars.x * 0.5, stars.y * 0.5);
         elapsed += dt; sparkTime += dt;
         const progress = Math.min(1, elapsed / Math.max(16, p.turnMs ?? 340)), spark = sparkTime >= 75;
         if (spark) sparkTime %= 75;
@@ -886,7 +1282,8 @@ export function SpaceCanvas(props: Props) {
       cleanup = () => {
         events.abort(); resizeObserver.disconnect(); app.destroy(true, { children: true });
         dot.destroy(true); ripple.destroy(true); glow.destroy(true);
-        for (const tex of [...Object.values(skinSurfaces).flat(), halo, crown, pip, arrow, ...Object.values(shipTextures), ...Object.values(wonderTextures)]) tex.destroy(true);
+        backdropTex?.destroy(true);
+        for (const tex of [...Object.values(skinSurfaces).flat(), halo, factionRing, crown, pip, arrow, ...Object.values(shipTextures), ...Object.values(wonderTextures)]) tex.destroy(true);
       };
       sync.current = () => rebuild(latest.current);
       sync.current();
@@ -894,23 +1291,66 @@ export function SpaceCanvas(props: Props) {
     void mount(el).catch(() => {
       if (cleanup) { cleanup(); cleanup = undefined; }
       else if (app.renderer) app.destroy(true, { children: true });
-      if (!disposed) { reset.current = sync.current = () => {}; setError(true); }
+      if (!disposed) { sync.current = () => {}; setError(true); }
     });
-    return () => { disposed = true; reset.current = sync.current = () => {}; cleanup?.(); };
+    return () => { disposed = true; sync.current = () => {}; cleanup?.(); };
   }, []);
 
   const hovered = tooltip && props.snapshot.planets[tooltip.planet.id];
   const hoveredSlot = hovered && props.slotOwners?.[hovered.id];
   const hoveredOwner = hoveredSlot === 2 ? '友军' : hoveredSlot === 3 ? '红方' : hoveredSlot === 4 ? '橙方' : hovered ? ['中立', '蓝方', '红方'][hovered.owner] : '';
+  const p1Hex = props.playerColor !== undefined ? `#${props.playerColor.toString(16).padStart(6, '0')}` : THEMES[props.themeId].accent;
   return <div className="space-canvas" ref={host}>
     {error && <p className="canvas-error" role="alert">无法启动 WebGL 星图。请检查浏览器的硬件加速设置。</p>}
     <div className="canvas-tag"><span className="status-dot" /> 星图战术视图</div>
-    <button className="camera-reset" onClick={() => reset.current()}>⌖ 重置镜头</button>
+    <div style={{
+      position: 'absolute', top: 10, right: 10, zIndex: 2,
+      display: 'flex', alignItems: 'center', gap: 4, padding: '3px 6px',
+      borderRadius: 999, background: 'rgba(12, 20, 36, 0.88)',
+      border: '1px solid rgba(148, 163, 184, 0.28)', backdropFilter: 'blur(8px)',
+      boxShadow: '0 4px 12px rgba(2, 6, 23, 0.45)',
+      font: '12px/1 system-ui, sans-serif', color: '#cbd5e1',
+    }}>
+      <button type="button" aria-label="缩小星图" title="缩小 (-0.25x)" disabled={zoom <= 1.001}
+        onClick={handleZoomOut}
+        style={{
+          minWidth: 26, height: 24, padding: '0 6px', borderRadius: 999, border: 'none',
+          background: 'transparent', color: zoom <= 1.001 ? '#475569' : '#e2e8f0',
+          cursor: zoom <= 1.001 ? 'default' : 'pointer', fontSize: 15, fontWeight: 700,
+        }}>−</button>
+      <span style={{ minWidth: 34, textAlign: 'center', fontVariantNumeric: 'tabular-nums', fontSize: 11, color: '#94a3b8' }}>
+        {Math.round(zoom * 100)}%
+      </span>
+      <button type="button" aria-label="放大星图" title="放大 (+0.25x)" disabled={zoom >= 2.399}
+        onClick={handleZoomIn}
+        style={{
+          minWidth: 26, height: 24, padding: '0 6px', borderRadius: 999, border: 'none',
+          background: 'transparent', color: zoom >= 2.399 ? '#475569' : '#e2e8f0',
+          cursor: zoom >= 2.399 ? 'default' : 'pointer', fontSize: 15, fontWeight: 700,
+        }}>+</button>
+      {(zoom > 1.001 || isPanned) && <button type="button" aria-label="重置视角" title="重置缩放与位置"
+        onClick={handleResetCamera}
+        style={{
+          minWidth: 24, height: 24, padding: '0 5px', borderRadius: 999,
+          border: '1px solid rgba(148, 163, 184, 0.25)', background: 'rgba(30, 41, 59, 0.7)',
+          color: '#38bdf8', cursor: 'pointer', fontSize: 13, lineHeight: 1,
+        }}>⌖</button>}
+      <button type="button" aria-pressed={panMode}
+        title={panMode ? '当前：拖拽空白处平移星图（点击切换为框选）' : '当前：拖拽空白处框选星球（点击切换为拖图）'}
+        onClick={handleTogglePanMode}
+        style={{
+          height: 24, padding: '0 8px', borderRadius: 999,
+          border: panMode ? '1px solid rgba(56, 189, 248, 0.65)' : '1px solid rgba(148, 163, 184, 0.22)',
+          background: panMode ? 'rgba(14, 116, 144, 0.35)' : 'rgba(30, 41, 59, 0.55)',
+          color: panMode ? '#7dd3fc' : '#cbd5e1',
+          cursor: 'pointer', fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap',
+        }}>{panMode ? '✋ 拖图' : '🖱️ 框选'}</button>
+    </div>
     {props.onSend && <div style={{ position: 'absolute', left: 8, bottom: 8, maxWidth: 'calc(100% - 16px)',
       boxSizing: 'border-box', padding: '4px 8px', background: '#091323e8', border: '1px solid #55718a88',
       borderRadius: 6, color: '#c6d9eb', font: '11px/1.45 system-ui, sans-serif', pointerEvents: 'none' }}>
-      左键/框选己方星球 · 点击/右键目标发兵 · 1-4改比例 · 滚轮缩放{' '}
-      <b style={{ color: THEMES[props.themeId].accent }}>· {Math.round((props.sendRatio ?? 0.5) * 100)}%</b>
+      左键/框选己方星球 · 点击/右键/拖向目标发兵 · 1-4 改比例{' '}
+      <b style={{ color: p1Hex }}>· {Math.round((props.sendRatio ?? 0.5) * 100)}%</b>
     </div>}
     {tooltip && hovered && <div className="planet-tooltip" style={{ left: tooltip.x, top: tooltip.y }}>
       星球 #{hovered.id} · {hoveredOwner}<br />{hovered.ships} 舰 · 产能 +{hovered.growthRate}

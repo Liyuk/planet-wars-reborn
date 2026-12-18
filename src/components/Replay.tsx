@@ -14,6 +14,8 @@ export interface Cosmetics {
   fleetSkinId: FleetSkinId;
   planetSkinId?: PlanetSkinId;
   seed?: number;
+  playerColor?: number;
+  backdropId?: string;
 }
 
 export interface ReplayTelemetry {

@@ -1,6 +1,29 @@
 export type ThemeId = 'deep-space' | 'cyber-neon' | 'solar-gold' | 'emerald-nebula';
 export type FleetSkinId = 'chevron' | 'lance' | 'starwing';
 export type PlanetSkinId = 'terrestrial' | 'cyber-grid' | 'crystal-core' | 'dyson-ring';
+export type PlayerColorId = 'cyan' | 'emerald' | 'gold' | 'violet';
+export type BackdropId =
+  | 'auto'
+  | 'deep-cosmos'
+  | 'carina-nebula'
+  | 'crab-remnant'
+  | 'andromeda-core'
+  | 'event-horizon';
+
+export interface PlayerColorDef {
+  id: PlayerColorId;
+  name: string;
+  nameEn: string;
+  hex: string;
+  num: number;
+}
+
+export interface SpaceBackdropDef {
+  id: BackdropId;
+  name: string;
+  nameEn: string;
+  gradient: string;
+}
 
 export interface ThemeDef {
   id: ThemeId;
@@ -75,6 +98,8 @@ export interface ProgressionState {
   equippedTheme: ThemeId;
   equippedSkin: FleetSkinId;
   equippedPlanetSkin: PlanetSkinId;
+  playerColorId: PlayerColorId;
+  backdropId: BackdropId;
 }
 
 export interface PvEMatchInput {
@@ -96,6 +121,76 @@ export interface ProgressionUpdateResult {
 }
 
 const STORAGE_KEY = 'planet_wars_progression_v1';
+
+export const PLAYER_COLORS: Record<PlayerColorId, PlayerColorDef> = {
+  cyan: {
+    id: 'cyan',
+    name: '经典冰蓝',
+    nameEn: 'Ice Cyan',
+    hex: '#38bdf8',
+    num: 0x38bdf8,
+  },
+  emerald: {
+    id: 'emerald',
+    name: '翡翠青',
+    nameEn: 'Emerald',
+    hex: '#34d399',
+    num: 0x34d399,
+  },
+  gold: {
+    id: 'gold',
+    name: '耀星金',
+    nameEn: 'Solar Gold',
+    hex: '#facc15',
+    num: 0xfacc15,
+  },
+  violet: {
+    id: 'violet',
+    name: '电光紫',
+    nameEn: 'Electric Violet',
+    hex: '#a78bfa',
+    num: 0xa78bfa,
+  },
+};
+
+export const SPACE_BACKDROPS: Record<BackdropId, SpaceBackdropDef> = {
+  auto: {
+    id: 'auto',
+    name: '自动轮换',
+    nameEn: 'Auto Cycle',
+    gradient: 'linear-gradient(135deg, #0b132b 0%, #1c2541 48%, #3a506b 100%)',
+  },
+  'deep-cosmos': {
+    id: 'deep-cosmos',
+    name: '深空星海',
+    nameEn: 'Deep Cosmos',
+    gradient: 'radial-gradient(circle at 30% 35%, #1e3a8a 0%, #090d1f 58%, #030712 100%)',
+  },
+  'carina-nebula': {
+    id: 'carina-nebula',
+    name: '船底座星云',
+    nameEn: 'Carina Nebula',
+    gradient: 'radial-gradient(circle at 70% 30%, #f97316 0%, #7c2d12 40%, #0c1428 88%)',
+  },
+  'crab-remnant': {
+    id: 'crab-remnant',
+    name: '蟹状星云遗迹',
+    nameEn: 'Crab Remnant',
+    gradient: 'radial-gradient(circle at 50% 45%, #22d3ee 0%, #1e3a8a 46%, #090514 92%)',
+  },
+  'andromeda-core': {
+    id: 'andromeda-core',
+    name: '仙女座银心',
+    nameEn: 'Andromeda Core',
+    gradient: 'radial-gradient(circle at 55% 45%, #fde68a 0%, #a855f7 44%, #0b0718 92%)',
+  },
+  'event-horizon': {
+    id: 'event-horizon',
+    name: '视界黑洞',
+    nameEn: 'Event Horizon',
+    gradient: 'radial-gradient(circle at 50% 50%, #020617 18%, #ea580c 34%, #431407 55%, #020617 90%)',
+  },
+};
 
 export const THEMES: Record<ThemeId, ThemeDef> = {
   'deep-space': {
@@ -545,6 +640,8 @@ function createDefaultState(): ProgressionState {
     equippedTheme: 'deep-space',
     equippedSkin: 'chevron',
     equippedPlanetSkin: 'terrestrial',
+    playerColorId: 'cyan',
+    backdropId: 'auto',
   };
 }
 
@@ -625,6 +722,14 @@ export function loadProgression(): ProgressionState {
         parsed.equippedPlanetSkin && parsed.equippedPlanetSkin in PLANET_SKINS
           ? parsed.equippedPlanetSkin
           : 'terrestrial',
+      playerColorId:
+        parsed.playerColorId && parsed.playerColorId in PLAYER_COLORS
+          ? parsed.playerColorId
+          : 'cyan',
+      backdropId:
+        parsed.backdropId && parsed.backdropId in SPACE_BACKDROPS
+          ? parsed.backdropId
+          : 'auto',
     };
     if (!state.unlockedThemes.includes('deep-space')) state.unlockedThemes.unshift('deep-space');
     if (!state.unlockedSkins.includes('chevron')) state.unlockedSkins.unshift('chevron');
@@ -992,6 +1097,24 @@ export function equipPlanetSkin(skinId: PlanetSkinId): ProgressionState {
   const state = loadProgression();
   if (state.unlockedPlanetSkins.includes(skinId)) {
     state.equippedPlanetSkin = skinId;
+    saveProgression(state);
+  }
+  return state;
+}
+
+export function setPlayerColor(id: PlayerColorId): ProgressionState {
+  const state = loadProgression();
+  if (id in PLAYER_COLORS) {
+    state.playerColorId = id;
+    saveProgression(state);
+  }
+  return state;
+}
+
+export function setSpaceBackdrop(id: BackdropId): ProgressionState {
+  const state = loadProgression();
+  if (id in SPACE_BACKDROPS) {
+    state.backdropId = id;
     saveProgression(state);
   }
   return state;
