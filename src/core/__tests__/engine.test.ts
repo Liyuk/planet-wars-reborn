@@ -154,11 +154,64 @@ describe('mapGenerator: 5 procedural galaxy archetypes & presets', () => {
     'singularity-void',
   ];
 
-  it('registers all 9 presets in MAP_PRESETS', () => {
-    expect(MAP_PRESETS).toHaveLength(9);
+  it('registers all 20 presets in MAP_PRESETS', () => {
+    expect(MAP_PRESETS).toHaveLength(20);
     const ids = new Set(MAP_PRESETS.map((p) => p.id));
+    expect(ids.size).toBe(20);
     for (const a of PROCEDURAL_ARCHETYPES) {
       expect(ids.has(a)).toBe(true);
+    }
+  });
+
+  it('all 20 maps in MAP_PRESETS are fair, symmetric, minDistance >= 2, and have positive coordinates', () => {
+    const center = { x: 15, y: 15 };
+    for (const preset of MAP_PRESETS) {
+      const planets = getMapByPreset(preset.id, 12345);
+      expect(planets.length).toBeGreaterThanOrEqual(15);
+
+      const p1Homes = planets.filter((p) => p.owner === 1);
+      const p2Homes = planets.filter((p) => p.owner === 2);
+      expect(p1Homes).toHaveLength(1);
+      expect(p2Homes).toHaveLength(1);
+      expect(p1Homes[0].ships).toBe(100);
+      expect(p1Homes[0].growthRate).toBe(5);
+      expect(p2Homes[0].ships).toBe(100);
+      expect(p2Homes[0].growthRate).toBe(5);
+
+      // Homeworlds equidistant from center (15, 15)
+      expect(actualDistance(p1Homes[0], center)).toBeCloseTo(
+        actualDistance(p2Homes[0], center),
+        2
+      );
+
+      // Positive coordinates & minDistance >= 2
+      for (let i = 0; i < planets.length; i++) {
+        expect(planets[i].x).toBeGreaterThan(0);
+        expect(planets[i].y).toBeGreaterThan(0);
+        for (let j = i + 1; j < planets.length; j++) {
+          expect(
+            planetDistance(planets[i], planets[j]),
+            `${preset.id} planets ${i} (${planets[i].x},${planets[i].y}) & ${j} (${planets[j].x},${planets[j].y})`
+          ).toBeGreaterThanOrEqual(2);
+        }
+      }
+
+      // Symmetry check for neutral planets: either on the perpendicular bisector or has a symmetric counterpart
+      const neutrals = planets.filter((p) => p.owner === 0);
+      for (const n of neutrals) {
+        const d1 = actualDistance(n, p1Homes[0]);
+        const d2 = actualDistance(n, p2Homes[0]);
+        if (Math.abs(d1 - d2) < 0.02) continue;
+        const mirrored = neutrals.find(
+          (other) =>
+            other.id !== n.id &&
+            (preset.id === 'nebula-ring' ||
+              (other.ships === n.ships && other.growthRate === n.growthRate)) &&
+            Math.abs(actualDistance(other, p2Homes[0]) - d1) < 0.02 &&
+            Math.abs(actualDistance(other, p1Homes[0]) - d2) < 0.02
+        );
+        expect(mirrored, `preset ${preset.id} planet ${n.id}`).toBeDefined();
+      }
     }
   });
 
@@ -208,22 +261,27 @@ describe('mapGenerator: 5 procedural galaxy archetypes & presets', () => {
   });
 });
 
-describe('bots: 6-tier AI smoke tests', () => {
-  it('exports ALL_BOTS ordered Lv.1..Lv.6 and resolves getBotById with fallback', () => {
-    expect(ALL_BOTS).toHaveLength(9);
-    ALL_BOTS.forEach((bot, idx) => {
-      expect(bot.info.level).toBe(idx < 6 ? idx + 1 : 7);
+describe('bots: 30-bot roster smoke tests', () => {
+  it('exports ALL_BOTS (30 bots) ordered Lv.1..Lv.9 and resolves getBotById with fallback', () => {
+    expect(ALL_BOTS).toHaveLength(30);
+    let prevLevel = 1;
+    for (const bot of ALL_BOTS) {
+      expect(bot.info.level).toBeGreaterThanOrEqual(prevLevel);
+      expect(bot.info.level).toBeLessThanOrEqual(9);
+      prevLevel = bot.info.level;
       expect(bot.info.id).toBeTruthy();
       expect(bot.info.name).toBeTruthy();
       expect(bot.info.tagline).toBeTruthy();
       expect(bot.info.description).toBeTruthy();
       expect(bot.info.color).toMatch(/^#/);
       expect(getBotById(bot.info.id)).toBe(bot);
-    });
+    }
+    expect(ALL_BOTS[0].info.level).toBe(1);
+    expect(ALL_BOTS[ALL_BOTS.length - 1].info.level).toBe(9);
     expect(getBotById('non-existent-bot')).toBe(ALL_BOTS[0]);
   });
 
-  it('all 6 bots emit only valid orders and complete matches cleanly', () => {
+  it('all 30 bots emit only valid orders and complete matches cleanly', () => {
     const map = getMapByPreset('spiral-galaxy', 777);
     const state = createInitialState(map);
     const view = createBotView(state, 1);

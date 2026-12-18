@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBotById } from '../core/bots';
 import { createBotView, createInitialState, createSnapshot } from '../core/engine';
 import { createRng, getMapByPreset } from '../core/mapGenerator';
-import type { AchievementDef, FleetSkinId, ThemeId } from '../core/progression';
+import type { AchievementDef, FleetSkinId, PlanetSkinId, ThemeId } from '../core/progression';
 import {
   COMMANDER_SKILLS,
   INITIAL_ENERGY,
@@ -25,15 +25,19 @@ import {
   type RoguelikeBattleState,
   type SkillId,
   type SpireRunState,
+  type SpireStageDef,
 } from '../core/roguelike';
 import type { Order } from '../core/types';
+import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
 import { Modal } from './Modal';
 import { SpaceCanvas } from './SpaceCanvas';
+import { WinRateBar } from './WinRateBar';
 
 interface RoguelikeViewProps {
   themeId: ThemeId;
   fleetSkinId: FleetSkinId;
+  planetSkinId?: PlanetSkinId;
   onAchievements?: (unlocked: AchievementDef[]) => void;
 }
 
@@ -125,7 +129,8 @@ function wonderBadgeText(w: PlanetWonder): string {
   return `🕳️ 坍缩奇点 #${w.planetId}`;
 }
 
-export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
+export function RoguelikeView({ themeId, fleetSkinId, planetSkinId }: RoguelikeViewProps) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<RoguelikeMode>('spire');
   const [run, setRun] = useState<SpireRunState>(() => loadSpireRun() ?? createNewSpireRun());
   const daily = useMemo(() => getDailyChallenge(), []);
@@ -141,11 +146,32 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
   const [log, setLog] = useState<LogLine[]>([]);
   const [draftRelics, setDraftRelics] = useState<RelicDef[] | null>(null);
   const [round, setRound] = useState(0);
+  const [banner, setBanner] = useState<{ id: number; text: string; tone: 'skill' | 'warning' | 'relic' } | null>(null);
 
   const battleRef = useRef(battle);
   battleRef.current = battle;
   const queuedRef = useRef<Order[]>([]);
   const logIdRef = useRef(0);
+  const bannerTimerRef = useRef<number | undefined>(undefined);
+
+  const showBanner = useCallback((text: string, tone: 'skill' | 'warning' | 'relic') => {
+    if (bannerTimerRef.current !== undefined) {
+      window.clearTimeout(bannerTimerRef.current);
+    }
+    const id = logIdRef.current++;
+    setBanner({ id, text, tone });
+    bannerTimerRef.current = window.setTimeout(() => {
+      setBanner((prev) => (prev?.id === id ? null : prev));
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current !== undefined) {
+        window.clearTimeout(bannerTimerRef.current);
+      }
+    };
+  }, []);
 
   const appendLogs = useCallback((lines: string[]) => {
     if (lines.length === 0) return;
@@ -164,6 +190,7 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
     setAuto(false);
     setLog([]);
     setDraftRelics(null);
+    setBanner(null);
     setRound((r) => r + 1);
   }, []);
 
@@ -215,11 +242,12 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
       setBattle(next);
       soundEngine.playClick();
       if (next.events.length > current.events.length) {
-        const added = next.events.slice(current.events.length).map((e) => `T${next.game.turn} · ${e}`);
-        appendLogs(added);
+        const added = next.events.slice(current.events.length);
+        appendLogs(added.map((e) => `T${next.game.turn} · ${e}`));
+        showBanner(`⚡ ${added[added.length - 1]}`, 'skill');
       }
     },
-    [appendLogs]
+    [appendLogs, showBanner]
   );
 
   const step = useCallback(() => {
@@ -232,24 +260,40 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
       p2Orders = bot.decideOrders(createBotView(current.game, 2));
     } catch (err) {
       setAuto(false);
-      appendLogs([err instanceof Error ? err.message : '敌方 AI 执行异常']);
+      appendLogs([err instanceof Error ? err.message : t('敌方 AI 执行异常', 'Enemy AI execution error')]);
       return;
     }
 
     const next = stepRoguelikeTurn(current, queuedRef.current, p2Orders);
     const turnLogs: string[] = [];
     if (queuedRef.current.length > 0) {
-      turnLogs.push(`T${next.game.turn} · 蓝方下达 ${queuedRef.current.length} 条指令`);
+      turnLogs.push(t(`T${next.game.turn} · 蓝方下达 ${queuedRef.current.length} 条指令`, `T${next.game.turn} · Blue issued ${queuedRef.current.length} order(s)`));
     }
     for (const p of next.game.planets) {
       if (p.owner !== current.game.planets[p.id]?.owner) {
-        turnLogs.push(`T${next.game.turn} · ${p.owner === 1 ? '蓝方' : '红方'}占领星球 #${p.id}`);
+        turnLogs.push(t(`T${next.game.turn} · ${p.owner === 1 ? '蓝方' : '红方'}占领星球 #${p.id}`, `T${next.game.turn} · ${p.owner === 1 ? 'Blue' : 'Red'} captured Planet #${p.id}`));
       }
     }
     for (const ev of next.events) {
       turnLogs.push(`T${next.game.turn} · ${ev}`);
     }
     appendLogs(turnLogs);
+
+    const eruptingEvent = next.events.find((ev) => ev.includes('超新星爆发'));
+    const relicEvent = next.events.find((ev) => ev.includes('殖民返还') || ev.includes('反击协议'));
+    const nearSupernova = next.wonders.find(
+      (w) => w.type === 'supernova' && w.countdown !== undefined && w.countdown > 0 && w.countdown <= 5
+    );
+    if (eruptingEvent) {
+      showBanner(`💥 ${eruptingEvent}`, 'warning');
+    } else if (nearSupernova) {
+      showBanner(
+        `⚠️ 超新星奇点 #${nearSupernova.planetId} 将在 ${nearSupernova.countdown} 回合后爆发！`,
+        'warning'
+      );
+    } else if (relicEvent) {
+      showBanner(`◆ ${relicEvent}`, 'relic');
+    }
 
     battleRef.current = next;
     queuedRef.current = [];
@@ -286,7 +330,7 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
         }
       }
     }
-  }, [appendLogs, mode, run]);
+  }, [appendLogs, mode, run, showBanner]);
 
   useEffect(() => {
     if (!auto) return;
@@ -380,50 +424,98 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
   const preset = mode === 'daily' ? daily.preset : stageDef.preset;
   const botInfo = getBotById(battle.botId).info;
   const winner = snapshot.winner;
+  const ownedArchetypes = useMemo(() => {
+    const set = new Set<string>();
+    for (const id of run.ownedRelicIds) {
+      const r = getRelicById(id) ?? RELICS.find((item) => item.id === id);
+      if (r) set.add(r.archetype);
+    }
+    return set;
+  }, [run.ownedRelicIds]);
+
+  const acts = useMemo(() => {
+    const groups: { act: 1 | 2 | 3 | 4; actTitle: string; stages: SpireStageDef[] }[] = [];
+    for (const s of SPIRE_STAGES) {
+      let g = groups.find((item) => item.act === s.act);
+      if (!g) {
+        g = { act: s.act, actTitle: s.actTitle, stages: [] };
+        groups.push(g);
+      }
+      g.stages.push(s);
+    }
+    return groups;
+  }, []);
 
   return (
     <>
       {/* Mode Toggle + Spire Progress / Daily Banner */}
       <section className="panel setup">
         <div className="roguelike-header">
-          <div className="segmented" role="group" aria-label="肉鸽模式切换">
+          <div className="segmented" role="group" aria-label={t('肉鸽模式切换', 'Roguelike Mode')}>
             <button aria-pressed={mode === 'spire'} onClick={() => switchMode('spire')}>
-              🏔️ 星海爬塔 (6关)
+              {t(`🏔️ 星海爬塔 (${SPIRE_STAGES.length}层)`, `🏔️ Cosmic Spire (${SPIRE_STAGES.length}F)`)}
             </button>
             <button aria-pressed={mode === 'daily'} onClick={() => switchMode('daily')}>
-              📅 每日挑战 (Daily Seed)
+              {t('📅 每日挑战 (Daily Seed)', '📅 Daily Challenge')}
             </button>
           </div>
           {mode === 'spire' && (
             <div className="controls">
               <span className="mono hint">Seed #{run.seed}</span>
-              <button onClick={startNewRun}>↻ 重开爬塔</button>
+              <button onClick={startNewRun}>{t('↻ 重开爬塔', '↻ New Spire Run')}</button>
             </div>
           )}
         </div>
 
         {mode === 'spire' ? (
           <div className="spire-bar">
-            <div className="spire-stages" aria-label="爬塔进度">
-              {SPIRE_STAGES.map((s) => {
-                const cleared = run.completed || s.stage < run.currentStage;
-                const active = !run.completed && s.stage === run.currentStage;
+            <div className="spire-acts" aria-label={t('20层爬塔星图', '20-Floor Spire Map')}>
+              {acts.map((actGroup) => {
+                const actCleared = run.completed || actGroup.stages.every((s) => s.stage < run.currentStage);
+                const actActive = !run.completed && actGroup.stages.some((s) => s.stage === run.currentStage);
                 return (
                   <div
-                    key={s.stage}
-                    className={`spire-node${active ? ' active' : ''}${cleared ? ' cleared' : ''}${s.isBoss ? ' boss' : ''}`}
-                    title={`${s.title} · 对手 ${getBotById(s.botId).info.name}`}
+                    key={actGroup.act}
+                    className={`spire-act-row${actActive ? ' active-act' : ''}${actCleared ? ' cleared-act' : ''}`}
                   >
-                    <span className="mono">#{s.stage}</span>
-                    <span>{s.isBoss ? '👑 Boss' : s.title.split('·')[1]?.trim() ?? s.title}</span>
+                    <div className="spire-act-label">
+                      <span className="mono">ACT {actGroup.act}</span>
+                      <b>{actGroup.actTitle}</b>
+                    </div>
+                    <div className="spire-act-nodes">
+                      {actGroup.stages.map((s) => {
+                        const cleared = run.completed || s.stage < run.currentStage;
+                        const active = !run.completed && s.stage === run.currentStage;
+                        const locked = !cleared && !active;
+                        const stageBot = getBotById(s.isBoss ? run.bossBotId : s.botId).info;
+                        const startShips = (s as SpireStageDef & { enemyStartingShips?: number }).enemyStartingShips;
+                        const statusIcon = cleared ? '✓' : active ? (s.isBoss ? '👑' : '◈') : s.isBoss ? '👑' : '🔒';
+                        return (
+                          <div
+                            key={s.stage}
+                            className={`spire-node${active ? ' active' : ''}${cleared ? ' cleared' : ''}${locked ? ' locked' : ''}${s.isBoss ? ' boss' : ''}`}
+                            title={`${s.title} · ${stageBot.name} (Lv.${stageBot.level})${startShips !== undefined ? ` · ${startShips} ${t('舰', 'ships')}` : ''}`}
+                          >
+                            <div className="spire-node-head">
+                              <span className="spire-status-icon" aria-hidden="true">{statusIcon}</span>
+                              <span className="mono">F{s.stage}</span>
+                            </div>
+                            <span className="spire-node-title">{s.isBoss ? `👑 ${stageBot.name}` : stageBot.name}</span>
+                            <span className="spire-node-meta mono">
+                              Lv.{stageBot.level}{startShips !== undefined ? ` · 🚀${startShips}` : ''}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 );
               })}
             </div>
-            <div className="relic-strip" aria-label="已拥有遗物">
+            <div className="relic-strip" aria-label={t('已拥有遗物', 'Owned Relics')}>
               <span className="eyebrow">RELICS ({run.ownedRelicIds.length}):</span>
               {run.ownedRelicIds.length === 0 ? (
-                <span className="hint">暂无遗物 — 击败本层敌军即可三选一</span>
+                <span className="hint">{t('暂无遗物 — 击败本层敌军即可三选一', 'No relics yet — clear a floor to draft 1 of 3')}</span>
               ) : (
                 run.ownedRelicIds.map((id) => {
                   const relic = getRelicById(id) ?? RELICS.find((r) => r.id === id);
@@ -448,7 +540,7 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
               📅 {daily.dateKey} · Seed #{daily.seed}
             </span>
             <span className="relic-pill" style={{ borderColor: '#facc15', color: '#facc15' }} title={daily.mutator.description}>
-              ⚡ 词缀：{daily.mutator.name} — {daily.mutator.description}
+              ⚡ {t('词缀：', 'Mutator: ')}{daily.mutator.name} — {daily.mutator.description}
             </span>
             <span className="relic-pill" style={{ borderColor: '#ff829a', color: '#ff829a' }}>
               👑 Boss：{botInfo.name} (Lv.{botInfo.level})
@@ -461,9 +553,9 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
       <div className="game-layout">
         <section className="panel battle-panel">
           <div className="battle-title">
-            <span className="blue">玩家指挥部</span>
+            <span className="blue">{t('玩家指挥部', 'Player Command')}</span>
             <b className="mono">
-              {mode === 'spire' ? `${stageDef.title} · ` : '每日挑战 · '}T{snapshot.turn} / {battle.game.maxTurns}
+              {mode === 'spire' ? `${stageDef.title} · ` : t('每日挑战 · ', 'Daily · ')}T{snapshot.turn} / {battle.game.maxTurns}
             </b>
             <span className="red">
               {botInfo.name} (Lv.{botInfo.level})
@@ -471,7 +563,7 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
           </div>
 
           {battle.wonders.length > 0 && (
-            <div className="wonder-banner" aria-label="星图奇观">
+            <div className="wonder-banner" aria-label={t('星图奇观', 'Star Wonders')}>
               <span className="eyebrow">WONDERS</span>
               {battle.wonders.map((w) => (
                 <span key={`${w.planetId}-${w.type}`} className="wonder-pill" title={w.description}>
@@ -486,45 +578,53 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
               key={round}
               themeId={themeId}
               fleetSkinId={fleetSkinId}
+              planetSkinId={planetSkinId}
               snapshot={snapshot}
               preset={preset}
               turnMs={auto ? 1000 / speed : 300}
               selected={selected}
               orders={orders}
+              wonders={battle.wonders}
               sendRatio={ratio}
               onSelect={winner === null ? handleSelect : undefined}
               onSend={handleSend}
             />
 
+            {banner && (
+              <div key={banner.id} className={`tactical-banner ${banner.tone}`} role="status" aria-live="polite">
+                {banner.text}
+              </div>
+            )}
+
             {winner !== null && draftRelics === null && (
               <div className="result-overlay">
                 <div className="panel">
                   <p className="eyebrow">
-                    {mode === 'spire' ? `SPIRE STAGE ${run.currentStage} / 6` : `DAILY CHALLENGE · ${daily.dateKey}`}
+                    {mode === 'spire' ? `SPIRE STAGE ${run.currentStage} / ${SPIRE_STAGES.length}` : `DAILY CHALLENGE · ${daily.dateKey}`}
                   </p>
                   <h2>
                     {winner === 1
                       ? mode === 'spire' && run.completed
-                        ? '🏆 星海登顶 / SPIRE CLEARED!'
-                        : '胜利 / VICTORY'
+                        ? t('🏆 星海登顶 / SPIRE CLEARED!', '🏆 SPIRE CLEARED!')
+                        : t('胜利 / VICTORY', 'VICTORY')
                       : winner === 2
-                        ? '战败 / DEFEAT'
-                        : '平局 / DRAW'}
+                        ? t('战败 / DEFEAT', 'DEFEAT')
+                        : t('平局 / DRAW', 'DRAW')}
                   </h2>
-                  <p className="hint">回合数：T{snapshot.turn}</p>
+                  <p className="hint">{t('回合数：', 'Turns: ')}T{snapshot.turn}</p>
                   <div className="controls">
                     {mode === 'spire' ? (
                       <>
                         {winner !== 1 && (
                           <button className="primary" onClick={retryCurrent}>
-                            重试本层
+                            {t('重试本层', 'Retry Floor')}
                           </button>
                         )}
-                        <button onClick={startNewRun}>开启新一轮爬塔</button>
+                        <button onClick={startNewRun}>{t('开启新一轮爬塔', 'Start New Run')}</button>
                       </>
                     ) : (
                       <button className="primary" onClick={retryCurrent}>
-                        再战今日挑战
+                        {t('再战今日挑战', 'Retry Daily')}
                       </button>
                     )}
                   </div>
@@ -535,7 +635,7 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
 
           {/* Transport + Commander Skill Bar */}
           <div className="transport controls">
-            <div className="segmented" aria-label="出兵比例">
+            <div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>
               {RATIOS.map((r, i) => (
                 <button key={r} aria-pressed={ratio === r} onClick={() => setRatio(r)}>
                   {r * 100}% <kbd>{i + 1}</kbd>
@@ -543,13 +643,13 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
               ))}
             </div>
             <button className="primary" disabled={winner !== null} onClick={step}>
-              下一回合 <kbd>Space</kbd>
+              {t('下一回合', 'Next Turn')} <kbd>Space</kbd>
             </button>
             <button aria-pressed={auto} disabled={winner !== null} onClick={() => setAuto((a) => !a)}>
-              {auto ? 'Ⅱ 停止实时' : '▶ 实时推进'}
+              {auto ? t('Ⅱ 停止实时', 'Ⅱ Pause') : t('▶ 实时推进', '▶ Auto Play')}
             </button>
             <label>
-              回合/秒
+              {t('回合/秒', 'Turns/s')}
               <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
                 {[0.8, 1.2, 2].map((v) => (
                   <option key={v} value={v}>
@@ -560,7 +660,7 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
             </label>
           </div>
 
-          <div className="skill-bar" aria-label="指挥官技能栏">
+          <div className="skill-bar" aria-label={t('指挥官技能栏', 'Commander Skills')}>
             <div className="energy-meter">
               <div className="energy-label">
                 <span className="eyebrow">ENERGY</span>
@@ -579,7 +679,7 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
                     key={skill.id}
                     className="skill-btn"
                     disabled={disabled}
-                    title={`${skill.description}（消耗 ${skill.cost} 能量，冷却 ${skill.cooldown} 回合）`}
+                    title={`${skill.description}（${t(`消耗 ${skill.cost} 能量，冷却 ${skill.cooldown} 回合`, `Cost ${skill.cost} Energy, CD ${skill.cooldown} turns`)}）`}
                     onClick={() => triggerSkill(skill.id)}
                   >
                     <span>
@@ -597,23 +697,37 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
         </section>
 
         <aside className="panel readout">
-          <p className="eyebrow">TACTICAL FEED / 战况</p>
+          <p className="eyebrow">TACTICAL FEED / {t('战况', 'STATUS')}</p>
           <div className="battle-metrics">
             <b className="blue">
-              {snapshot.stats.p1Ships} 舰 · +{snapshot.stats.p1Growth}
+              {snapshot.stats.p1Ships} {t('舰', 'Ships')} · +{snapshot.stats.p1Growth}
             </b>
             <b className="red">
-              {snapshot.stats.p2Ships} 舰 · +{snapshot.stats.p2Growth}
+              {snapshot.stats.p2Ships} {t('舰', 'Ships')} · +{snapshot.stats.p2Growth}
             </b>
           </div>
+          <WinRateBar
+            p1Label={t('玩家', 'Player')}
+            p2Label={botInfo.name}
+            p1Ships={snapshot.stats.p1Ships}
+            p2Ships={snapshot.stats.p2Ships}
+            p1Growth={snapshot.stats.p1Growth}
+            p2Growth={snapshot.stats.p2Growth}
+            turn={snapshot.turn}
+            maxTurns={battle.game.maxTurns}
+            winner={winner}
+          />
           <p className="hint">
-            <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd> 释放指挥官技能，<kbd>1</kbd>–<kbd>4</kbd> 调出兵比例，<kbd>Space</kbd> 推进回合。
+            {t(
+              'Q/W/E 释放指挥官技能，1–4 调出兵比例，Space 推进回合。',
+              'Q/W/E for Commander Skills, 1–4 for send ratio, Space to advance turn.'
+            )}
           </p>
           <p className="mono">
-            已选 {selected.size} · 已排队 {orders.length}
+            {t(`已选 ${selected.size} · 已排队 ${orders.length}`, `Selected ${selected.size} · Queued ${orders.length}`)}
           </p>
-          <ol className="ticker" aria-label="战况与奇观事件">
-            {log.length ? log.map((e) => <li key={e.id}>{e.text}</li>) : <li>等待舰队指令。</li>}
+          <ol className="ticker" aria-label={t('战况与奇观事件', 'Battle & Wonder Events')}>
+            {log.length ? log.map((e) => <li key={e.id}>{e.text}</li>) : <li>{t('等待舰队指令。', 'Awaiting fleet orders.')}</li>}
           </ol>
         </aside>
       </div>
@@ -621,25 +735,31 @@ export function RoguelikeView({ themeId, fleetSkinId }: RoguelikeViewProps) {
       {/* Relic Draft Modal */}
       {draftRelics && draftRelics.length > 0 && (
         <Modal
-          title={`第 ${run.currentStage} 层胜利 · 遗物三选一`}
+          title={t(`第 ${run.currentStage} 层胜利 · 遗物三选一`, `Floor ${run.currentStage} Cleared · Draft a Relic`)}
           onClose={() => pickRelic(draftRelics[0])}
         >
-          <p className="hint">选择一件遗物加入你的星海构筑，随后自动进入第 {run.currentStage + 1} 层。</p>
+          <p className="hint">{t(`选择一件遗物加入你的星海构筑，随后自动进入第 ${run.currentStage + 1} 层。`, `Choose 1 relic to add to your build and advance to Floor ${run.currentStage + 1}.`)}</p>
           <div className="relic-draft-grid">
-            {draftRelics.map((relic) => (
-              <button
-                key={relic.id}
-                className="relic-draft-card"
-                style={{ borderColor: relic.color }}
-                onClick={() => pickRelic(relic)}
-              >
-                <span className="eyebrow" style={{ color: relic.color }}>
-                  {relic.archetypeLabel}
-                </span>
-                <strong>◆ {relic.name}</strong>
-                <span className="hint">{relic.description}</span>
-              </button>
-            ))}
+            {draftRelics.map((relic) => {
+              const hasSynergy = ownedArchetypes.has(relic.archetype);
+              return (
+                <button
+                  key={relic.id}
+                  className={`relic-draft-card${hasSynergy ? ' synergy' : ''}`}
+                  style={{ borderColor: relic.color }}
+                  onClick={() => pickRelic(relic)}
+                >
+                  <div className="relic-card-top">
+                    <span className="relic-tag" style={{ borderColor: relic.color, color: relic.color }}>
+                      ◆ {relic.archetypeLabel}
+                    </span>
+                    {hasSynergy && <span className="synergy-badge">{t('✨ 流派连携', '✨ Synergy')}</span>}
+                  </div>
+                  <strong className="relic-card-title">{relic.name}</strong>
+                  <span className="hint">{relic.description}</span>
+                </button>
+              );
+            })}
           </div>
         </Modal>
       )}

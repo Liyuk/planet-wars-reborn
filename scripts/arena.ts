@@ -11,8 +11,6 @@ interface ArenaMapConfig {
 const ARENA_MAPS: ArenaMapConfig[] = [
   { preset: 'random', seed: 2010 },
   { preset: 'spiral-galaxy', seed: 4242 },
-  { preset: 'nebula-ring', seed: 7777 },
-  { preset: 'twin-archipelago', seed: 9001 },
 ];
 
 const INITIAL_ELO = 1200;
@@ -121,7 +119,7 @@ function runArena(): void {
   const elapsedMs = Date.now() - startMs;
 
   console.log('\n========================================================================');
-  console.log('  PLANET WARS REBORN — 6-TIER AI ARENA BENCHMARK');
+  console.log('  PLANET WARS REBORN — 30-BOT AI ARENA BENCHMARK');
   console.log(`  Maps: ${ARENA_MAPS.map((m) => `${m.preset}#${m.seed}`).join(', ')}`);
   console.log(`  Matches: ${totalMatches} (${ARENA_MAPS.length * 2} games/pair, sides swapped) in ${elapsedMs}ms`);
   console.log('========================================================================\n');
@@ -131,13 +129,13 @@ function runArena(): void {
   );
 
   console.log(
-    'Rank  Bot                          Elo     W    D    L    Win%    AvgTurns'
+    'Rank  Bot                            Elo     W    D    L    Win%    AvgTurns'
   );
   console.log(
-    '----  ---------------------------  ------  ---  ---  ---  ------  --------'
+    '----  -----------------------------  ------  ---  ---  ---  ------  --------'
   );
 
-  leaderboard.forEach((bot, idx) => {
+  leaderboard.slice(0, 30).forEach((bot, idx) => {
     const id = bot.info.id;
     const w = wins.get(id) ?? 0;
     const d = draws.get(id) ?? 0;
@@ -148,30 +146,13 @@ function runArena(): void {
     const rating = Math.round(elo.get(id) ?? INITIAL_ELO);
 
     console.log(
-      `${String(idx + 1).padEnd(4)}  ${bot.info.id.padEnd(11)} (Lv.${bot.info.level})`.padEnd(35) +
+      `${String(idx + 1).padEnd(4)}  ${bot.info.id.padEnd(20)} (Lv.${bot.info.level})`.padEnd(37) +
         `${String(rating).padStart(6)}  ` +
         `${String(w).padStart(3)}  ${String(d).padStart(3)}  ${String(l).padStart(3)}  ` +
         `${(winPct + '%').padStart(6)}  ${avgT.padStart(8)}`
     );
   });
 
-  console.log('\nHead-to-Head Win Rate Matrix (Row vs Col):');
-  const colHeader = '            ' + bots.map((b) => b.info.id.slice(0, 8).padStart(9)).join('');
-  console.log(colHeader);
-  for (let i = 0; i < n; i++) {
-    let row = bots[i].info.id.slice(0, 10).padEnd(12);
-    for (let j = 0; j < n; j++) {
-      if (i === j) {
-        row += '        -';
-      } else {
-        const cell = h2h[i][j];
-        const total = cell.w + cell.d + cell.l;
-        const pct = total > 0 ? (((cell.w + cell.d * 0.5) / total) * 100).toFixed(0) : '0';
-        row += `${pct}%`.padStart(9);
-      }
-    }
-    console.log(row);
-  }
   console.log('');
 }
 

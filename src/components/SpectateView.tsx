@@ -1,7 +1,6 @@
-import { useState, type ChangeEvent } from 'react';
+import { useCallback, useRef, useState, type ChangeEvent } from 'react';
 import {
   DEFAULT_MAX_TURNS,
-  computeStats,
   createBotView,
   createInitialState,
   createSnapshot,
@@ -20,18 +19,37 @@ import {
   saveLocalReplay,
   type CompactReplay,
 } from '../core/replay';
-import type { Order, TurnSnapshot } from '../core/types';
-import { ALL_BOTS, getBotById, makeMap, type Preset, type SpectateConfig } from './gameSetup';
+import type { Bot, GameState, Order, TurnSnapshot } from '../core/types';
+import { useI18n } from '../utils/i18n';
+import { ALL_BOTS, getBotById, makeMap, newSeed, type Preset, type SpectateConfig } from './gameSetup';
 import { BotSelect, MapFields } from './Controls';
 import { Modal } from './Modal';
-import { Replay, type Cosmetics } from './Replay';
+import { Replay, type Cosmetics, type ReplayTelemetry } from './Replay';
 
-interface SpectateMatch {
-  blue: string;
-  red: string;
+interface LiveEngine {
+  config: SpectateConfig;
+  blueBot: Bot;
+  redBot: Bot;
+  state: GameState;
+  orders: CompactReplay['orders'];
+  blueTotalMs: number;
+  redTotalMs: number;
+  turnsComputed: number;
+  logId: number;
+}
+
+interface SpectateSession {
+  id: number;
+  mode: 'live' | 'replay';
+  blueName: string;
+  redName: string;
   preset: Preset;
-  result: MatchResult;
-  replay: CompactReplay;
+  maxTurns: number;
+  snapshots: TurnSnapshot[];
+  isComplete: boolean;
+  replay: CompactReplay | null;
+  matchResult?: MatchResult;
+  telemetry?: ReplayTelemetry;
 }
 
 const defaults: SpectateConfig = {
@@ -46,61 +64,129 @@ const toTuples = (list: readonly Order[]): [number, number, number][] =>
     .map((o) => [o.sourceId, o.destinationId, Math.floor(o.ships)] as [number, number, number])
     .filter(([src, dst, ships]) => src !== dst && Number.isFinite(ships) && ships > 0);
 
-function run(config: SpectateConfig): SpectateMatch {
-  const blue = getBotById(config.blueId);
-  const red = getBotById(config.redId);
-  let state = createInitialState(makeMap(config.preset, config.seed), DEFAULT_MAX_TURNS);
-  const history: TurnSnapshot[] = [createSnapshot(state)];
-  const orders: CompactReplay['orders'] = [];
+function createLiveSetup(config: SpectateConfig, sessionId: number): { engine: LiveEngine; session: SpectateSession } {
+  const blueBot = getBotById(config.blueId);
+  const redBot = getBotById(config.redId);
+  const state = createInitialState(makeMap(config.preset, config.seed), DEFAULT_MAX_TURNS);
+  const initialSnapshot = createSnapshot(state);
 
-  while (state.winner === null) {
-    const p1Orders = blue.decideOrders(createBotView(state, 1));
-    const p2Orders = red.decideOrders(createBotView(state, 2));
-    const p1Tuples = toTuples(p1Orders);
-    const p2Tuples = toTuples(p2Orders);
-    if (p1Tuples.length || p2Tuples.length) {
-      orders.push({ t: state.turn, p1: p1Tuples, p2: p2Tuples });
-    }
-    state = stepTurn(state, p1Orders, p2Orders);
-    history.push(createSnapshot(state));
-  }
-
-  const finalStats = computeStats(state.planets, state.fleets);
-  const winner = state.winner ?? 'draw';
-  const result: MatchResult = {
-    winner,
-    turns: state.turn,
-    history,
-    finalStats,
+  const engine: LiveEngine = {
+    config,
+    blueBot,
+    redBot,
+    state,
+    orders: [],
+    blueTotalMs: 0,
+    redTotalMs: 0,
+    turnsComputed: 0,
+    logId: 1,
   };
-  const replay = createCompactReplay({
-    preset: config.preset,
-    seed: config.seed,
-    maxTurns: state.maxTurns,
-    p1Name: blue.info.name,
-    p2Name: red.info.name,
-    winner,
-    totalTurns: state.turn,
-    orders,
-  });
 
-  return { blue: blue.info.name, red: red.info.name, preset: config.preset, result, replay };
+  const session: SpectateSession = {
+    id: sessionId,
+    mode: 'live',
+    blueName: blueBot.info.name,
+    redName: redBot.info.name,
+    preset: config.preset,
+    maxTurns: state.maxTurns,
+    snapshots: [initialSnapshot],
+    isComplete: false,
+    replay: null,
+    telemetry: {
+      blueMs: 0,
+      redMs: 0,
+      blueAvgMs: 0,
+      redAvgMs: 0,
+      blueOrders: 0,
+      redOrders: 0,
+      ticker: [{ id: 1, text: `T0 · 实时演算启动（#${config.seed}）` }],
+    },
+  };
+
+  return { engine, session };
 }
 
-function replayToMatch(replay: CompactReplay): SpectateMatch {
+function advanceOneTurn(engine: LiveEngine): {
+  snapshot: TurnSnapshot;
+  blueMs: number;
+  redMs: number;
+  blueOrdersCount: number;
+  redOrdersCount: number;
+  events: string[];
+} | null {
+  const prev = engine.state;
+  if (prev.winner !== null) return null;
+
+  const p1View = createBotView(prev, 1);
+  const t1Start = performance.now();
+  const p1Orders = engine.blueBot.decideOrders(p1View);
+  const blueMs = performance.now() - t1Start;
+
+  const p2View = createBotView(prev, 2);
+  const t2Start = performance.now();
+  const p2Orders = engine.redBot.decideOrders(p2View);
+  const redMs = performance.now() - t2Start;
+
+  const p1Tuples = toTuples(p1Orders);
+  const p2Tuples = toTuples(p2Orders);
+  if (p1Tuples.length || p2Tuples.length) {
+    engine.orders.push({ t: prev.turn, p1: p1Tuples, p2: p2Tuples });
+  }
+
+  const next = stepTurn(prev, p1Orders, p2Orders);
+  engine.state = next;
+  engine.blueTotalMs += blueMs;
+  engine.redTotalMs += redMs;
+  engine.turnsComputed += 1;
+
+  const events: string[] = [];
+  for (const p of next.planets) {
+    if (p.owner !== prev.planets[p.id].owner) {
+      events.push(`T${next.turn} · ${p.owner === 1 ? '蓝方' : '红方'}占领星球 #${p.id}`);
+    }
+  }
+  if (events.length === 0 && (p1Tuples.length || p2Tuples.length) && next.turn % 5 === 0) {
+    events.push(`T${next.turn} · 蓝方 ${p1Tuples.length} 指令 / 红方 ${p2Tuples.length} 指令`);
+  }
+  if (next.winner !== null) {
+    const winText =
+      next.winner === 1
+        ? `${engine.blueBot.info.name} 获胜`
+        : next.winner === 2
+          ? `${engine.redBot.info.name} 获胜`
+          : '双方平局';
+    events.unshift(`T${next.turn} · 终局：${winText}`);
+  }
+
+  return {
+    snapshot: createSnapshot(next),
+    blueMs,
+    redMs,
+    blueOrdersCount: p1Tuples.length,
+    redOrdersCount: p2Tuples.length,
+    events,
+  };
+}
+
+function replayToSession(replay: CompactReplay, sessionId: number): SpectateSession {
   const history = reconstructReplaySnapshots(replay);
   const last = history[history.length - 1];
   return {
-    blue: replay.p1Name,
-    red: replay.p2Name,
+    id: sessionId,
+    mode: 'replay',
+    blueName: replay.p1Name,
+    redName: replay.p2Name,
     preset: replay.preset,
-    result: {
+    maxTurns: replay.maxTurns,
+    snapshots: history,
+    isComplete: true,
+    replay,
+    matchResult: {
       winner: replay.winner,
       turns: replay.totalTurns,
       history,
       finalStats: last.stats,
     },
-    replay,
   };
 }
 
@@ -123,32 +209,155 @@ export function SpectateView({
   cosmetics: Cosmetics;
   onProgress: (r: ProgressionUpdateResult) => void;
 }) {
+  const { t } = useI18n();
   const [config, setConfig] = useState(initialConfig ?? defaults);
-  const [match, setMatch] = useState<SpectateMatch | null>(() => (initialConfig ? run(initialConfig) : null));
-  const [session, setSession] = useState(0);
+  const sessionCounterRef = useRef(1);
+  const engineRef = useRef<LiveEngine | null>(null);
+  const [session, setSession] = useState<SpectateSession | null>(() => {
+    if (!initialConfig) return null;
+    const setup = createLiveSetup(initialConfig, sessionCounterRef.current++);
+    engineRef.current = setup.engine;
+    return setup.session;
+  });
   const [savedMsg, setSavedMsg] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [replays, setReplays] = useState<CompactReplay[]>(loadLocalReplays);
   const [pasteJson, setPasteJson] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
 
-  function simulate(settings: SpectateConfig) {
-    setMatch(run(settings));
-    setSession((n) => n + 1);
+  const startLive = useCallback((settings: SpectateConfig) => {
+    const setup = createLiveSetup(settings, sessionCounterRef.current++);
+    engineRef.current = setup.engine;
+    setSession(setup.session);
     setSavedMsg(false);
-    onProgress(recordSpectateMatch());
+  }, []);
+
+  function startRandomClash() {
+    const bots = ALL_BOTS;
+    const blueIdx = Math.floor(Math.random() * bots.length);
+    let redIdx = Math.floor(Math.random() * bots.length);
+    if (bots.length > 1 && redIdx === blueIdx) {
+      redIdx = (blueIdx + 1 + Math.floor(Math.random() * (bots.length - 1))) % bots.length;
+    }
+    const nextConfig: SpectateConfig = {
+      blueId: bots[blueIdx].info.id,
+      redId: bots[redIdx].info.id,
+      preset: 'random',
+      seed: newSeed(),
+    };
+    setConfig(nextConfig);
+    startLive(nextConfig);
   }
 
+  const handleStepForward = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine || engine.state.winner !== null) return;
+    const step = advanceOneTurn(engine);
+    if (!step) return;
+
+    const finished = engine.state.winner !== null;
+    const replay = finished
+      ? createCompactReplay({
+          preset: engine.config.preset,
+          seed: engine.config.seed,
+          maxTurns: engine.state.maxTurns,
+          p1Name: engine.blueBot.info.name,
+          p2Name: engine.redBot.info.name,
+          winner: engine.state.winner ?? 'draw',
+          totalTurns: engine.state.turn,
+          orders: engine.orders,
+        })
+      : null;
+
+    setSession((prev) => {
+      if (!prev || prev.mode !== 'live') return prev;
+      const newEntries = step.events.map((text) => ({ id: ++engine.logId, text }));
+      const nextTicker = [...newEntries, ...(prev.telemetry?.ticker ?? [])].slice(0, 24);
+      return {
+        ...prev,
+        snapshots: [...prev.snapshots, step.snapshot],
+        isComplete: finished,
+        replay,
+        telemetry: {
+          blueMs: step.blueMs,
+          redMs: step.redMs,
+          blueAvgMs: engine.blueTotalMs / engine.turnsComputed,
+          redAvgMs: engine.redTotalMs / engine.turnsComputed,
+          blueOrders: step.blueOrdersCount,
+          redOrders: step.redOrdersCount,
+          ticker: nextTicker,
+        },
+      };
+    });
+
+    if (finished) {
+      onProgress(recordSpectateMatch());
+    }
+  }, [onProgress]);
+
+  const handleFastForward = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine || engine.state.winner !== null) return;
+
+    const addedSnapshots: TurnSnapshot[] = [];
+    const addedEvents: string[] = [];
+    let lastStep: ReturnType<typeof advanceOneTurn> = null;
+
+    while (engine.state.winner === null) {
+      const step = advanceOneTurn(engine);
+      if (!step) break;
+      lastStep = step;
+      addedSnapshots.push(step.snapshot);
+      addedEvents.push(...step.events);
+    }
+
+    if (!lastStep) return;
+
+    const replay = createCompactReplay({
+      preset: engine.config.preset,
+      seed: engine.config.seed,
+      maxTurns: engine.state.maxTurns,
+      p1Name: engine.blueBot.info.name,
+      p2Name: engine.redBot.info.name,
+      winner: engine.state.winner ?? 'draw',
+      totalTurns: engine.state.turn,
+      orders: engine.orders,
+    });
+
+    setSession((prev) => {
+      if (!prev || prev.mode !== 'live') return prev;
+      const newEntries = addedEvents.reverse().map((text) => ({ id: ++engine.logId, text }));
+      const nextTicker = [...newEntries, ...(prev.telemetry?.ticker ?? [])].slice(0, 24);
+      return {
+        ...prev,
+        snapshots: [...prev.snapshots, ...addedSnapshots],
+        isComplete: true,
+        replay,
+        telemetry: {
+          blueMs: lastStep.blueMs,
+          redMs: lastStep.redMs,
+          blueAvgMs: engine.blueTotalMs / engine.turnsComputed,
+          redAvgMs: engine.redTotalMs / engine.turnsComputed,
+          blueOrders: lastStep.blueOrdersCount,
+          redOrders: lastStep.redOrdersCount,
+          ticker: nextTicker,
+        },
+      };
+    });
+
+    onProgress(recordSpectateMatch());
+  }, [onProgress]);
+
   function handleSaveCurrent() {
-    if (!match) return;
-    const next = saveLocalReplay(match.replay);
+    if (!session?.replay) return;
+    const next = saveLocalReplay(session.replay);
     setReplays(next);
     setSavedMsg(true);
   }
 
   function handleLoadReplay(replay: CompactReplay) {
-    setMatch(replayToMatch(replay));
-    setSession((n) => n + 1);
+    engineRef.current = null;
+    setSession(replayToSession(replay, sessionCounterRef.current++));
     setSavedMsg(false);
     setLibraryOpen(false);
   }
@@ -160,7 +369,7 @@ export function SpectateView({
   function tryImport(raw: string) {
     const parsed = importReplayJson(raw);
     if (!parsed) {
-      setImportError('无效的录像 JSON 格式或超出 512 KB 限制。');
+      setImportError(t('无效的录像 JSON 格式或超出 512 KB 限制。', 'Invalid replay JSON format or exceeds 512 KB limit.'));
       return;
     }
     setImportError(null);
@@ -181,29 +390,30 @@ export function SpectateView({
     ev.target.value = '';
   }
 
-  const replayKb = match ? (estimateReplayBytes(match.replay) / 1024).toFixed(1) : '0.0';
+  const replayKb = session?.replay ? (estimateReplayBytes(session.replay) / 1024).toFixed(1) : '0.0';
 
   return (
     <>
       <section className="panel setup controls">
-        <BotSelect label="蓝方指挥官" value={config.blueId} onChange={(blueId) => setConfig((c) => ({ ...c, blueId }))} />
-        <BotSelect label="红方指挥官" value={config.redId} onChange={(redId) => setConfig((c) => ({ ...c, redId }))} />
+        <BotSelect label={t('蓝方指挥官', 'Blue Commander')} value={config.blueId} onChange={(blueId) => setConfig((c) => ({ ...c, blueId }))} />
+        <BotSelect label={t('红方指挥官', 'Red Commander')} value={config.redId} onChange={(redId) => setConfig((c) => ({ ...c, redId }))} />
         <MapFields
           preset={config.preset}
           seed={config.seed}
           setPreset={(preset) => setConfig((c) => ({ ...c, preset }))}
           setSeed={(seed) => setConfig((c) => ({ ...c, seed }))}
-          onRandom={(seed) => simulate({ ...config, seed, preset: 'random' })}
+          onRandom={(seed) => startLive({ ...config, seed, preset: 'random' })}
         />
-        <button className="primary" onClick={() => simulate(config)}>
-          模拟并生成回放
+        <button className="primary" onClick={() => startLive(config)}>
+          {t('▶ 开始实时对战', '▶ Start Live Match')}
         </button>
-        {match && (
+        <button onClick={startRandomClash}>{t('🎲 随机神仙打架', '🎲 Random AI Clash')}</button>
+        {session?.replay && (
           <>
             <button onClick={handleSaveCurrent}>
-              {savedMsg ? '✓ 已保存录像' : `💾 保存录像 (${replayKb} KB)`}
+              {savedMsg ? t('✓ 已保存录像', '✓ Saved Replay') : t(`💾 保存录像 (${replayKb} KB)`, `💾 Save Replay (${replayKb} KB)`)}
             </button>
-            <button onClick={() => downloadJson(match.replay)}>📤 导出 .json</button>
+            <button onClick={() => downloadJson(session.replay!)}>{t('📤 导出 .json', '📤 Export .json')}</button>
           </>
         )}
         <button
@@ -213,38 +423,56 @@ export function SpectateView({
             setLibraryOpen(true);
           }}
         >
-          📼 录像库 / 导入 ({replays.length})
+          {t(`📼 录像库 / 导入 (${replays.length})`, `📼 Replays / Import (${replays.length})`)}
         </button>
       </section>
 
-      {match ? (
-        <Replay
-          key={session}
-          match={match.result}
-          blue={match.blue}
-          red={match.red}
-          preset={match.preset}
-          cosmetics={cosmetics}
-        />
+      {session ? (
+        session.mode === 'live' ? (
+          <Replay
+            key={session.id}
+            snapshots={session.snapshots}
+            maxTurns={session.maxTurns}
+            blue={session.blueName}
+            red={session.redName}
+            preset={session.preset}
+            cosmetics={cosmetics}
+            isLive
+            isComplete={session.isComplete}
+            autoStart
+            onStepForward={handleStepForward}
+            onFastForward={handleFastForward}
+            telemetry={session.telemetry}
+          />
+        ) : (
+          <Replay
+            key={session.id}
+            match={session.matchResult}
+            blue={session.blueName}
+            red={session.redName}
+            preset={session.preset}
+            cosmetics={cosmetics}
+          />
+        )
       ) : (
         <section className="panel standby">
           <p className="eyebrow">SIMULATOR STANDBY</p>
-          <h2>赛博斗蛐蛐</h2>
-          <p>选择两位 AI 指挥官，预演整场对局后逐回合查看，或从录像库加载历史录像。</p>
+          <h2>{t('赛博斗蛐蛐 · 实时演算', 'AI vs AI · Live Simulation')}</h2>
+          <p>{t('选择两位 AI 指挥官点击“开始实时对战”，或直接“🎲 随机神仙打架”，逐回合实时观测 AI 决策算力与战局演进。', 'Pick two AI commanders and click “Start Live Match”, or hit “Random AI Clash” to watch turn-by-turn AI telemetry.')}</p>
         </section>
       )}
 
       {libraryOpen && (
-        <Modal title="录像库 / 导入" onClose={() => setLibraryOpen(false)}>
+        <Modal title={t('录像库 / 导入', 'Replay Library / Import')} onClose={() => setLibraryOpen(false)}>
           <div className="replay-library">
             <p className="eyebrow">SAVED REPLAYS ({replays.length})</p>
             {replays.length === 0 ? (
-              <p className="hint">暂无本地保存的录像。对局后点击“保存录像”即可在此回看。</p>
+              <p className="hint">{t('暂无本地保存的录像。对局结束后点击“保存录像”即可在此回看。', 'No saved replays yet. Save a replay after a match to watch it here.')}</p>
             ) : (
               <div className="replay-list">
                 {replays.map((r) => {
                   const kb = (estimateReplayBytes(r) / 1024).toFixed(1);
-                  const winLabel = r.winner === 1 ? `${r.p1Name} 胜` : r.winner === 2 ? `${r.p2Name} 胜` : '平局';
+                  const winLabel = r.winner === 1 ? `${r.p1Name} ${t('胜', 'Wins')}` : r.winner === 2 ? `${r.p2Name} ${t('胜', 'Wins')}` : t('平局', 'Draw');
                   return (
                     <div key={r.id} className="replay-item">
                       <div>
@@ -252,15 +480,15 @@ export function SpectateView({
                           <span className="blue">{r.p1Name}</span> vs <span className="red">{r.p2Name}</span>
                         </strong>
                         <p className="mono hint">
-                          {r.totalTurns} 回合 · {winLabel} · {kb} KB · #{r.seed}
+                          {r.totalTurns} {t('回合', 'turns')} · {winLabel} · {kb} KB · #{r.seed}
                         </p>
                       </div>
                       <div className="controls">
                         <button className="primary" onClick={() => handleLoadReplay(r)}>
-                          载入回放
+                          {t('载入回放', 'Load')}
                         </button>
-                        <button onClick={() => downloadJson(r)}>导出</button>
-                        <button onClick={() => handleDeleteReplay(r.id)}>删除</button>
+                        <button onClick={() => downloadJson(r)}>{t('导出', 'Export')}</button>
+                        <button onClick={() => handleDeleteReplay(r.id)}>{t('删除', 'Delete')}</button>
                       </div>
                     </div>
                   );
@@ -271,11 +499,11 @@ export function SpectateView({
             <hr className="replay-divider" />
             <p className="eyebrow">IMPORT .JSON</p>
             <label>
-              选择 .json 录像文件
+              {t('选择 .json 录像文件', 'Select .json Replay File')}
               <input type="file" accept=".json,application/json" onChange={handleFileImport} />
             </label>
             <label>
-              或粘贴录像 JSON
+              {t('或粘贴录像 JSON', 'Or Paste Replay JSON')}
               <textarea
                 rows={4}
                 placeholder='{"id":"rep_...","version":1,...}'
@@ -286,7 +514,7 @@ export function SpectateView({
             {importError && <p className="red">{importError}</p>}
             <div className="controls">
               <button className="primary" disabled={!pasteJson.trim()} onClick={() => tryImport(pasteJson)}>
-                导入并播放
+                {t('导入并播放', 'Import & Play')}
               </button>
             </div>
           </div>

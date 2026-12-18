@@ -51,6 +51,22 @@ export const RELICS: RelicDef[] = [
     color: '#0ea5e9',
   },
   {
+    id: 'slipstream-drive',
+    name: '滑流推进器',
+    archetype: 'warp',
+    archetypeLabel: '曲速流',
+    description: '我方航程 ≥ 5 回合的舰队飞行时间额外 -1 回合（最短 1 回合）',
+    color: '#0284c7',
+  },
+  {
+    id: 'phase-disruptor',
+    name: '相位干扰器',
+    archetype: 'warp',
+    archetypeLabel: '曲速流',
+    description: '敌方派往我方星球的舰队飞行时间 +1 回合',
+    color: '#7dd3fc',
+  },
+  {
     id: 'colony-refund',
     name: '殖民返还协议',
     archetype: 'economy',
@@ -65,6 +81,22 @@ export const RELICS: RelicDef[] = [
     archetypeLabel: '经济流',
     description: '我方产能 ≥ 4 的星球每回合额外产出 +1 艘战舰',
     color: '#eab308',
+  },
+  {
+    id: 'stellar-bank',
+    name: '星际银行',
+    archetype: 'economy',
+    archetypeLabel: '经济流',
+    description: '每回合额外获得 +10 点指挥官能量',
+    color: '#fde047',
+  },
+  {
+    id: 'mineral-extractors',
+    name: '深度采矿机',
+    archetype: 'economy',
+    archetypeLabel: '经济流',
+    description: '每次成功占领中立星球时，该星球永久 +1 产能',
+    color: '#ca8a04',
   },
   {
     id: 'bastion-plating',
@@ -83,6 +115,22 @@ export const RELICS: RelicDef[] = [
     color: '#22c55e',
   },
   {
+    id: 'aegis-matrix',
+    name: '宙斯盾矩阵',
+    archetype: 'fortress',
+    archetypeLabel: '堡垒流',
+    description: '开局时我方所有已占领星球额外获得 +15 艘战舰',
+    color: '#16a34a',
+  },
+  {
+    id: 'thorns-grid',
+    name: '反伤力场',
+    archetype: 'fortress',
+    archetypeLabel: '堡垒流',
+    description: '敌方进攻我方星球时，敌方抵达舰队有效战力降低 15%',
+    color: '#86efac',
+  },
+  {
     id: 'vanguard-fleet',
     name: '先锋舰队',
     archetype: 'sniper',
@@ -97,6 +145,22 @@ export const RELICS: RelicDef[] = [
     archetypeLabel: '狙击流',
     description: '我方进攻中立星球时获得 +25% 有效攻击力',
     color: '#ec4899',
+  },
+  {
+    id: 'long-range-optics',
+    name: '远距瞄准镜',
+    archetype: 'sniper',
+    archetypeLabel: '狙击流',
+    description: '航程 ≥ 4 回合的我方进攻舰队获得 +20% 有效攻击力',
+    color: '#db2777',
+  },
+  {
+    id: 'executioner-core',
+    name: '处决核心',
+    archetype: 'sniper',
+    archetypeLabel: '狙击流',
+    description: '我方进攻敌方星球时获得 +20% 有效攻击力',
+    color: '#f43f5e',
   },
 ];
 
@@ -119,7 +183,7 @@ export interface CommanderSkillDef {
   description: string;
 }
 
-export const INITIAL_ENERGY = 40;
+export const INITIAL_ENERGY = 60;
 export const MAX_ENERGY = 100;
 export const ENERGY_PER_TURN = 15;
 
@@ -189,57 +253,229 @@ const WONDER_TEMPLATES: Record<WonderType, { label: string; description: string;
 
 export interface SpireStageDef {
   stage: number;
+  act: 1 | 2 | 3 | 4;
+  actTitle: string;
   title: string;
   botId: string;
   preset: MapPresetId;
   wonders: number;
+  enemyStartingShips: number;
   isBoss?: boolean;
 }
 
-export const BOSS_BOT_IDS = ['sol-champion', 'hydrogen-champion', 'grok-champion'] as const;
+export const FINAL_BOSS_BOT_IDS = ['deepseek-bocsimacko', 'sol-voronoi', 'hydrogen-minimax'] as const;
+
+export const BOSS_BOT_IDS = [
+  ...FINAL_BOSS_BOT_IDS,
+  'sol-champion',
+  'hydrogen-champion',
+  'grok-champion',
+] as const;
 
 export const SPIRE_STAGES: SpireStageDef[] = [
+  // Act I: 星海边缘 (Floors 1–5)
   {
     stage: 1,
-    title: '第一层 · 边境前哨',
-    botId: 'random',
+    act: 1,
+    actTitle: '星海边缘',
+    title: '第 1 层 · 边境前哨',
+    botId: 'pacifist-turtle',
     preset: 'random',
     wonders: 0,
+    enemyStartingShips: 60,
   },
   {
     stage: 2,
-    title: '第二层 · 狂怒星环',
-    botId: 'rage',
+    act: 1,
+    actTitle: '星海边缘',
+    title: '第 2 层 · 迷失航道',
+    botId: 'random',
     preset: 'classic-ring',
-    wonders: 1,
+    wonders: 0,
+    enemyStartingShips: 70,
   },
   {
     stage: 3,
-    title: '第三层 · 群岛淘金',
-    botId: 'prospector',
-    preset: 'twin-archipelago',
+    act: 1,
+    actTitle: '星海边缘',
+    title: '第 3 层 · 扩张前哨',
+    botId: 'expand-2010',
+    preset: 'twin-bridges',
     wonders: 1,
+    enemyStartingShips: 75,
   },
   {
     stage: 4,
-    title: '第四层 · 螺旋博弈',
-    botId: 'tactician',
-    preset: 'spiral-galaxy',
-    wonders: 2,
+    act: 1,
+    actTitle: '星海边缘',
+    title: '第 4 层 · 掠夺者航道',
+    botId: 'bully-2010',
+    preset: 'twin-archipelago',
+    wonders: 1,
+    enemyStartingShips: 85,
   },
   {
     stage: 5,
-    title: '第五层 · 圣环霸主',
-    botId: 'overlord',
-    preset: 'nebula-ring',
-    wonders: 2,
+    act: 1,
+    actTitle: '星海边缘',
+    title: '第 5 层 · 群岛淘金',
+    botId: 'prospector',
+    preset: 'cluster-clash',
+    wonders: 1,
+    enemyStartingShips: 95,
   },
+  // Act II: 星云走廊 (Floors 6–10)
   {
     stage: 6,
-    title: '终局 Boss · 冠军殿堂',
-    botId: 'sol-champion',
+    act: 2,
+    actTitle: '星云走廊',
+    title: '第 6 层 · 狂怒星环',
+    botId: 'rage',
+    preset: 'orbital-lanes',
+    wonders: 1,
+    enemyStartingShips: 95,
+  },
+  {
+    stage: 7,
+    act: 2,
+    actTitle: '星云走廊',
+    title: '第 7 层 · 贪婪矿区',
+    botId: 'greed-miner',
+    preset: 'meteor-belt',
+    wonders: 1,
+    enemyStartingShips: 100,
+  },
+  {
+    stage: 8,
+    act: 2,
+    actTitle: '星云走廊',
+    title: '第 8 层 · 秃鹫猎场',
+    botId: 'vulture-sniper',
+    preset: 'hourglass-pass',
+    wonders: 2,
+    enemyStartingShips: 100,
+  },
+  {
+    stage: 9,
+    act: 2,
+    actTitle: '星云走廊',
+    title: '第 9 层 · 边缘指挥官',
+    botId: 'tactician',
+    preset: 'crossroads-nexus',
+    wonders: 2,
+    enemyStartingShips: 100,
+  },
+  {
+    stage: 10,
+    act: 2,
+    actTitle: '星云走廊',
+    title: '第 10 层 · 螺旋博弈',
+    botId: 'strategist',
+    preset: 'spiral-galaxy',
+    wonders: 2,
+    enemyStartingShips: 110,
+  },
+  // Act III: 深空要塞 (Floors 11–15)
+  {
+    stage: 11,
+    act: 3,
+    actTitle: '深空要塞',
+    title: '第 11 层 · 背包算力',
+    botId: 'knapsack-econ',
+    preset: 'binary-stars',
+    wonders: 2,
+    enemyStartingShips: 105,
+  },
+  {
+    stage: 12,
+    act: 3,
+    actTitle: '深空要塞',
+    title: '第 12 层 · 前线中继',
+    botId: 'frontline-relay',
+    preset: 'vortex-rift',
+    wonders: 2,
+    enemyStartingShips: 110,
+  },
+  {
+    stage: 13,
+    act: 3,
+    actTitle: '深空要塞',
+    title: '第 13 层 · 铁壁反制',
+    botId: 'iron-counter',
+    preset: 'starlight-arch',
+    wonders: 2,
+    enemyStartingShips: 110,
+  },
+  {
+    stage: 14,
+    act: 3,
+    actTitle: '深空要塞',
+    title: '第 14 层 · 星云霸主',
+    botId: 'overlord',
+    preset: 'singularity-void',
+    wonders: 2,
+    enemyStartingShips: 115,
+  },
+  {
+    stage: 15,
+    act: 3,
+    actTitle: '深空要塞',
+    title: '第 15 层 · 深空闪击',
+    botId: 'deepseek-blitz',
+    preset: 'nebula-ring',
+    wonders: 2,
+    enemyStartingShips: 115,
+  },
+  // Act IV: 终极王座 (Floors 16–20)
+  {
+    stage: 16,
+    act: 4,
+    actTitle: '终极王座',
+    title: '第 16 层 · 沃罗诺伊防线',
+    botId: 'voronoi-warden',
+    preset: 'diamond-citadel',
+    wonders: 2,
+    enemyStartingShips: 115,
+  },
+  {
+    stage: 17,
+    act: 4,
+    actTitle: '终极王座',
+    title: '第 17 层 · 格罗克试炼',
+    botId: 'grok-champion',
+    preset: 'hyperion-crown',
+    wonders: 2,
+    enemyStartingShips: 120,
+  },
+  {
+    stage: 18,
+    act: 4,
+    actTitle: '终极王座',
+    title: '第 18 层 · 氢核殿堂',
+    botId: 'hydrogen-champion',
     preset: 'central-fortress',
     wonders: 3,
+    enemyStartingShips: 120,
+  },
+  {
+    stage: 19,
+    act: 4,
+    actTitle: '终极王座',
+    title: '第 19 层 · 太阳王座',
+    botId: 'sol-champion',
+    preset: 'titan-bastion',
+    wonders: 3,
+    enemyStartingShips: 125,
+  },
+  {
+    stage: 20,
+    act: 4,
+    actTitle: '终极王座',
+    title: '终局 Boss · 终极王座',
+    botId: 'deepseek-bocsimacko',
+    preset: 'omega-colosseum',
+    wonders: 3,
+    enemyStartingShips: 130,
     isBoss: true,
   },
 ];
@@ -338,10 +574,13 @@ export function getDailyChallenge(dateStr?: string): DailyChallenge {
 
 export const SPIRE_STORAGE_KEY = 'pw_spire_run_v1';
 
+export const MAX_SPIRE_STAGE = SPIRE_STAGES.length;
+
 export interface SpireRunState {
   runId: string;
   seed: number;
-  currentStage: number; // 1..6
+  currentStage: number; // 1..20
+  maxStage: number; // 20
   ownedRelicIds: string[];
   bossBotId: string;
   completed: boolean;
@@ -358,7 +597,10 @@ export function loadSpireRun(): SpireRunState | null {
     if (!parsed || typeof parsed.currentStage !== 'number' || !Array.isArray(parsed.ownedRelicIds)) {
       return null;
     }
-    return parsed;
+    return {
+      ...parsed,
+      maxStage: typeof parsed.maxStage === 'number' ? parsed.maxStage : MAX_SPIRE_STAGE,
+    };
   } catch {
     return null;
   }
@@ -384,11 +626,12 @@ export function clearSpireRun(): void {
 
 export function createNewSpireRun(seed: number = Date.now()): SpireRunState {
   const rng = createRng(seed);
-  const bossBotId = BOSS_BOT_IDS[Math.floor(rng() * BOSS_BOT_IDS.length)];
+  const bossBotId = FINAL_BOSS_BOT_IDS[Math.floor(rng() * FINAL_BOSS_BOT_IDS.length)];
   const run: SpireRunState = {
     runId: `spire-${seed}`,
     seed,
     currentStage: 1,
+    maxStage: MAX_SPIRE_STAGE,
     ownedRelicIds: [],
     bossBotId,
     completed: false,
@@ -474,7 +717,8 @@ export function initStageBattle(
   seed: number,
   dailyMutator?: DailyMutator
 ): RoguelikeBattleState {
-  const stageDef = SPIRE_STAGES.find((s) => s.stage === stage) ?? SPIRE_STAGES[0];
+  const clampedStage = Math.max(1, Math.min(MAX_SPIRE_STAGE, stage));
+  const stageDef = SPIRE_STAGES.find((s) => s.stage === clampedStage) ?? SPIRE_STAGES[0];
   const planets = getMapByPreset(stageDef.preset, seed);
 
   const relicSet = new Set(relics);
@@ -484,6 +728,15 @@ export function initStageBattle(
     const p1Home = planets.find((p) => p.owner === 1);
     if (p1Home) {
       p1Home.ships += 40;
+    }
+  }
+
+  // Relic: aegis-matrix (+15 starting ships on all owned P1 planets)
+  if (relicSet.has('aegis-matrix')) {
+    for (const p of planets) {
+      if (p.owner === 1) {
+        p.ships += 15;
+      }
     }
   }
 
@@ -505,11 +758,13 @@ export function initStageBattle(
     }
   }
 
-  // Daily Mutator: boss-headstart-50
-  if (dailyMutator?.id === 'boss-headstart-50') {
-    const p2Home = planets.find((p) => p.owner === 2);
-    if (p2Home) {
+  // P2 homeworld starting ships (unless daily mutator overrides)
+  const p2Home = planets.find((p) => p.owner === 2);
+  if (p2Home) {
+    if (dailyMutator?.id === 'boss-headstart-50') {
       p2Home.ships += 50;
+    } else {
+      p2Home.ships = stageDef.enemyStartingShips;
     }
   }
 
@@ -525,7 +780,7 @@ export function initStageBattle(
   let botId = stageDef.botId;
   if (stageDef.isBoss) {
     const rng = createRng(seed ^ 0x517cc1b7);
-    botId = BOSS_BOT_IDS[Math.floor(rng() * BOSS_BOT_IDS.length)];
+    botId = FINAL_BOSS_BOT_IDS[Math.floor(rng() * FINAL_BOSS_BOT_IDS.length)];
   }
 
   return {
@@ -638,8 +893,16 @@ function applyRoguelikeOrders(
       dist = Math.max(1, Math.ceil(dist * 0.67));
     }
 
+    if (player === 1 && relicSet.has('slipstream-drive') && dist >= 5) {
+      dist = Math.max(1, dist - 1);
+    }
+
     if (player === 1 && relicSet.has('warp-core')) {
       dist = Math.max(1, dist - 1);
+    }
+
+    if (player === 2 && relicSet.has('phase-disruptor') && dst.owner === 1) {
+      dist += 1;
     }
 
     fleets.push({
@@ -725,9 +988,13 @@ export function stepRoguelikeTurn(
     rawForces[planet.owner] += planet.ships;
     let p2Arrived = 0;
     let p1Arrived = 0;
+    let p1LongRangeArrived = 0;
     for (const f of arriving) {
       rawForces[f.owner] += f.ships;
-      if (f.owner === 1) p1Arrived += f.ships;
+      if (f.owner === 1) {
+        p1Arrived += f.ships;
+        if (f.totalTurns >= 4) p1LongRangeArrived += f.ships;
+      }
       if (f.owner === 2) p2Arrived += f.ships;
     }
 
@@ -736,12 +1003,21 @@ export function stepRoguelikeTurn(
     if (p1Arrived > 0 && prevOwner !== 1) {
       if (relicSet.has('warp-impact')) p1AtkMult += 0.15;
       if (prevOwner === 0 && relicSet.has('armor-piercer')) p1AtkMult += 0.25;
+      if (prevOwner === 2 && relicSet.has('executioner-core')) p1AtkMult += 0.2;
+      if (relicSet.has('long-range-optics') && p1LongRangeArrived > 0) {
+        p1AtkMult += 0.2 * (p1LongRangeArrived / p1Arrived);
+      }
     }
 
     let p1DefMult = 1;
     if (prevOwner === 1 && p2Arrived > 0) {
       if (relicSet.has('bastion-plating')) p1DefMult += 0.25;
       if (wonder?.type === 'fortress') p1DefMult += 0.25;
+    }
+
+    let p2AtkMult = 1;
+    if (prevOwner === 1 && p2Arrived > 0 && relicSet.has('thorns-grid')) {
+      p2AtkMult *= 0.85;
     }
 
     let p2DefMult = 1;
@@ -754,7 +1030,9 @@ export function stepRoguelikeTurn(
       1:
         (prevOwner === 1 ? planet.ships * p1DefMult : 0) +
         p1Arrived * (prevOwner !== 1 ? p1AtkMult : 1),
-      2: (prevOwner === 2 ? planet.ships * p2DefMult : 0) + p2Arrived,
+      2:
+        (prevOwner === 2 ? planet.ships * p2DefMult : 0) +
+        p2Arrived * (prevOwner === 1 ? p2AtkMult : 1),
     };
 
     const entries: Array<{ owner: Owner; ships: number }> = [
@@ -805,6 +1083,11 @@ export function stepRoguelikeTurn(
       events.push(`殖民返还：星球 #${planet.id} 获得 +12 战舰`);
     }
 
+    if (prevOwner === 0 && planet.owner === 1 && relicSet.has('mineral-extractors')) {
+      planet.growthRate += 1;
+      events.push(`深度采矿机：星球 #${planet.id} 产能永久 +1`);
+    }
+
     if (prevOwner === 1 && p2Arrived > 0 && planet.owner === 1 && relicSet.has('counter-protocol')) {
       planet.ships += 15;
       events.push(`反击协议：星球 #${planet.id} 击退敌军，获得 +15 战舰`);
@@ -833,7 +1116,8 @@ export function stepRoguelikeTurn(
   }
 
   // 5. Energy & Cooldowns
-  const nextEnergy = Math.min(MAX_ENERGY, battle.energy + ENERGY_PER_TURN);
+  const energyGain = ENERGY_PER_TURN + (relicSet.has('stellar-bank') ? 10 : 0);
+  const nextEnergy = Math.min(MAX_ENERGY, battle.energy + energyGain);
   const nextCooldowns: Record<SkillId, number> = {
     'warp-surge': Math.max(0, battle.skillCooldowns['warp-surge'] - 1),
     'emp-freeze': Math.max(0, battle.skillCooldowns['emp-freeze'] - 1),

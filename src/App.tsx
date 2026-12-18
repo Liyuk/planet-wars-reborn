@@ -1,10 +1,13 @@
-import { lazy, Suspense, useCallback, useState } from 'react';
+import { lazy, Suspense, useCallback, useState, type CSSProperties } from 'react';
 import { loadUserProfile, loginOrRegister, logoutUser } from './core/auth';
-import { getRankForXp, loadProgression, recordSpectateMatch, type AchievementDef, type ProgressionUpdateResult } from './core/progression';
+import { getRankForXp, loadProgression, recordSpectateMatch, THEMES, type AchievementDef, type ProgressionUpdateResult } from './core/progression';
 import { soundEngine } from './utils/sound';
+import { useI18n } from './utils/i18n';
 import { AchievementToast } from './components/AchievementToast';
 import { ArenaView } from './components/ArenaView';
+import { CoopView } from './components/CoopView';
 import { Modal } from './components/Modal';
+import { OnboardingModal } from './components/OnboardingModal';
 import { PlayView } from './components/PlayView';
 import { ProgressionModal } from './components/ProgressionModal';
 import { RoguelikeView } from './components/RoguelikeView';
@@ -15,6 +18,7 @@ const WorkshopView = lazy(() => import('./components/WorkshopView').then(module 
 
 const tabs = [
   { id: 'play', icon: '◈', title: '人机对战', label: 'PLAYER VS AI', detail: '集结舰队、占领星球，在有限回合内扩张你的星际势力。' },
+  { id: 'coop', icon: '🤝', title: '2v2 合作', label: '2V2 CO-OP', detail: '与友军 AI 组成蓝方同盟，在四方对称星图上协同对抗红方双将。' },
   { id: 'roguelike', icon: '⚔️', title: '星海肉鸽', label: 'ROGUELIKE SPIRE', detail: '六层星海爬塔与每日种子挑战，构筑遗物与指挥官技能。' },
   { id: 'spectate', icon: '◎', title: '赛博斗蛐蛐', label: 'AI VS AI', detail: '让两位 AI 指挥官同场较量，逐回合回放战术细节。' },
   { id: 'workshop', icon: '⌘', title: '脚本工坊 & 异步对战', label: 'BOT WORKSHOP', detail: '调校战术、编写规则，然后向玩家的策略发起挑战。' },
@@ -22,9 +26,19 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number]['id'];
 
+const shortUid = (userId: string) => `#${userId.replace(/^usr_/, '').slice(0, 6)}`;
+const ONBOARDED_KEY = 'pw_onboarded_v1';
+
 export default function App() {
+  const { lang, toggleLang, t } = useI18n();
   const [tab, setTab] = useState<Tab>('play');
-  const [modal, setModal] = useState<'login' | 'progress' | 'rules' | null>(null);
+  const [modal, setModal] = useState<'login' | 'progress' | 'rules' | 'onboarding' | null>(() => {
+    try {
+      return localStorage.getItem(ONBOARDED_KEY) ? null : 'onboarding';
+    } catch {
+      return 'onboarding';
+    }
+  });
   const [user, setUser] = useState(loadUserProfile);
   const [nickname, setNickname] = useState('');
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
@@ -38,43 +52,105 @@ export default function App() {
     if (result.newlyUnlocked.length) setToasts(queue => [...queue, ...result.newlyUnlocked]);
   }, []);
   const page = tabs.find(item => item.id === tab) ?? tabs[0];
+  const tabText: Record<Tab, { title: string; detail: string }> = {
+    play: {
+      title: t('人机对战', 'Player vs AI'),
+      detail: t('集结舰队、占领星球，在有限回合内扩张你的星际势力。', 'Rally fleets, capture planets, and expand your galactic empire within turn limits.'),
+    },
+    coop: {
+      title: t('2v2 合作', '2v2 Co-op'),
+      detail: t('与友军 AI 组成蓝方同盟，在四方对称星图上协同对抗红方双将。', 'Team up with an Ally AI on 4-fold symmetric maps against two Enemy AI commanders.'),
+    },
+    roguelike: {
+      title: t('星海肉鸽', 'Roguelike Spire'),
+      detail: t('二十层星海爬塔与每日种子挑战，构筑遗物与指挥官技能。', '20-floor Cosmic Spire & Daily Seed challenge with relic builds and commander skills.'),
+    },
+    spectate: {
+      title: t('赛博斗蛐蛐', 'AI vs AI Spectate'),
+      detail: t('让两位 AI 指挥官同场较量，逐回合回放战术细节。', 'Pit two AI commanders against each other and inspect turn-by-turn tactical replays.'),
+    },
+    workshop: {
+      title: t('脚本工坊 & 异步对战', 'Bot Workshop & Async PvP'),
+      detail: t('调校战术、编写规则，然后向玩家的策略发起挑战。', 'Tune tactics, write custom JS rules, and challenge player-uploaded strategies.'),
+    },
+    arena: {
+      title: t('本地跑分赛', 'Local Arena'),
+      detail: t('在浏览器中运行循环赛，比较各位 AI 指挥官的 Elo 和对阵胜率。', 'Run round-robin tournaments in browser to compare AI Elo ratings and win matrices.'),
+    },
+  };
+  const pageText = tabText[page.id];
   const rank = getRankForXp(progress.xp);
-  const cosmetics = { themeId: progress.equippedTheme, fleetSkinId: progress.equippedSkin };
+  const cosmetics = { themeId: progress.equippedTheme, fleetSkinId: progress.equippedSkin, planetSkinId: progress.equippedPlanetSkin };
+  const activeTheme = THEMES[progress.equippedTheme];
+  const themeVars = {
+    '--accent': activeTheme.accent,
+    '--blue': activeTheme.p1Hex,
+    '--red': activeTheme.p2Hex,
+  } as CSSProperties;
   function login() { const profile = loadUserProfile() ?? user; setNickname(profile?.nickname ?? ''); setModal('login'); }
   function activate(next: Tab) {
     if (next === tab) return;
     setSpectate(undefined); setTab(next); soundEngine.playClick();
   }
-  return <><header className="site-header"><div className="header-inner">
-    <div className="brand"><span className="brand-logo" aria-hidden="true">◈</span><div><h1>Planet Wars Reborn</h1><p>· 2010 Google AI Challenge 重构版</p></div></div>
-    <div className="header-actions controls"><button className="login-pill" onClick={login}><span className="status-dot" />{user?.nickname ?? '指挥官登录'}</button>
-      <button aria-pressed={muted} onClick={() => { soundEngine.setMuted(!muted); setMuted(!muted); if (muted) soundEngine.playClick(); }}>{muted ? '音效：关' : '音效：开'}</button>
-      <button onClick={() => setModal('progress')}>成就 / 皮肤</button><button onClick={() => setModal('rules')}>规则</button></div>
+  function markOnboarded() {
+    try {
+      localStorage.setItem(ONBOARDED_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+  function closeOnboarding() {
+    markOnboarded();
+    setModal(null);
+  }
+  function startFromOnboarding(nextTab: 'play' | 'roguelike' | 'spectate') {
+    markOnboarded();
+    setModal(null);
+    setSpectate(undefined);
+    setTab(nextTab);
+    soundEngine.playClick();
+  }
+  return <div className="app-root" style={themeVars}><header className="site-header"><div className="header-inner">
+    <div className="brand"><span className="brand-logo" aria-hidden="true">◈</span><div><h1>Planet Wars Reborn</h1><p>{t('· 2010 Google AI Challenge 重构版', '· 2010 Google AI Challenge Reborn')}</p></div></div>
+    <div className="header-actions controls">
+      <button className="lang-pill" type="button" onClick={toggleLang} aria-label={t('切换语言', 'Switch Language')} title={t('切换中英文', 'Toggle Chinese / English')}>
+        <span className={lang === 'zh' ? 'blue' : 'hint'}>中文</span> / <span className={lang === 'en' ? 'blue' : 'hint'}>EN</span>
+      </button>
+      <button className="login-pill" onClick={login}><span className="status-dot" />{user ? <>{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></> : t('指挥官登录', 'Commander Login')}</button>
+      <button aria-pressed={muted} onClick={() => { soundEngine.setMuted(!muted); setMuted(!muted); if (muted) soundEngine.playClick(); }}>{muted ? t('音效：关', 'SFX: Off') : t('音效：开', 'SFX: On')}</button>
+      <button onClick={() => setModal('progress')}>{t('成就 / 皮肤 / 战力榜', 'Rank / Skins / Boards')}</button><button onClick={() => setModal('onboarding')}>{t('新手引导', 'Guide')}</button><button onClick={() => setModal('rules')}>{t('规则', 'Rules')}</button></div>
   </div></header>
-  <main className="shell"><nav className="nav-tabs" aria-label="游戏模式">{tabs.map(t => <button key={t.id} aria-current={t.id === tab ? 'page' : undefined} onClick={() => activate(t.id)}><span aria-hidden="true">{t.icon}</span> {t.title}</button>)}</nav>
-    <section className="page-heading"><div><p className="eyebrow">COMMAND CONSOLE / {page.label}</p><h2>{page.title}</h2><p>{page.detail}</p></div>
+  <main className="shell"><nav className="nav-tabs" aria-label={t('游戏模式', 'Game Modes')}>{tabs.map(item => <button key={item.id} aria-current={item.id === tab ? 'page' : undefined} onClick={() => activate(item.id)}><span aria-hidden="true">{item.icon}</span> {tabText[item.id].title}</button>)}</nav>
+    <section className="page-heading"><div><p className="eyebrow">COMMAND CONSOLE / {page.label}</p><div className="heading-inline"><h2>{pageText.title}</h2><p>{pageText.detail}</p></div></div>
       <button className="rank-chip" onClick={() => setModal('progress')}><span style={{ color: rank.color }}>Lv.{rank.level} · {rank.title}</span><b className="mono">{progress.xp} XP</b></button></section>
     {tab === 'play' && <PlayView cosmetics={cosmetics} onProgress={onProgress} />}
-    {tab === 'roguelike' && <RoguelikeView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} onAchievements={unlocked => { if (unlocked.length) setToasts(queue => [...queue, ...unlocked]); }} />}
+    {tab === 'coop' && <CoopView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} />}
+    {tab === 'roguelike' && <RoguelikeView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} onAchievements={unlocked => { if (unlocked.length) setToasts(queue => [...queue, ...unlocked]); }} />}
     {tab === 'spectate' && <SpectateView initialConfig={spectate} cosmetics={cosmetics} onProgress={onProgress} />}
-    {tab === 'workshop' && <Suspense fallback={<p className="panel standby" role="status">正在加载脚本工坊…</p>}><WorkshopView user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
+    {tab === 'workshop' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载脚本工坊…', 'Loading Bot Workshop…')}</p>}><WorkshopView user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
     {tab === 'arena' && <ArenaView onProgress={onProgress} onSpectate={config => { onProgress(recordSpectateMatch()); setSpectate(config); setTab('spectate'); }} />}
     <footer><span>PLANET WARS REBORN</span><span>2010 GOOGLE AI CHALLENGE</span></footer>
   </main>
-  {modal === 'login' && <Modal title={user ? '指挥官档案' : '指挥官登录'} onClose={() => setModal(null)}><p className="hint">昵称用于显示你的战绩和发布的脚本。身份记录保存在此浏览器。</p>
+  {modal === 'login' && <Modal title={user ? t('指挥官档案', 'Commander Profile') : t('指挥官登录', 'Commander Login')} onClose={() => setModal(null)}>
+    {user && <div className="identity-strip"><span>{t('当前身份：', 'Signed in as: ')}<b>{user.nickname}</b></span><span className="uid-badge mono">{shortUid(user.userId)}</span></div>}
+    <div className="cloud-notice">
+      <p className="hint">{t('本地 uid、昵称与鉴权 token 保存在此浏览器的 localStorage 中。', 'Your local uid, nickname, and auth token are stored in this browser’s localStorage.')}</p>
+      <p className="hint">{t('当提交人机高分榜、上传脚本或进行异步 PvP 对战时，你的昵称、UID、脚本及胜/负/平/Elo 战绩会上传至 Cloudflare Worker 云端排行榜（离线匹配仅保留在本地）。', 'When submitting PvE scores, uploading scripts, or playing async PvP, your nickname, UID, script, and W/L/D/Elo stats sync to the Cloudflare Worker leaderboard (offline matches stay local).')}</p>
+    </div>
     <form onSubmit={ev => { ev.preventDefault(); setUser(loginOrRegister(nickname)); setModal(null); }}>
-      <label>指挥官昵称<input autoFocus required maxLength={24} value={nickname} onChange={ev => setNickname(ev.target.value)} /></label>
-      <div className="controls form-fields"><button className="primary" type="submit">{user ? '保存昵称' : '进入控制台'}</button>
-        {user && <button type="button" onClick={() => { logoutUser(); setUser(null); setModal(null); }}>退出登录</button>}</div>
+      <label>{t('指挥官昵称', 'Commander Nickname')}<input autoFocus required maxLength={24} value={nickname} onChange={ev => setNickname(ev.target.value)} /></label>
+      <div className="controls form-fields"><button className="primary" type="submit">{user ? t('保存昵称', 'Save Nickname') : t('进入控制台', 'Enter Console')}</button>
+        {user && <button type="button" onClick={() => { logoutUser(); setUser(null); setModal(null); }}>{t('退出登录', 'Log Out')}</button>}</div>
     </form></Modal>}
   {modal === 'progress' && <ProgressionModal state={progress} onEquip={setProgress} onClose={() => setModal(null)} />}
-  {modal === 'rules' && <Modal title="星际交战规则" onClose={() => setModal(null)}><ul className="rules">
-    <li>蓝方与红方同时下达舰队指令。舰队飞行时间是星球距离向上取整的回合数。</li>
-    <li>己方星球每回合补充等于产能的舰船，中立星球不产舰。舰队抵达时，各阵营合计兵力，最高者扣除第二名的兵力后占领星球；最高兵力平手则原主保留星球，守军归零。</li>
-    <li>消灭对方所有舰船即可获胜。到达回合上限时，舰船总数较多的一方胜利。</li>
-    <li>点击己方星球选择，Shift 追加或取消单选；拖动空白处框选。点击非己方星球、右击目标或从己方星球拖到目标可排队下令。</li>
-    <li><kbd>1</kbd>–<kbd>4</kbd> 调整出兵比例，<kbd>Space</kbd> 推进一回合，<kbd>Esc</kbd> 清除选择与待发指令。滚轮缩放，中键拖动或在空白处右键拖动可平移。</li>
+  {modal === 'onboarding' && <OnboardingModal onClose={closeOnboarding} onStartMode={startFromOnboarding} />}
+  {modal === 'rules' && <Modal title={t('星际交战规则', 'Galactic Engagement Rules')} onClose={() => setModal(null)}><ul className="rules">
+    <li>{t('蓝方与红方同时下达舰队指令。舰队飞行时间是星球距离向上取整的回合数。', 'Blue and Red issue fleet orders simultaneously. Flight time equals the ceiling of Euclidean distance between planets.')}</li>
+    <li>{t('己方星球每回合补充等于产能的舰船，中立星球不产舰。舰队抵达时，各阵营合计兵力，最高者扣除第二名的兵力后占领星球；最高兵力平手则原主保留星球，守军归零。', 'Owned planets produce ships equal to growth rate each turn; neutral planets do not. On arrival, the strongest faction wins with ships minus the runner-up; ties leave ownership unchanged at 0 ships.')}</li>
+    <li>{t('消灭对方所有舰船即可获胜。到达回合上限时，舰船总数较多的一方胜利。', 'Eliminate all enemy ships to win immediately. At the turn limit, the side with more total ships wins.')}</li>
+    <li>{t('点击己方星球选择，Shift 追加或取消单选；拖动空白处框选。点击非己方星球、右击目标或从己方星球拖到目标可排队下令。', 'Click owned planets to select, Shift-click to toggle, or drag empty space to box-select. Click a non-owned planet, right-click any target, or drag from owned planets to queue orders.')}</li>
+    <li>{t('1–4 调整出兵比例，Space 推进一回合，Esc 清除选择与待发指令。滚轮缩放，中键拖动或在空白处右键拖动可平移。', 'Press 1–4 for send ratio, Space to advance 1 turn, Esc to clear selection/orders. Scroll to zoom, middle-drag or right-drag empty space to pan.')}</li>
   </ul></Modal>}
   <AchievementToast achievement={toasts[0]} onDismiss={dismiss} />
-  </>;
+  </div>;
 }

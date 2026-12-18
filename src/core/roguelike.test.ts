@@ -3,24 +3,70 @@ import { planetDistance } from './engine';
 import {
   applyCommanderSkill,
   COMMANDER_SKILLS,
+  createNewSpireRun,
   DAILY_MUTATORS,
+  ENERGY_PER_TURN,
+  FINAL_BOSS_BOT_IDS,
   getDailyChallenge,
   INITIAL_ENERGY,
   initStageBattle,
+  MAX_SPIRE_STAGE,
   RELICS,
   rollRelicDraft,
   SPIRE_STAGES,
   stepRoguelikeTurn,
   SUPERNOVA_COUNTDOWN,
+  type RelicArchetype,
   type RoguelikeBattleState,
 } from './roguelike';
 
 describe('roguelike core', () => {
-  it('defines 8 relics (2 per archetype) and 6 spire stages and 5 daily mutators', () => {
-    expect(RELICS).toHaveLength(8);
+  it('defines 16 relics (4 per archetype) and 20 spire stages across 4 acts and 5 daily mutators', () => {
+    expect(RELICS).toHaveLength(16);
+    const archetypes: RelicArchetype[] = ['warp', 'economy', 'fortress', 'sniper'];
+    for (const arch of archetypes) {
+      expect(RELICS.filter((r) => r.archetype === arch)).toHaveLength(4);
+    }
+
     expect(COMMANDER_SKILLS).toHaveLength(3);
-    expect(SPIRE_STAGES).toHaveLength(6);
+    expect(SPIRE_STAGES).toHaveLength(20);
+    expect(MAX_SPIRE_STAGE).toBe(20);
     expect(DAILY_MUTATORS).toHaveLength(5);
+
+    const expectedActs: Array<{ act: 1 | 2 | 3 | 4; title: string; count: number }> = [
+      { act: 1, title: '星海边缘', count: 5 },
+      { act: 2, title: '星云走廊', count: 5 },
+      { act: 3, title: '深空要塞', count: 5 },
+      { act: 4, title: '终极王座', count: 5 },
+    ];
+    for (const expected of expectedActs) {
+      const stages = SPIRE_STAGES.filter((s) => s.act === expected.act);
+      expect(stages).toHaveLength(expected.count);
+      for (const s of stages) {
+        expect(s.actTitle).toBe(expected.title);
+      }
+    }
+
+    const bossStage = SPIRE_STAGES[19];
+    expect(bossStage.stage).toBe(20);
+    expect(bossStage.isBoss).toBe(true);
+    expect(bossStage.wonders).toBe(3);
+    expect(bossStage.enemyStartingShips).toBe(130);
+
+    const run = createNewSpireRun(12345);
+    expect(run.maxStage).toBe(20);
+    expect(run.currentStage).toBe(1);
+
+    const stage1Battle = initStageBattle(1, [], 12345);
+    const stage1P2 = stage1Battle.game.planets.find((p) => p.owner === 2)!;
+    expect(stage1P2.ships).toBe(60);
+
+    const bossBattle = initStageBattle(20, [], 12345);
+    expect(bossBattle.stage).toBe(20);
+    expect(FINAL_BOSS_BOT_IDS).toContain(bossBattle.botId);
+    expect(bossBattle.wonders.length).toBeLessThanOrEqual(3);
+    const bossP2 = bossBattle.game.planets.find((p) => p.owner === 2)!;
+    expect(bossP2.ships).toBe(130);
   });
 
   describe('relic modifiers', () => {
@@ -100,24 +146,131 @@ describe('roguelike core', () => {
       expect(captured.owner).toBe(1);
       expect(captured.ships).toBe(10 + 12);
     });
+
+    it('aegis-matrix grants +15 starting ships to all owned P1 planets', () => {
+      const base = initStageBattle(1, [], 12345);
+      const withAegis = initStageBattle(1, ['aegis-matrix'], 12345);
+
+      const baseP1 = base.game.planets.filter((p) => p.owner === 1);
+      const aegisP1 = withAegis.game.planets.filter((p) => p.owner === 1);
+      expect(aegisP1).toHaveLength(baseP1.length);
+      for (let i = 0; i < baseP1.length; i++) {
+        expect(aegisP1[i].ships).toBe(baseP1[i].ships + 15);
+      }
+    });
+
+    it('stellar-bank grants +10 extra commander energy per turn', () => {
+      const battle = initStageBattle(1, ['stellar-bank'], 100);
+      const next = stepRoguelikeTurn(battle, [], []);
+      expect(next.energy).toBe(INITIAL_ENERGY + ENERGY_PER_TURN + 10);
+    });
+
+    it('mineral-extractors permanently increases growthRate by +1 on neutral capture', () => {
+      const battle = initStageBattle(1, ['mineral-extractors'], 78);
+      const p1Home = battle.game.planets.find((p) => p.owner === 1)!;
+      const neutral = battle.game.planets.find((p) => p.owner === 0)!;
+      const initialGrowth = neutral.growthRate;
+
+      battle.game.fleets.push({
+        id: 1000,
+        owner: 1,
+        ships: neutral.ships + 10,
+        sourceId: p1Home.id,
+        destinationId: neutral.id,
+        totalTurns: 1,
+        turnsRemaining: 1,
+      });
+
+      const next = stepRoguelikeTurn(battle, [], []);
+      const captured = next.game.planets.find((p) => p.id === neutral.id)!;
+      expect(captured.owner).toBe(1);
+      expect(captured.growthRate).toBe(initialGrowth + 1);
+    });
+
+    it('slipstream-drive and phase-disruptor modify long-range P1 and incoming P2 flight times', () => {
+      const battle = initStageBattle(1, ['slipstream-drive', 'phase-disruptor'], 42);
+      const p1Home = battle.game.planets.find((p) => p.owner === 1)!;
+      const p2Home = battle.game.planets.find((p) => p.owner === 2)!;
+      const dist = planetDistance(p1Home, p2Home);
+
+      const next = stepRoguelikeTurn(
+        battle,
+        [{ sourceId: p1Home.id, destinationId: p2Home.id, ships: 10 }],
+        [{ sourceId: p2Home.id, destinationId: p1Home.id, ships: 10 }]
+      );
+
+      const p1Fleet = next.game.fleets.find((f) => f.owner === 1)!;
+      const p2Fleet = next.game.fleets.find((f) => f.owner === 2)!;
+      expect(p1Fleet.totalTurns).toBe(dist >= 5 ? dist - 1 : dist);
+      expect(p2Fleet.totalTurns).toBe(dist + 1);
+    });
+
+    it('thorns-grid reduces incoming enemy fleet effective power by 15%', () => {
+      const battle = initStageBattle(1, ['thorns-grid'], 55);
+      const p1Home = battle.game.planets.find((p) => p.owner === 1)!;
+      const p2Home = battle.game.planets.find((p) => p.owner === 2)!;
+
+      p1Home.ships = 90;
+      p1Home.growthRate = 0;
+
+      // 100 enemy ships * 0.85 = 85 effective attack < 90 defense -> P1 holds with 5 ships
+      battle.game.fleets.push({
+        id: 1001,
+        owner: 2,
+        ships: 100,
+        sourceId: p2Home.id,
+        destinationId: p1Home.id,
+        totalTurns: 3,
+        turnsRemaining: 1,
+      });
+
+      const next = stepRoguelikeTurn(battle, [], []);
+      const defended = next.game.planets.find((p) => p.id === p1Home.id)!;
+      expect(defended.owner).toBe(1);
+      expect(defended.ships).toBe(5);
+    });
+
+    it('executioner-core and long-range-optics boost P1 attack power against enemy planets', () => {
+      const battle = initStageBattle(1, ['executioner-core', 'long-range-optics'], 66);
+      const p1Home = battle.game.planets.find((p) => p.owner === 1)!;
+      const p2Home = battle.game.planets.find((p) => p.owner === 2)!;
+
+      p2Home.ships = 130;
+      p2Home.growthRate = 0;
+
+      // 100 P1 ships * (1 + 0.20 + 0.20) = 140 effective attack > 130 defense -> P1 captures
+      battle.game.fleets.push({
+        id: 1002,
+        owner: 1,
+        ships: 100,
+        sourceId: p1Home.id,
+        destinationId: p2Home.id,
+        totalTurns: 4,
+        turnsRemaining: 1,
+      });
+
+      const next = stepRoguelikeTurn(battle, [], []);
+      const captured = next.game.planets.find((p) => p.id === p2Home.id)!;
+      expect(captured.owner).toBe(1);
+    });
   });
 
   describe('commander skills', () => {
     it('deducts energy, sets cooldown, and prevents reuse while on cooldown or low energy', () => {
       let battle = initStageBattle(1, [], 100);
-      expect(battle.energy).toBe(INITIAL_ENERGY); // 40
+      expect(battle.energy).toBe(INITIAL_ENERGY); // 60
 
-      // 40 energy is not enough for warp-surge (cost 50)
-      const failLowEnergy = applyCommanderSkill(battle, 'warp-surge');
-      expect(failLowEnergy.energy).toBe(40);
-      expect(failLowEnergy.skillCooldowns['warp-surge']).toBe(0);
+      // 60 energy is not enough for mobilize (cost 70)
+      const failLowEnergy = applyCommanderSkill(battle, 'mobilize');
+      expect(failLowEnergy.energy).toBe(60);
+      expect(failLowEnergy.skillCooldowns['mobilize']).toBe(0);
 
-      // Step 1 turn -> energy becomes 55
+      // Step 1 turn -> energy becomes 75
       battle = stepRoguelikeTurn(battle, [], []);
-      expect(battle.energy).toBe(55);
+      expect(battle.energy).toBe(75);
 
       const used = applyCommanderSkill(battle, 'warp-surge');
-      expect(used.energy).toBe(5);
+      expect(used.energy).toBe(25);
       expect(used.skillCooldowns['warp-surge']).toBe(3);
 
       // Give energy back, still blocked by cooldown

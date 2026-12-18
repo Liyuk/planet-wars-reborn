@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   exportUserToken,
   importUserToken,
@@ -49,6 +49,7 @@ import {
 import type { Planet } from './types';
 import { soundEngine } from '../utils/sound';
 import {
+  DEFAULT_PVE_LEADERBOARD,
   fetchLeaderboard,
   fetchScripts,
   isWorkerConfigured,
@@ -57,6 +58,17 @@ import {
   submitPvEScore,
   uploadScript,
 } from '../utils/workerApi';
+
+vi.mock('../utils/workerApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/workerApi')>();
+  return {
+    ...actual,
+    isWorkerConfigured: () => {
+      const envUrl = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.VITE_WORKER_API_URL;
+      return envUrl !== undefined ? envUrl.trim().length > 0 : actual.isWorkerConfigured();
+    },
+  };
+});
 
 const SAMPLE_PLANETS: Planet[] = [
   { id: 0, x: 10, y: 10, owner: 1, ships: 50, growthRate: 5 },
@@ -178,9 +190,25 @@ describe('customBot', () => {
     ).toEqual([]);
   });
 
-  it('rolls random strategies and has 5 presets + 4 community demo scripts', () => {
+  it('rolls random strategies and has 5 presets + 10 diverse community demo scripts', () => {
     expect(STRATEGY_PRESETS).toHaveLength(5);
-    expect(COMMUNITY_DEMO_SCRIPTS).toHaveLength(4);
+    expect(COMMUNITY_DEMO_SCRIPTS).toHaveLength(10);
+
+    const modes = new Set(COMMUNITY_DEMO_SCRIPTS.map((s) => s.mode));
+    expect(modes.has('config')).toBe(true);
+    expect(modes.has('js')).toBe(true);
+
+    for (const script of COMMUNITY_DEMO_SCRIPTS) {
+      expect(script.elo).toBeGreaterThanOrEqual(1080);
+      expect(script.elo).toBeLessThanOrEqual(1440);
+      if (script.mode === 'js') {
+        expect(validateCustomScript(script.code ?? '').ok).toBe(true);
+        const compiled = compileCustomBot(script.id, script.name, script.code ?? '');
+        expect(compiled.error).toBeNull();
+        expect(compiled.bot).not.toBeNull();
+      }
+    }
+
     const rolled = rollRandomStrategy();
     expect(rolled.name.length).toBeGreaterThan(0);
     expect(rolled.config.sendRatio).toBeGreaterThanOrEqual(0.25);
@@ -228,6 +256,10 @@ describe('progression', () => {
 });
 
 describe('soundEngine & workerApi offline fallback', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('runs soundEngine safely in Node without throwing', () => {
     soundEngine.setMuted(false);
     expect(soundEngine.isMuted()).toBe(false);
@@ -241,27 +273,73 @@ describe('soundEngine & workerApi offline fallback', () => {
   });
 
   it('provides full offline fallback for workerApi', async () => {
-    expect(isWorkerConfigured()).toBe(false);
-    const scripts = await fetchScripts();
-    expect(scripts.length).toBeGreaterThanOrEqual(4);
+    vi.stubEnv('VITE_WORKER_API_URL', '');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('offline'));
+    try {
+      expect(isWorkerConfigured()).toBe(false);
+      const scripts = await fetchScripts();
+      expect(scripts.length).toBeGreaterThanOrEqual(10);
 
-    const uploaded = await uploadScript({
-      userId: 'u_test',
-      authorName: 'Tester',
-      name: 'Test Config',
-      description: 'desc',
-      mode: 'config',
-      strategyConfig: STRATEGY_PRESETS[0].config,
+      expect(DEFAULT_PVE_LEADERBOARD).toHaveLength(8);
+      for (const entry of DEFAULT_PVE_LEADERBOARD) {
+        expect(entry.score).toBeGreaterThanOrEqual(880);
+        expect(entry.score).toBeLessThanOrEqual(2480);
+        expect(entry.turns).toBeGreaterThanOrEqual(34);
+        expect(entry.turns).toBeLessThanOrEqual(140);
+      }
+
+      const initialLb = await fetchLeaderboard();
+      expect(initialLb).toHaveLength(8);
+
+      const uploaded = await uploadScript({
+        userId: 'u_test',
+        authorName: 'Tester',
+        name: 'Test Config',
+        description: 'desc',
+        mode: 'config',
+        strategyConfig: STRATEGY_PRESETS[0].config,
+      });
+      expect(uploaded.name).toBe('Test Config');
+
+      const opponent = await rollRandomOpponentScript('u_test');
+      expect(opponent).not.toBeNull();
+
+      await reportScriptMatch(COMMUNITY_DEMO_SCRIPTS[0].id, 'win');
+      await submitPvEScore({ nickname: 'Tester', botId: 'bot-1', turns: 25, score: 1500 });
+      const lb = await fetchLeaderboard();
+      expect(Array.isArray(lb)).toBe(true);
+      expect(lb.length).toBeGreaterThanOrEqual(8);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('falls back to DEFAULT_PVE_LEADERBOARD and COMMUNITY_DEMO_SCRIPTS when cloud returns empty', async () => {
+    vi.stubEnv('VITE_WORKER_API_URL', 'https://mock-worker.example.com');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/leaderboard')) {
+        return new Response(JSON.stringify({ entries: [] }), { status: 200 });
+      }
+      if (url.endsWith('/api/scripts')) {
+        return new Response(JSON.stringify({ scripts: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
     });
-    expect(uploaded.name).toBe('Test Config');
 
-    const opponent = await rollRandomOpponentScript('u_test');
-    expect(opponent).not.toBeNull();
+    try {
+      const lb = await fetchLeaderboard();
+      expect(lb).toHaveLength(8);
+      expect(lb[0].score).toBe(2480);
 
-    await reportScriptMatch(COMMUNITY_DEMO_SCRIPTS[0].id, 'win');
-    await submitPvEScore({ nickname: 'Tester', botId: 'bot-1', turns: 25, score: 1500 });
-    const lb = await fetchLeaderboard();
-    expect(Array.isArray(lb)).toBe(true);
+      const scripts = await fetchScripts();
+      expect(scripts).toHaveLength(10);
+      expect(scripts[0].elo).toBe(1440);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('deduplicates colliding userId with different tokens in worker and localStorage fallback', async () => {
@@ -551,5 +629,139 @@ describe('compact replay', () => {
         (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
       }
     }
+  });
+});
+
+describe('worker hardening', () => {
+  const createMockEnv = () => {
+    const kvStore = new Map<string, string>();
+    return {
+      PLANET_WARS_KV: {
+        async get(key: string, type?: string) {
+          const val = kvStore.get(key) ?? null;
+          if (val === null) return null;
+          return type === 'json' ? JSON.parse(val) : val;
+        },
+        async put(key: string, value: string) {
+          kvStore.set(key, value);
+        },
+      },
+    } as unknown as Parameters<typeof workerHandler.fetch>[1];
+  };
+
+  it('enforces Origin allowlist on POST while keeping GET readable', async () => {
+    const env = createMockEnv();
+
+    const blockedPost = await workerHandler.fetch(
+      new Request('https://example.com/api/scores', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://evil.example.com',
+          'CF-Connecting-IP': '198.51.100.1',
+        },
+        body: JSON.stringify({ nickname: 'Test', score: 100 }),
+      }),
+      env
+    );
+    expect(blockedPost.status).toBe(403);
+
+    const allowedOrigins = [
+      'https://liyuk.github.io',
+      'http://localhost:5173',
+      'http://127.0.0.1:8787',
+      'https://preview-123.planet-wars.pages.dev',
+    ];
+    for (const origin of allowedOrigins) {
+      const res = await workerHandler.fetch(
+        new Request('https://example.com/api/scores', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: origin,
+            'CF-Connecting-IP': '198.51.100.2',
+          },
+          body: JSON.stringify({ nickname: 'Test', score: 100 }),
+        }),
+        env
+      );
+      expect(res.status).toBe(201);
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    }
+
+    const getFromThirdParty = await workerHandler.fetch(
+      new Request('https://example.com/api/health', {
+        method: 'GET',
+        headers: { Origin: 'https://evil.example.com' },
+      }),
+      env
+    );
+    expect(getFromThirdParty.status).toBe(200);
+  });
+
+  it('returns 413 when Content-Length or raw body exceeds 32768 bytes', async () => {
+    const env = createMockEnv();
+
+    const headerOversized = await workerHandler.fetch(
+      new Request('https://example.com/api/scores', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': '32769',
+          'CF-Connecting-IP': '198.51.100.3',
+        },
+        body: JSON.stringify({ nickname: 'Small' }),
+      }),
+      env
+    );
+    expect(headerOversized.status).toBe(413);
+
+    const bodyOversized = await workerHandler.fetch(
+      new Request('https://example.com/api/scores', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.3',
+        },
+        body: 'x'.repeat(32769),
+      }),
+      env
+    );
+    expect(bodyOversized.status).toBe(413);
+  });
+
+  it('rate limits POST requests to 25 per minute per CF-Connecting-IP', async () => {
+    const env = createMockEnv();
+    const ip = '203.0.113.42';
+
+    for (let i = 0; i < 25; i++) {
+      const res = await workerHandler.fetch(
+        new Request('https://example.com/api/scores', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': ip,
+          },
+          body: JSON.stringify({ nickname: 'Burst', score: i }),
+        }),
+        env
+      );
+      expect(res.status).toBe(201);
+    }
+
+    const limited = await workerHandler.fetch(
+      new Request('https://example.com/api/scores', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': ip,
+        },
+        body: JSON.stringify({ nickname: 'Burst', score: 26 }),
+      }),
+      env
+    );
+    expect(limited.status).toBe(429);
+    const body = (await limited.json()) as { error: string };
+    expect(body.error).toBe('Too many requests, please slow down.');
   });
 });

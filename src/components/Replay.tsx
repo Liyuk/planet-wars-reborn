@@ -1,39 +1,226 @@
 import { useEffect, useState } from 'react';
 import type { MatchResult } from '../core/engine';
-import type { FleetSkinId, ThemeId } from '../core/progression';
+import type { FleetSkinId, PlanetSkinId, ThemeId } from '../core/progression';
+import type { TurnSnapshot } from '../core/types';
 import type { Preset } from './gameSetup';
+import { useI18n } from '../utils/i18n';
 import { outcomeLabel } from './Controls';
 import { SpaceCanvas } from './SpaceCanvas';
 import { StatsChart } from './StatsChart';
+import { WinRateBar } from './WinRateBar';
 
-export interface Cosmetics { themeId: ThemeId; fleetSkinId: FleetSkinId }
-export function Replay({ match, blue, red, preset, cosmetics }: { match: MatchResult; blue: string; red: string; preset: Preset; cosmetics: Cosmetics }) {
+export interface Cosmetics {
+  themeId: ThemeId;
+  fleetSkinId: FleetSkinId;
+  planetSkinId?: PlanetSkinId;
+  seed?: number;
+}
+
+export interface ReplayTelemetry {
+  blueMs: number;
+  redMs: number;
+  blueAvgMs?: number;
+  redAvgMs?: number;
+  blueOrders: number;
+  redOrders: number;
+  ticker: readonly { id: number; text: string }[];
+}
+
+export interface ReplayProps {
+  match?: MatchResult;
+  snapshots?: readonly TurnSnapshot[];
+  maxTurns?: number;
+  blue: string;
+  red: string;
+  preset: Preset;
+  cosmetics: Cosmetics;
+  isLive?: boolean;
+  isComplete?: boolean;
+  autoStart?: boolean;
+  onStepForward?: () => void;
+  onFastForward?: () => void;
+  telemetry?: ReplayTelemetry;
+}
+
+export function Replay({
+  match,
+  snapshots,
+  maxTurns,
+  blue,
+  red,
+  preset,
+  cosmetics,
+  isLive = false,
+  isComplete,
+  autoStart = false,
+  onStepForward,
+  onFastForward,
+  telemetry,
+}: ReplayProps) {
+  const { t } = useI18n();
+  const frames = snapshots ?? match?.history ?? [];
+  const end = Math.max(0, frames.length - 1);
+  const complete = isComplete ?? !isLive;
+  const totalTurns = maxTurns ?? match?.turns ?? frames[end]?.turn ?? 0;
+
   const [cursor, setCursor] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [animated, setAnimated] = useState(false);
+  const [playing, setPlaying] = useState(autoStart);
+  const [animated, setAnimated] = useState(autoStart);
   const [speed, setSpeed] = useState(1);
-  const end = match.history.length - 1;
-  const snapshot = match.history[cursor];
-  const active = playing && cursor < end;
+  const [jumpToEnd, setJumpToEnd] = useState(false);
+
+  const safeCursor = Math.min(cursor, end);
+  const snapshot = frames[safeCursor];
+  const canAdvanceFrontier = isLive && !complete && Boolean(onStepForward);
+  const active = playing && (safeCursor < end || canAdvanceFrontier);
+  const turnMs = (isLive ? 1000 : 340) / speed;
+
   useEffect(() => {
     if (!active) return;
-    const timer = window.setInterval(() => setCursor(i => Math.min(i + 1, end)), 340 / speed);
+    const timer = window.setInterval(() => {
+      if (safeCursor < end) {
+        setCursor(Math.min(safeCursor + 1, end));
+      } else if (canAdvanceFrontier) {
+        onStepForward?.();
+        setCursor(end + 1);
+      }
+    }, turnMs);
     return () => window.clearInterval(timer);
-  }, [active, end, speed]);
-  const seek = (turn: number) => { setPlaying(false); setAnimated(false); setCursor(Math.max(0, Math.min(turn, end))); };
-  return <div className="game-layout">
-    <section className="panel battle-panel">
-      <div className="battle-title"><span className="blue">{blue}</span><span className="eyebrow">VS</span><span className="red">{red}</span></div>
-      <SpaceCanvas {...cosmetics} snapshot={snapshot} preset={preset} animate={animated} turnMs={340 / speed} />
-      <div className="transport">
-        <label className="scrubber"><span>回放进度 · <b className="mono">{snapshot.turn} / {match.turns}</b></span>
-          <input type="range" min="0" max={end} value={cursor} onChange={e => seek(Number(e.target.value))} /></label>
-        <div className="controls"><button onClick={() => seek(cursor - 1)} disabled={!cursor}>‹ 上一回合</button>
-          <button className="primary" onClick={() => { if (active) { setPlaying(false); setAnimated(false); } else { if (cursor === end) setCursor(0); setAnimated(true); setPlaying(true); } }}>{active ? 'Ⅱ 暂停' : '▶ 播放'}</button>
-          <button onClick={() => seek(cursor + 1)} disabled={cursor === end}>下一回合 ›</button>
-          <label>速度<select value={speed} onChange={e => setSpeed(Number(e.target.value))}>{[0.5, 1, 2, 4, 8].map(v => <option key={v} value={v}>{v}×</option>)}</select></label></div>
-      </div>
-    </section>
-    <aside className="panel readout"><p className="eyebrow">TELEMETRY / 交战遥测</p><h3>{outcomeLabel(snapshot.winner)}</h3><StatsChart history={match.history} cursor={cursor} /></aside>
-  </div>;
+  }, [active, canAdvanceFrontier, end, onStepForward, safeCursor, turnMs]);
+
+  useEffect(() => {
+    if (jumpToEnd && complete) {
+      setCursor(end);
+      setJumpToEnd(false);
+    }
+  }, [complete, end, jumpToEnd]);
+
+  if (!snapshot) return null;
+
+  const seek = (turn: number) => {
+    setPlaying(false);
+    setAnimated(false);
+    setCursor(Math.max(0, Math.min(turn, end)));
+  };
+
+  const handleTogglePlay = () => {
+    if (active) {
+      setPlaying(false);
+      setAnimated(false);
+    } else {
+      if (safeCursor >= end && complete) setCursor(0);
+      setAnimated(true);
+      setPlaying(true);
+    }
+  };
+
+  const handleStepNext = () => {
+    if (safeCursor < end) {
+      seek(safeCursor + 1);
+    } else if (canAdvanceFrontier) {
+      setPlaying(false);
+      setAnimated(true);
+      onStepForward?.();
+      setCursor(end + 1);
+    }
+  };
+
+  const handleFastForward = () => {
+    if (!onFastForward) return;
+    setPlaying(false);
+    setAnimated(false);
+    setJumpToEnd(true);
+    onFastForward();
+  };
+
+  return (
+    <div className="game-layout">
+      <section className="panel battle-panel">
+        <div className="battle-title">
+          <span className="blue">{blue}</span>
+          <span className="eyebrow">{isLive ? (complete ? t('LIVE · 已终局', 'LIVE · Finished') : t('LIVE · 实时演算', 'LIVE · Simulating')) : 'VS'}</span>
+          <span className="red">{red}</span>
+        </div>
+        <SpaceCanvas {...cosmetics} snapshot={snapshot} preset={preset} animate={animated} turnMs={turnMs} />
+        <div className="transport">
+          <label className="scrubber">
+            <span>
+              {t('回放进度', 'Replay')} · <b className="mono">{snapshot.turn} / {totalTurns}</b>
+              {isLive && !complete && <span className="mono hint"> · {t(`已演算 ${end} 回合`, `${end} turns computed`)}</span>}
+            </span>
+            <input
+              type="range"
+              min="0"
+              max={end}
+              value={safeCursor}
+              onChange={(e) => seek(Number(e.target.value))}
+            />
+          </label>
+          <div className="controls">
+            <button onClick={() => seek(safeCursor - 1)} disabled={safeCursor === 0}>
+              {t('‹ 上一回合', '‹ Prev')}
+            </button>
+            <button className="primary" onClick={handleTogglePlay}>
+              {active ? t('Ⅱ 暂停', 'Ⅱ Pause') : t('▶ 播放', '▶ Play')}
+            </button>
+            <button onClick={handleStepNext} disabled={safeCursor >= end && !canAdvanceFrontier}>
+              {t('下一回合 ›', 'Next ›')}
+            </button>
+            <label>
+              {t('速度', 'Speed')}
+              <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
+                {[0.5, 1, 2, 4, 8].map((v) => (
+                  <option key={v} value={v}>
+                    {v}×
+                  </option>
+                ))}
+              </select>
+            </label>
+            {isLive && !complete && onFastForward && (
+              <button onClick={handleFastForward}>{t('⚡ 一键快进至终局', '⚡ Fast Forward to End')}</button>
+            )}
+          </div>
+        </div>
+      </section>
+      <aside className="panel readout">
+        <p className="eyebrow">TELEMETRY / {t('交战遥测', 'COMBAT TELEMETRY')}</p>
+        <h3>{outcomeLabel(snapshot.winner, t)}</h3>
+        <WinRateBar
+          p1Label={blue}
+          p2Label={red}
+          p1Ships={snapshot.stats.p1Ships}
+          p2Ships={snapshot.stats.p2Ships}
+          p1Growth={snapshot.stats.p1Growth}
+          p2Growth={snapshot.stats.p2Growth}
+          turn={snapshot.turn}
+          maxTurns={totalTurns}
+          winner={snapshot.winner}
+        />
+        {telemetry && (
+          <>
+            <div className="battle-metrics">
+              <span className="blue">{t('蓝方', 'Blue')} {telemetry.blueMs.toFixed(2)} ms/{t('回合', 'turn')}</span>
+              <span className="red">{t('红方', 'Red')} {telemetry.redMs.toFixed(2)} ms/{t('回合', 'turn')}</span>
+            </div>
+            <div className="mono hint" style={{ fontSize: '.76rem' }}>
+              {t('本回合指令:', 'Orders:')} <b className="blue">{telemetry.blueOrders}</b> vs <b className="red">{telemetry.redOrders}</b>
+              {telemetry.blueAvgMs !== undefined && telemetry.redAvgMs !== undefined && (
+                <> · {t('均值', 'Avg')} {telemetry.blueAvgMs.toFixed(2)} / {telemetry.redAvgMs.toFixed(2)} ms</>
+              )}
+            </div>
+          </>
+        )}
+        <StatsChart history={frames} cursor={safeCursor} />
+        {telemetry && (
+          <ol className="ticker" aria-label={t('实时战况播报', 'Live Battle Ticker')}>
+            {telemetry.ticker.length > 0 ? (
+              telemetry.ticker.map((entry) => <li key={entry.id}>{entry.text}</li>)
+            ) : (
+              <li>{t('等待首回合演算…', 'Awaiting first turn…')}</li>
+            )}
+          </ol>
+        )}
+      </aside>
+    </div>
+  );
 }

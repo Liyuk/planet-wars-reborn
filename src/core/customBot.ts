@@ -641,6 +641,79 @@ export const STARTER_SCRIPT_TEMPLATES: StarterScriptTemplate[] = [
 
 export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   {
+    id: 'demo-archon-relay',
+    userId: 'demo_user_5',
+    authorName: 'Archon_V9',
+    name: '星门中继矩阵',
+    description: '高前线调度与精准狙击结合，利用后方产能持续向前线星球输血。',
+    mode: 'config',
+    strategyConfig: {
+      aggression: 0.78,
+      expansion: 0.82,
+      defense: 0.72,
+      sniping: 0.9,
+      frontline: 0.95,
+      sendRatio: 0.68,
+    },
+    wins: 31,
+    losses: 6,
+    draws: 2,
+    elo: 1440,
+    updatedAt: 1735040000000,
+  },
+  {
+    id: 'demo-js-sniper',
+    userId: 'demo_user_6',
+    authorName: 'GhostVector',
+    name: '幽灵斩首 JS',
+    description: '计算敌方高产星球的实时兵力缺口，集中多星突袭一击致命。',
+    mode: 'js',
+    code: `function decideOrders(view) {
+  const orders = [];
+  if (view.myPlanets.length === 0 || view.notMyPlanets.length === 0) return orders;
+
+  const targets = view.notMyPlanets
+    .slice()
+    .sort((a, b) => (b.growthRate * 4 - b.ships) - (a.growthRate * 4 - a.ships));
+  const primary = targets[0];
+  if (!primary) return orders;
+
+  const attackers = view.myPlanets
+    .filter((p) => p.ships > p.growthRate * 2 + 8)
+    .sort((a, b) => view.distance(a.id, primary.id) - view.distance(b.id, primary.id));
+
+  let needed = primary.ships + (primary.owner === 2 ? primary.growthRate * 4 : 4);
+  for (const src of attackers) {
+    if (needed <= 0) break;
+    const avail = Math.floor((src.ships - (src.growthRate * 2 + 4)) * 0.8);
+    if (avail <= 3) continue;
+    const send = Math.min(avail, needed);
+    orders.push({ sourceId: src.id, destinationId: primary.id, ships: send });
+    needed -= send;
+  }
+  return orders;
+}`,
+    wins: 27,
+    losses: 9,
+    draws: 1,
+    elo: 1385,
+    updatedAt: 1735050000000,
+  },
+  {
+    id: 'demo-js-econ-lord',
+    userId: 'demo_user_7',
+    authorName: 'Kestrel_Ops',
+    name: '矿脉霸主 JS',
+    description: '前期优先抢占高产中立矿星，稳固后方后再向敌阵推进。',
+    mode: 'js',
+    code: STARTER_SCRIPT_TEMPLATES[2].code,
+    wins: 22,
+    losses: 10,
+    draws: 3,
+    elo: 1330,
+    updatedAt: 1735060000000,
+  },
+  {
     id: 'demo-nova-blitz',
     userId: 'demo_user_1',
     authorName: 'NovaCommander',
@@ -660,6 +733,27 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
     draws: 1,
     elo: 1285,
     updatedAt: 1735000000000,
+  },
+  {
+    id: 'demo-void-raider',
+    userId: 'demo_user_8',
+    authorName: 'ShadowPulse',
+    name: '虚空游骑兵',
+    description: '偏重偷袭敌方薄弱后方星球的机动打法，迫使对手回防。',
+    mode: 'config',
+    strategyConfig: {
+      aggression: 0.82,
+      expansion: 0.58,
+      defense: 0.35,
+      sniping: 0.92,
+      frontline: 0.62,
+      sendRatio: 0.74,
+    },
+    wins: 17,
+    losses: 11,
+    draws: 2,
+    elo: 1255,
+    updatedAt: 1735070000000,
   },
   {
     id: 'demo-turtle-king',
@@ -709,5 +803,57 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
     draws: 1,
     elo: 1175,
     updatedAt: 1735030000000,
+  },
+  {
+    id: 'demo-nebula-guard',
+    userId: 'demo_user_9',
+    authorName: 'AegisCore',
+    name: '星云哨卫',
+    description: '稳健保守的阵地推进流，优先确保己方核心星域不被渗透。',
+    mode: 'config',
+    strategyConfig: {
+      aggression: 0.35,
+      expansion: 0.68,
+      defense: 0.88,
+      sniping: 0.4,
+      frontline: 0.72,
+      sendRatio: 0.45,
+    },
+    wins: 9,
+    losses: 14,
+    draws: 4,
+    elo: 1135,
+    updatedAt: 1735080000000,
+  },
+  {
+    id: 'demo-js-cadet',
+    userId: 'demo_user_10',
+    authorName: 'RookPilot',
+    name: '新兵冲锋 JS',
+    description: '简洁直白的近距离扩张脚本，适合作为自定义 AI 的入门靶机。',
+    mode: 'js',
+    code: `function decideOrders(view) {
+  const orders = [];
+  if (view.notMyPlanets.length === 0) return orders;
+  for (const src of view.myPlanets) {
+    if (src.ships < 18) continue;
+    const nearest = view.notMyPlanets
+      .slice()
+      .sort((a, b) => view.distance(src.id, a.id) - view.distance(src.id, b.id))[0];
+    if (nearest) {
+      orders.push({
+        sourceId: src.id,
+        destinationId: nearest.id,
+        ships: Math.floor(src.ships * 0.55),
+      });
+    }
+  }
+  return orders;
+}`,
+    wins: 6,
+    losses: 17,
+    draws: 2,
+    elo: 1080,
+    updatedAt: 1735090000000,
   },
 ];

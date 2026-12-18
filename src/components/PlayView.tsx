@@ -8,14 +8,17 @@ import {
   type CompactReplay,
 } from '../core/replay';
 import type { Bot, GameState, Order, TurnSnapshot } from '../core/types';
+import * as progression from '../core/progression';
 import { recordPvEMatch, type ProgressionUpdateResult } from '../core/progression';
 import { loadUserProfile } from '../core/auth';
+import { useI18n } from '../utils/i18n';
 import { submitPvEScore } from '../utils/workerApi';
 import { soundEngine } from '../utils/sound';
 import { ALL_BOTS, getBotById, makeMap, type Preset } from './gameSetup';
 import { BotSelect, MapFields } from './Controls';
 import { Replay, type Cosmetics } from './Replay';
 import { SpaceCanvas } from './SpaceCanvas';
+import { WinRateBar } from './WinRateBar';
 
 interface MatchConfig { bot: Bot; preset: Preset; seed: number }
 interface PlayProps {
@@ -27,7 +30,11 @@ interface PlayProps {
 interface Log { id: number; text: string }
 const ratios = [0.25, 0.5, 0.75, 1];
 const init = ({ preset, seed }: MatchConfig) => createInitialState(makeMap(preset, seed));
-const resultName = (winner: GameState['winner']) => winner === 1 ? '胜利 / VICTORY' : winner === 2 ? '战败 / DEFEAT' : '平局 / DRAW';
+const computePvE = (botLevel: number, turns: number, planetRatio = 0.5): number => {
+  const fn = (progression as { computePvECombatPower?: (botLevel: number, turns: number, planetRatio?: number) => number }).computePvECombatPower;
+  if (typeof fn === 'function') return fn(botLevel, turns, planetRatio);
+  return Math.round(botLevel * 1000 + Math.max(0, 200 - turns) * 10 + planetRatio * 500);
+};
 const toTuples = (list: readonly Order[]): [number, number, number][] =>
   list
     .map((o) => [o.sourceId, o.destinationId, Math.floor(o.ships)] as [number, number, number])
@@ -43,6 +50,7 @@ function downloadReplayJson(replayData: CompactReplay) {
 }
 
 export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProps) {
+  const { t } = useI18n();
   const [botId, setBotId] = useState(ALL_BOTS[0].info.id);
   const [preset, setPreset] = useState<Preset>('random');
   const [seed, setSeed] = useState(2010);
@@ -56,6 +64,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
   const [speed, setSpeed] = useState(1.2);
   const [log, setLog] = useState<Log[]>([]);
   const [reward, setReward] = useState<ProgressionUpdateResult>();
+  const [earnedPower, setEarnedPower] = useState<number | null>(null);
   const [replay, setReplay] = useState(false);
   const [showResult, setShowResult] = useState(true);
   const [savedMsg, setSavedMsg] = useState(false);
@@ -67,7 +76,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
   function begin(next: MatchConfig) {
     state.current = init(next); const frame = createSnapshot(state.current); history.current = [frame];
     queued.current = []; ordersLog.current = []; fleetMax.current = 0; behind.current = false;
-    setOrders([]); setSelected(new Set()); setAuto(false); setReward(undefined); setReplay(false); setShowResult(true); setSavedMsg(false);
+    setOrders([]); setSelected(new Set()); setAuto(false); setReward(undefined); setEarnedPower(null); setReplay(false); setShowResult(true); setSavedMsg(false);
     setConfig(next); setSnapshot(frame); setLog([]); setRound(x => x + 1);
   }
   const step = useCallback(() => {
@@ -81,7 +90,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
     }
     catch (err) {
       setAuto(false);
-      append(err instanceof Error ? err.message : '对手脚本运行失败。');
+      append(err instanceof Error ? err.message : t('对手脚本运行失败。', 'Opponent script execution failed.'));
       return;
     }
     const p1Tuples = toTuples(queued.current);
@@ -91,8 +100,8 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
     }
     setSavedMsg(false);
     for (const order of queued.current) fleetMax.current = Math.max(fleetMax.current, order.ships);
-    if (queued.current.length) append(`T${next.turn} · 蓝方发出 ${queued.current.length} 条舰队指令`);
-    for (const p of next.planets) if (p.owner !== previous.planets[p.id].owner) append(`T${next.turn} · ${p.owner === 1 ? '蓝方' : '红方'}夺取星球 #${p.id}`);
+    if (queued.current.length) append(t(`T${next.turn} · 蓝方发出 ${queued.current.length} 条舰队指令`, `T${next.turn} · Blue issued ${queued.current.length} fleet order(s)`));
+    for (const p of next.planets) if (p.owner !== previous.planets[p.id].owner) append(t(`T${next.turn} · ${p.owner === 1 ? '蓝方' : '红方'}夺取星球 #${p.id}`, `T${next.turn} · ${p.owner === 1 ? 'Blue' : 'Red'} captured Planet #${p.id}`));
     state.current = next; queued.current = []; setOrders([]);
     const frame = createSnapshot(next);
     history.current.push(frame); setSnapshot(frame);
@@ -104,20 +113,22 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
       else if (next.winner === 2) soundEngine.playDefeat();
       onFinish?.(next.winner);
       if (!opponent) {
+        const planetRatio = frame.planets.length > 0 ? frame.stats.p1Planets / frame.planets.length : 0;
         const result = recordPvEMatch({ won: next.winner === 1, draw: next.winner === 'draw', turns: next.turn,
           botId: config.bot.info.id, botLevel: config.bot.info.level, mapId: config.preset, maxSingleFleet: fleetMax.current,
-          wasBehind: behind.current, finalPlanetShare: frame.stats.p1Planets / frame.planets.length });
+          wasBehind: behind.current, finalPlanetShare: planetRatio });
         setReward(result); onProgress?.(result);
         if (next.winner === 1) {
           const user = loadUserProfile();
-          const score = config.bot.info.level * 1000 + Math.max(0, next.maxTurns - next.turn) * 10;
-          const entry = { nickname: user?.nickname ?? '星际指挥官', botId: config.bot.info.id, turns: next.turn, score };
+          const score = computePvE(config.bot.info.level, next.turn, planetRatio);
+          setEarnedPower(score);
+          const entry = { nickname: user?.nickname ?? t('星际指挥官', 'Star Commander'), botId: config.bot.info.id, turns: next.turn, score };
           saveHallEntry(entry);
           if (user) void submitPvEScore({ ...entry, userId: user.userId, token: user.token });
         }
       }
     }
-  }, [config, onFinish, onProgress, opponent]);
+  }, [config, onFinish, onProgress, opponent, t]);
   useEffect(() => {
     if (!auto) return;
     const timer = window.setInterval(step, 1000 / speed);
@@ -151,11 +162,13 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
     queued.current = next; setOrders(next);
   }
   const winner = snapshot.winner;
+  const resultName = (w: GameState['winner']) =>
+    w === 1 ? t('胜利 / VICTORY', 'VICTORY') : w === 2 ? t('战败 / DEFEAT', 'DEFEAT') : t('平局 / DRAW', 'DRAW');
   const currentReplay = snapshot.turn > 0 ? createCompactReplay({
     preset: config.preset,
     seed: config.seed,
     maxTurns: initial.maxTurns,
-    p1Name: '玩家',
+    p1Name: t('玩家', 'Player'),
     p2Name: config.bot.info.name,
     winner: winner ?? 'draw',
     totalTurns: snapshot.turn,
@@ -168,38 +181,49 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
     setSavedMsg(true);
   };
   return <>
-    {!opponent && <section className="panel setup controls"><BotSelect label="红方对手" value={botId} onChange={setBotId} />
+    {!opponent && <section className="panel setup controls"><BotSelect label={t('红方对手', 'Red Opponent')} value={botId} onChange={setBotId} />
       <MapFields preset={preset} seed={seed} setPreset={setPreset} setSeed={setSeed}
         onRandom={s => begin({ bot: getBotById(botId), preset: 'random', seed: s })} />
-      <button className="primary" onClick={() => begin({ bot: getBotById(botId), preset, seed })}>部署新对局</button></section>}
-    {replay && winner !== null ? <><button onClick={() => setReplay(false)}>‹ 返回战果</button>
-      <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue="玩家" red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} /></> :
+      <button className="primary" onClick={() => begin({ bot: getBotById(botId), preset, seed })}>{t('部署新对局', 'Deploy Match')}</button></section>}
+    {replay && winner !== null ? <><button onClick={() => setReplay(false)}>{t('‹ 返回战果', '‹ Back to Report')}</button>
+      <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} /></> :
     <div className="game-layout"><section className="panel battle-panel">
-      <div className="battle-title"><span className="blue">玩家指挥部</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>
+      <div className="battle-title"><span className="blue">{t('玩家指挥部', 'Player Command')}</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>
       <div className="battle-stage"><SpaceCanvas key={round} {...cosmetics} snapshot={snapshot} preset={config.preset} turnMs={auto ? 1000 / speed : 300}
         selected={selected} orders={orders} sendRatio={ratio} onSelect={winner === null ? select : undefined} onSend={send} />
       {winner !== null && showResult && <div className="result-overlay"><div className="panel"><p className="eyebrow">MISSION REPORT / T{snapshot.turn}</p><h2>{resultName(winner)}</h2>
-        {reward && <><p className="blue">+{reward.xpGained} XP</p>{reward.newlyUnlocked.map(a => <p key={a.id}>{a.icon} {a.name}</p>)}</>}
-        <div className="controls"><button className="primary" onClick={() => setReplay(true)}>查看回放</button>{!opponent && <button onClick={() => begin(config)}>再战</button>}<button onClick={() => setShowResult(false)}>关闭</button></div>
+        {reward && <><p className="blue">+{reward.xpGained} XP</p>{earnedPower !== null && <p className="mono">{t('获得 PVE 战力值：', 'Earned PvE Power: ')}<b className="blue">+{earnedPower}</b></p>}{reward.newlyUnlocked.map(a => <p key={a.id}>{a.icon} {a.name}</p>)}</>}
+        <div className="controls"><button className="primary" onClick={() => setReplay(true)}>{t('查看回放', 'Watch Replay')}</button>{!opponent && <button onClick={() => begin(config)}>{t('再战', 'Rematch')}</button>}<button onClick={() => setShowResult(false)}>{t('关闭', 'Close')}</button></div>
         {currentReplay && <div className="controls" style={{ marginTop: '.5rem' }}>
-          <button onClick={handleSaveReplay}>{savedMsg ? '✓ 已保存录像' : `💾 保存录像 (${replayKb} KB)`}</button>
-          <button onClick={() => downloadReplayJson(currentReplay)}>📤 导出 .json</button>
+          <button onClick={handleSaveReplay}>{savedMsg ? t('✓ 已保存录像', '✓ Saved Replay') : t(`💾 保存录像 (${replayKb} KB)`, `💾 Save Replay (${replayKb} KB)`)}</button>
+          <button onClick={() => downloadReplayJson(currentReplay)}>{t('📤 导出 .json', '📤 Export .json')}</button>
         </div>}
       </div></div>}</div>
-      <div className="transport controls"><div className="segmented" aria-label="出兵比例">{ratios.map((r, i) => <button key={r} aria-pressed={ratio === r} onClick={() => setRatio(r)}>{r * 100}% <kbd>{i + 1}</kbd></button>)}</div>
-        <button className="primary" disabled={winner !== null} onClick={step}>下一回合 <kbd>Space</kbd></button>
-        <button aria-pressed={auto} disabled={winner !== null} onClick={() => setAuto(a => !a)}>{auto ? 'Ⅱ 停止实时' : '▶ 实时推进'}</button>
-        <label>回合/秒<select value={speed} onChange={e => setSpeed(Number(e.target.value))}>{[0.8, 1.2, 2].map(v => <option key={v} value={v}>{v.toFixed(1)}</option>)}</select></label></div>
-    </section><aside className="panel readout"><p className="eyebrow">TACTICAL FEED / 战况</p>
-      <div className="battle-metrics"><b className="blue">{snapshot.stats.p1Ships} 舰 · +{snapshot.stats.p1Growth}</b><b className="red">{snapshot.stats.p2Ships} 舰 · +{snapshot.stats.p2Growth}</b></div>
-      <p className="hint">点击或 Shift 多选，空白处拖框；点击敌星、右击任意目标或拖线下令。Esc 清除选择和指令。</p>
-      <p className="mono">已选 {selected.size} · 已排队 {orders.length}</p>
+      <div className="transport controls"><div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>{ratios.map((r, i) => <button key={r} aria-pressed={ratio === r} onClick={() => setRatio(r)}>{r * 100}% <kbd>{i + 1}</kbd></button>)}</div>
+        <button className="primary" disabled={winner !== null} onClick={step}>{t('下一回合', 'Next Turn')} <kbd>Space</kbd></button>
+        <button aria-pressed={auto} disabled={winner !== null} onClick={() => setAuto(a => !a)}>{auto ? t('Ⅱ 停止实时', 'Ⅱ Pause') : t('▶ 实时推进', '▶ Auto Play')}</button>
+        <label>{t('回合/秒', 'Turns/s')}<select value={speed} onChange={e => setSpeed(Number(e.target.value))}>{[0.8, 1.2, 2].map(v => <option key={v} value={v}>{v.toFixed(1)}</option>)}</select></label></div>
+    </section><aside className="panel readout"><p className="eyebrow">TACTICAL FEED / {t('战况', 'STATUS')}</p>
+      <div className="battle-metrics"><b className="blue">{snapshot.stats.p1Ships} {t('舰', 'Ships')} · +{snapshot.stats.p1Growth}</b><b className="red">{snapshot.stats.p2Ships} {t('舰', 'Ships')} · +{snapshot.stats.p2Growth}</b></div>
+      <WinRateBar
+        p1Label={t('玩家', 'Player')}
+        p2Label={config.bot.info.name}
+        p1Ships={snapshot.stats.p1Ships}
+        p2Ships={snapshot.stats.p2Ships}
+        p1Growth={snapshot.stats.p1Growth}
+        p2Growth={snapshot.stats.p2Growth}
+        turn={snapshot.turn}
+        maxTurns={initial.maxTurns}
+        winner={winner}
+      />
+      <p className="hint">{t('点击或 Shift 多选，空白处拖框；点击敌星、右击任意目标或拖线下令。Esc 清除选择和指令。', 'Click or Shift-click to select, drag empty space to box-select. Click target, right-click, or drag to send fleets. Esc clears.')}</p>
+      <p className="mono">{t(`已选 ${selected.size} · 已排队 ${orders.length}`, `Selected ${selected.size} · Queued ${orders.length}`)}</p>
       {currentReplay && <div className="controls">
-        <button onClick={handleSaveReplay}>{savedMsg ? '✓ 已保存' : `💾 保存录像 (${replayKb} KB)`}</button>
-        <button onClick={() => downloadReplayJson(currentReplay)}>📤 导出 .json</button>
+        <button onClick={handleSaveReplay}>{savedMsg ? t('✓ 已保存', '✓ Saved') : t(`💾 保存录像 (${replayKb} KB)`, `💾 Save (${replayKb} KB)`)}</button>
+        <button onClick={() => downloadReplayJson(currentReplay)}>{t('📤 导出 .json', '📤 Export .json')}</button>
       </div>}
-      {winner !== null && !showResult && <button onClick={() => setShowResult(true)}>查看战果</button>}
-      <ol className="ticker" aria-label="战况播报">{log.length ? log.map(e => <li key={e.id}>{e.text}</li>) : <li>等待舰队指令。</li>}</ol>
+      {winner !== null && !showResult && <button onClick={() => setShowResult(true)}>{t('查看战果', 'View Report')}</button>}
+      <ol className="ticker" aria-label={t('战况播报', 'Battle Ticker')}>{log.length ? log.map(e => <li key={e.id}>{e.text}</li>) : <li>{t('等待舰队指令。', 'Awaiting fleet orders.')}</li>}</ol>
     </aside></div>}
   </>;
 }

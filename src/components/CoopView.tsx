@@ -1,0 +1,489 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  COOP_SLOTS,
+  computeCoopStats,
+  createCoopBotView,
+  createInitialCoopState,
+  generateCoopMap,
+  stepCoopTurn,
+  toCanvasSnapshot,
+  type CoopSlot,
+  type CoopState,
+} from '../core/coop';
+import type { FleetSkinId, PlanetSkinId, ThemeId } from '../core/progression';
+import type { Order } from '../core/types';
+import { useI18n } from '../utils/i18n';
+import { soundEngine } from '../utils/sound';
+import { BotSelect } from './Controls';
+import { ALL_BOTS, getBotById, newSeed } from './gameSetup';
+import { SpaceCanvas } from './SpaceCanvas';
+import { WinRateBar } from './WinRateBar';
+
+interface CoopViewProps {
+  themeId: ThemeId;
+  fleetSkinId: FleetSkinId;
+  planetSkinId?: PlanetSkinId;
+}
+
+interface CoopConfig {
+  allyId: string;
+  enemyAId: string;
+  enemyBId: string;
+  seed: number;
+}
+
+interface LogLine {
+  id: number;
+  text: string;
+}
+
+const RATIOS = [0.25, 0.5, 0.75, 1];
+
+function pickRandomBotId(): string {
+  const idx = Math.floor(Math.random() * ALL_BOTS.length);
+  return ALL_BOTS[idx]?.info.id ?? ALL_BOTS[0].info.id;
+}
+
+function initCoopState(seed: number): CoopState {
+  return createInitialCoopState(generateCoopMap(seed));
+}
+
+export function CoopView({ themeId, fleetSkinId, planetSkinId }: CoopViewProps) {
+  const { t } = useI18n();
+  const defaultAlly = ALL_BOTS[1]?.info.id ?? ALL_BOTS[0].info.id;
+  const defaultEnemyA = ALL_BOTS[2]?.info.id ?? ALL_BOTS[0].info.id;
+  const defaultEnemyB = ALL_BOTS[3]?.info.id ?? ALL_BOTS[0].info.id;
+
+  const [allyId, setAllyId] = useState(defaultAlly);
+  const [enemyAId, setEnemyAId] = useState(defaultEnemyA);
+  const [enemyBId, setEnemyBId] = useState(defaultEnemyB);
+  const [seed, setSeed] = useState(() => 202502);
+  const [config, setConfig] = useState<CoopConfig>(() => ({
+    allyId: defaultAlly,
+    enemyAId: defaultEnemyA,
+    enemyBId: defaultEnemyB,
+    seed: 202502,
+  }));
+
+  const [coopState, setCoopState] = useState<CoopState>(() => initCoopState(config.seed));
+  const [ratio, setRatio] = useState(0.5);
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [auto, setAuto] = useState(false);
+  const [speed, setSpeed] = useState(1.2);
+  const [watchAllAi, setWatchAllAi] = useState(false);
+  const [log, setLog] = useState<LogLine[]>([]);
+  const [showResult, setShowResult] = useState(true);
+  const [round, setRound] = useState(0);
+
+  const stateRef = useRef<CoopState>(coopState);
+  stateRef.current = coopState;
+  const queuedRef = useRef<Order[]>([]);
+  const logIdRef = useRef(0);
+
+  const append = useCallback((text: string) => {
+    const id = logIdRef.current++;
+    setLog((lines) => [{ id, text }, ...lines].slice(0, 20));
+  }, []);
+
+  const begin = useCallback((next: CoopConfig, keepWatchMode?: boolean) => {
+    const fresh = initCoopState(next.seed);
+    stateRef.current = fresh;
+    queuedRef.current = [];
+    setConfig(next);
+    setCoopState(fresh);
+    setOrders([]);
+    setSelected(new Set());
+    setAuto(Boolean(keepWatchMode));
+    setShowResult(true);
+    setLog([]);
+    setRound((r) => r + 1);
+  }, []);
+
+  const randomizeTeams = () => {
+    const nextAlly = pickRandomBotId();
+    const nextEnemyA = pickRandomBotId();
+    const nextEnemyB = pickRandomBotId();
+    setAllyId(nextAlly);
+    setEnemyAId(nextEnemyA);
+    setEnemyBId(nextEnemyB);
+    begin({ allyId: nextAlly, enemyAId: nextEnemyA, enemyBId: nextEnemyB, seed }, watchAllAi);
+    soundEngine.playClick();
+  };
+
+  const deployNewMap = () => {
+    const nextSeed = newSeed();
+    setSeed(nextSeed);
+    begin({ allyId, enemyAId, enemyBId, seed: nextSeed }, watchAllAi);
+    soundEngine.playClick();
+  };
+
+  const step = useCallback(() => {
+    const prev = stateRef.current;
+    if (prev.winnerTeam !== null) return;
+
+    const allyBot = getBotById(config.allyId);
+    const enemyABot = getBotById(config.enemyAId);
+    const enemyBBot = getBotById(config.enemyBId);
+
+    let slot1Orders: Order[] = queuedRef.current;
+    let slot2Orders: Order[] = [];
+    let slot3Orders: Order[] = [];
+    let slot4Orders: Order[] = [];
+
+    try {
+      if (watchAllAi) {
+        slot1Orders = allyBot.decideOrders(createCoopBotView(prev, 1));
+      }
+      slot2Orders = allyBot.decideOrders(createCoopBotView(prev, 2));
+      slot3Orders = enemyABot.decideOrders(createCoopBotView(prev, 3));
+      slot4Orders = enemyBBot.decideOrders(createCoopBotView(prev, 4));
+    } catch (err) {
+      setAuto(false);
+      append(err instanceof Error ? err.message : t('AI 脚本执行异常。', 'AI execution failed.'));
+      return;
+    }
+
+    const next = stepCoopTurn(prev, {
+      1: slot1Orders,
+      2: slot2Orders,
+      3: slot3Orders,
+      4: slot4Orders,
+    });
+
+    if (!watchAllAi && slot1Orders.length > 0) {
+      append(
+        t(
+          `T${next.turn} · 你下达 ${slot1Orders.length} 条指令`,
+          `T${next.turn} · You issued ${slot1Orders.length} order(s)`
+        )
+      );
+    }
+
+    for (const p of next.planets) {
+      const oldOwner = prev.planets[p.id]?.owner ?? 0;
+      if (p.owner !== oldOwner && p.owner !== 0) {
+        const slotName =
+          p.owner === 1
+            ? t('你', 'You')
+            : p.owner === 2
+              ? t('友军 AI', 'Ally AI')
+              : p.owner === 3
+                ? t('敌将 A', 'Enemy A')
+                : t('敌将 B', 'Enemy B');
+        append(
+          t(
+            `T${next.turn} · ${slotName}占领星球 #${p.id}`,
+            `T${next.turn} · ${slotName} captured Planet #${p.id}`
+          )
+        );
+      }
+    }
+
+    stateRef.current = next;
+    queuedRef.current = [];
+    setCoopState(next);
+    setOrders([]);
+    setSelected((ids) => new Set([...ids].filter((id) => next.planets[id]?.owner === 1)));
+
+    if (next.winnerTeam !== null) {
+      setAuto(false);
+      if (next.winnerTeam === 1) soundEngine.playVictory();
+      else if (next.winnerTeam === 2) soundEngine.playDefeat();
+    }
+  }, [append, config.allyId, config.enemyAId, config.enemyBId, t, watchAllAi]);
+
+  useEffect(() => {
+    if (!auto) return;
+    const timer = window.setInterval(step, 1000 / speed);
+    return () => window.clearInterval(timer);
+  }, [auto, speed, step]);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (
+        ev.defaultPrevented ||
+        ev.repeat ||
+        ev.altKey ||
+        ev.metaKey ||
+        ev.ctrlKey ||
+        document.querySelector('dialog[open]')
+      ) {
+        return;
+      }
+      if (
+        ev.target instanceof HTMLElement &&
+        (ev.target.closest('input,textarea,select,[contenteditable]') ||
+          (ev.code === 'Space' && ev.target.closest('button,a')))
+      ) {
+        return;
+      }
+      if (ev.key === 'Escape') {
+        setSelected(new Set());
+        queuedRef.current = [];
+        setOrders([]);
+      } else if (/^[1-4]$/.test(ev.key)) {
+        setRatio(RATIOS[Number(ev.key) - 1]);
+      } else if (ev.code === 'Space') {
+        ev.preventDefault();
+        step();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [step]);
+
+  const select = (ids: number[], additive: boolean) => {
+    if (watchAllAi) return;
+    setSelected((current) => {
+      const next = new Set(additive ? current : []);
+      for (const id of ids) {
+        if (additive && ids.length === 1 && next.has(id)) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const send = (sources: readonly number[], destinationId: number, sendRatio: number) => {
+    if (watchAllAi || stateRef.current.winnerTeam !== null) return;
+    const next = [...queuedRef.current];
+    for (const sourceId of new Set(sources)) {
+      const p = stateRef.current.planets[sourceId];
+      if (sourceId === destinationId || p?.owner !== 1) continue;
+      const reserved = next.reduce((n, o) => n + (o.sourceId === sourceId ? o.ships : 0), 0);
+      const ships = Math.floor((p.ships - reserved) * sendRatio);
+      if (ships > 0) next.push({ sourceId, destinationId, ships });
+    }
+    queuedRef.current = next;
+    setOrders(next);
+  };
+
+  const { snapshot, slotOwners, fleetSlots } = useMemo(() => toCanvasSnapshot(coopState), [coopState]);
+  const stats = useMemo(() => computeCoopStats(coopState), [coopState]);
+  const winnerTeam = coopState.winnerTeam;
+
+  const allyInfo = getBotById(config.allyId).info;
+  const enemyAInfo = getBotById(config.enemyAId).info;
+  const enemyBInfo = getBotById(config.enemyBId).info;
+
+  const slotLabels: Record<CoopSlot, string> = {
+    1: watchAllAi ? t('AI 指挥 (你)', `AI Pilot (${allyInfo.name})`) : t('你 (蓝方)', 'You (Blue)'),
+    2: t(`友军: ${allyInfo.name}`, `Ally: ${allyInfo.name}`),
+    3: t(`敌将A: ${enemyAInfo.name}`, `Enemy A: ${enemyAInfo.name}`),
+    4: t(`敌将B: ${enemyBInfo.name}`, `Enemy B: ${enemyBInfo.name}`),
+  };
+
+  const resultTitle =
+    winnerTeam === 1
+      ? t('蓝方同盟胜利 / BLUE ALLIANCE VICTORY', 'BLUE ALLIANCE VICTORY')
+      : winnerTeam === 2
+        ? t('红方同盟胜利 / RED COALITION VICTORY', 'RED COALITION VICTORY')
+        : t('平局 / DRAW', 'DRAW');
+
+  return (
+    <>
+      <section className="panel setup controls">
+        <BotSelect label={t('友军 AI (翡翠)', 'Ally AI (Emerald)')} value={allyId} onChange={setAllyId} />
+        <BotSelect label={t('敌将 A (珊瑚)', 'Enemy A (Coral)')} value={enemyAId} onChange={setEnemyAId} />
+        <BotSelect label={t('敌将 B (琥珀)', 'Enemy B (Amber)')} value={enemyBId} onChange={setEnemyBId} />
+        <button type="button" onClick={randomizeTeams}>
+          {t('🎲 随机阵容', '🎲 Random Teams')}
+        </button>
+        <button type="button" onClick={deployNewMap}>
+          {t('🗺️ 新地图', '🗺️ New Map')}
+        </button>
+        <button
+          type="button"
+          aria-pressed={watchAllAi}
+          onClick={() => {
+            const nextWatch = !watchAllAi;
+            setWatchAllAi(nextWatch);
+            if (nextWatch) {
+              setSelected(new Set());
+              queuedRef.current = [];
+              setOrders([]);
+            }
+          }}
+        >
+          {watchAllAi ? t('👁️ AI 全托管观战：开', '👁️ Watch All-AI 2v2: ON') : t('👁️ AI 全托管观战', '👁️ Watch All-AI 2v2')}
+        </button>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => begin({ allyId, enemyAId, enemyBId, seed }, watchAllAi)}
+        >
+          {t('部署 2v2 对局', 'Deploy 2v2')}
+        </button>
+      </section>
+
+      <div className="game-layout">
+        <section className="panel battle-panel">
+          <div className="battle-title">
+            <span className="blue">
+              {t('蓝方同盟：你 + 友军 AI', 'Blue Alliance: You + Ally AI')}
+            </span>
+            <b className="mono">
+              T{coopState.turn} / {coopState.maxTurns} · #{config.seed}
+            </b>
+            <span className="red">
+              {t('红方同盟：敌将 A + 敌将 B', 'Red Coalition: Enemy A + Enemy B')}
+            </span>
+          </div>
+
+          <div className="battle-stage">
+            <SpaceCanvas
+              key={round}
+              themeId={themeId}
+              fleetSkinId={fleetSkinId}
+              planetSkinId={planetSkinId}
+              snapshot={snapshot}
+              slotOwners={slotOwners}
+              fleetSlots={fleetSlots}
+              seed={config.seed}
+              turnMs={auto ? 1000 / speed : 300}
+              selected={selected}
+              orders={orders}
+              sendRatio={ratio}
+              onSelect={winnerTeam === null && !watchAllAi ? select : undefined}
+              onSend={send}
+            />
+
+            {winnerTeam !== null && showResult && (
+              <div className="result-overlay">
+                <div className="panel">
+                  <p className="eyebrow">2v2 CO-OP REPORT / T{coopState.turn}</p>
+                  <h2>{resultTitle}</h2>
+                  <p className="mono">
+                    <span className="blue">
+                      {t('蓝方同盟', 'Blue Alliance')}: {stats.teamAShips} {t('舰', 'Ships')} ({stats.teamAPlanets} {t('星', 'Planets')})
+                    </span>
+                    {' · '}
+                    <span className="red">
+                      {t('红方同盟', 'Red Coalition')}: {stats.teamBShips} {t('舰', 'Ships')} ({stats.teamBPlanets} {t('星', 'Planets')})
+                    </span>
+                  </p>
+                  <div className="controls">
+                    <button className="primary" onClick={() => begin(config, watchAllAi)}>
+                      {t('再战', 'Rematch')}
+                    </button>
+                    <button onClick={deployNewMap}>{t('🗺️ 新地图', '🗺️ New Map')}</button>
+                    <button onClick={() => setShowResult(false)}>{t('关闭', 'Close')}</button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="transport controls">
+            <div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>
+              {RATIOS.map((r, i) => (
+                <button key={r} aria-pressed={ratio === r} onClick={() => setRatio(r)} disabled={watchAllAi}>
+                  {r * 100}% <kbd>{i + 1}</kbd>
+                </button>
+              ))}
+            </div>
+            <button className="primary" disabled={winnerTeam !== null} onClick={step}>
+              {t('下一回合', 'Next Turn')} <kbd>Space</kbd>
+            </button>
+            <button aria-pressed={auto} disabled={winnerTeam !== null} onClick={() => setAuto((a) => !a)}>
+              {auto ? t('Ⅱ 停止实时', 'Ⅱ Pause') : t('▶ 实时推进', '▶ Auto Play')}
+            </button>
+            <label>
+              {t('回合/秒', 'Turns/s')}
+              <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
+                {[0.8, 1.2, 2].map((v) => (
+                  <option key={v} value={v}>
+                    {v.toFixed(1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <aside className="panel readout">
+          <p className="eyebrow">2v2 FACTION SCOREBOARD / {t('阵营战报', 'STATUS')}</p>
+
+          <div className="battle-metrics">
+            <div>
+              <b className="blue">
+                {t('蓝方同盟', 'Blue Alliance')}: {stats.teamAShips} {t('舰', 'Ships')} · +{stats.teamAGrowth}
+              </b>
+              <div className="hint mono">
+                {stats.teamAPlanets} {t('颗星球', 'planets')}
+              </div>
+            </div>
+            <div>
+              <b className="red">
+                {t('红方同盟', 'Red Coalition')}: {stats.teamBShips} {t('舰', 'Ships')} · +{stats.teamBGrowth}
+              </b>
+              <div className="hint mono">
+                {stats.teamBPlanets} {t('颗星球', 'planets')}
+              </div>
+            </div>
+          </div>
+
+          <WinRateBar
+            p1Label={t('蓝方同盟', 'Blue Alliance')}
+            p2Label={t('红方同盟', 'Red Coalition')}
+            p1Ships={stats.teamAShips}
+            p2Ships={stats.teamBShips}
+            p1Growth={stats.teamAGrowth}
+            p2Growth={stats.teamBGrowth}
+            turn={coopState.turn}
+            maxTurns={coopState.maxTurns}
+            winner={winnerTeam}
+          />
+
+          <div className="coop-slots" style={{ display: 'grid', gap: '0.35rem', margin: '0.5rem 0' }}>
+            {([1, 2, 3, 4] as CoopSlot[]).map((slot) => (
+              <div
+                key={slot}
+                className="mono"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '0.25rem 0.5rem',
+                  borderLeft: `3px solid ${COOP_SLOTS[slot].color}`,
+                  background: 'rgba(15, 23, 42, 0.45)',
+                  borderRadius: '4px',
+                  fontSize: '0.82rem',
+                }}
+              >
+                <span style={{ color: COOP_SLOTS[slot].color }}>{slotLabels[slot]}</span>
+                <span>
+                  {stats.slotShips[slot]} {t('舰', 'S')} · {stats.slotPlanets[slot]} {t('星', 'P')}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <p className="hint">
+            {watchAllAi
+              ? t('AI 全托管观战模式已开启，正在由 AI 接管蓝方 1 号位。', 'Watch All-AI 2v2 mode active: Slot 1 is piloted by AI.')
+              : t(
+                  '你控制蓝色星球 (1号位)，翡翠友军 (2号位) 会与你协同作战并共享增援。1–4 调出兵比例，Space 推进回合，Esc 清除。',
+                  'You command Blue planets (Slot 1). Emerald Ally (Slot 2) coordinates and shares friendly reinforcement. 1–4 ratio, Space step, Esc clear.'
+                )}
+          </p>
+
+          {!watchAllAi && (
+            <p className="mono">
+              {t(`已选 ${selected.size} · 已排队 ${orders.length}`, `Selected ${selected.size} · Queued ${orders.length}`)}
+            </p>
+          )}
+
+          {winnerTeam !== null && !showResult && (
+            <button onClick={() => setShowResult(true)}>{t('查看战果', 'View Report')}</button>
+          )}
+
+          <ol className="ticker" aria-label={t('战况播报', 'Battle Ticker')}>
+            {log.length ? log.map((e) => <li key={e.id}>{e.text}</li>) : <li>{t('等待舰队指令。', 'Awaiting fleet orders.')}</li>}
+          </ol>
+        </aside>
+      </div>
+    </>
+  );
+}

@@ -71,9 +71,12 @@ const SCRIPTS_KEY = 'scripts_v1';
 const LEADERBOARD_KEY = 'leaderboard_v1';
 const USERS_KEY = 'users_v1';
 const REPLAYS_KEY = 'replays_v1';
-const MAX_BODY_BYTES = 32 * 1024;
+const MAX_BODY_BYTES = 32768;
 const MAX_REPLAY_BYTES = 24 * 1024;
 const MAX_CODE_CHARS = 12000;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_POSTS = 25;
+const postRateLimitMap = new Map<string, number[]>();
 const VALID_REPLAY_PRESETS = new Set([
   'random',
   'spiral-galaxy',
@@ -159,22 +162,76 @@ function clamp(val: unknown, min: number, max: number, fallback: number): number
   return Math.max(min, Math.min(max, val));
 }
 
+function isAllowedOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    if (url.origin !== origin) return false;
+    if (url.protocol === 'https:' && url.hostname === 'liyuk.github.io' && url.port === '') {
+      return true;
+    }
+    if (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')) {
+      return true;
+    }
+    if (
+      url.protocol === 'https:' &&
+      url.hostname.endsWith('.pages.dev') &&
+      url.hostname.length > '.pages.dev'.length &&
+      url.port === ''
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function checkPostRateLimit(ip: string, now: number = Date.now()): boolean {
+  const cutoff = now - RATE_LIMIT_WINDOW_MS;
+  const existing = postRateLimitMap.get(ip) ?? [];
+  const recent = existing.filter((ts) => ts > cutoff);
+
+  if (recent.length >= RATE_LIMIT_MAX_POSTS) {
+    postRateLimitMap.set(ip, recent);
+    return false;
+  }
+
+  recent.push(now);
+  postRateLimitMap.set(ip, recent);
+
+  if (postRateLimitMap.size > 1000) {
+    for (const [key, timestamps] of postRateLimitMap) {
+      const active = timestamps.filter((ts) => ts > cutoff);
+      if (active.length === 0) {
+        postRateLimitMap.delete(key);
+      } else {
+        postRateLimitMap.set(key, active);
+      }
+    }
+  }
+
+  return true;
+}
+
 async function readJsonBody<T>(
   request: Request,
   maxBytes: number = MAX_BODY_BYTES
-): Promise<{ data?: T; error?: string }> {
+): Promise<{ data?: T; error?: string; status?: number }> {
   const lenHeader = request.headers.get('content-length');
-  if (lenHeader && Number(lenHeader) > maxBytes) {
-    return { error: 'Payload too large.' };
+  if (lenHeader !== null) {
+    const parsedLen = Number(lenHeader);
+    if (Number.isFinite(parsedLen) && parsedLen > maxBytes) {
+      return { error: 'Payload too large.', status: 413 };
+    }
   }
   const text = await request.text();
   if (new TextEncoder().encode(text).length > maxBytes) {
-    return { error: 'Payload too large.' };
+    return { error: 'Payload too large.', status: 413 };
   }
   try {
     return { data: JSON.parse(text) as T };
   } catch {
-    return { error: 'Invalid JSON body.' };
+    return { error: 'Invalid JSON body.', status: 400 };
   }
 }
 
@@ -275,6 +332,18 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
+    if (request.method === 'POST') {
+      const origin = request.headers.get('Origin');
+      if (origin !== null && !isAllowedOrigin(origin)) {
+        return jsonResponse({ error: 'Forbidden origin.' }, 403);
+      }
+
+      const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+      if (!checkPostRateLimit(clientIp)) {
+        return jsonResponse({ error: 'Too many requests, please slow down.' }, 429);
+      }
+    }
+
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -301,11 +370,11 @@ export default {
       }
 
       if (request.method === 'POST' && path === '/api/scripts') {
-        const { data, error } = await readJsonBody<
+        const { data, error, status } = await readJsonBody<
           Partial<UploadedScript> & { token?: string; nickname?: string }
         >(request);
         if (error || !data) {
-          return jsonResponse({ error: error ?? 'Invalid body.' }, 400);
+          return jsonResponse({ error: error ?? 'Invalid body.' }, status ?? 400);
         }
 
         const auth = request.headers.get('Authorization') ?? '';
@@ -388,9 +457,11 @@ export default {
       }
 
       if (request.method === 'POST' && path === '/api/matches') {
-        const { data, error } = await readJsonBody<{ scriptId?: string; outcome?: string }>(request);
+        const { data, error, status } = await readJsonBody<{ scriptId?: string; outcome?: string }>(
+          request
+        );
         if (error || !data?.scriptId) {
-          return jsonResponse({ error: error ?? 'scriptId is required.' }, 400);
+          return jsonResponse({ error: error ?? 'scriptId is required.' }, status ?? 400);
         }
 
         const scriptId = sanitizeText(data.scriptId, 64);
@@ -424,11 +495,11 @@ export default {
       }
 
       if (request.method === 'POST' && path === '/api/scores') {
-        const { data, error } = await readJsonBody<
+        const { data, error, status } = await readJsonBody<
           Partial<LeaderboardEntry> & { userId?: string; token?: string }
         >(request);
         if (error || !data) {
-          return jsonResponse({ error: error ?? 'Invalid body.' }, 400);
+          return jsonResponse({ error: error ?? 'Invalid body.' }, status ?? 400);
         }
 
         const auth = request.headers.get('Authorization') ?? '';
@@ -483,12 +554,12 @@ export default {
       }
 
       if (request.method === 'POST' && path === '/api/replays') {
-        const { data, error } = await readJsonBody<Partial<CompactReplayRecord>>(
+        const { data, error, status } = await readJsonBody<Partial<CompactReplayRecord>>(
           request,
           MAX_REPLAY_BYTES
         );
         if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
-          return jsonResponse({ error: error ?? 'Invalid replay body.' }, 400);
+          return jsonResponse({ error: error ?? 'Invalid replay body.' }, status ?? 400);
         }
 
         if (data.version !== 1) {

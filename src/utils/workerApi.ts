@@ -64,6 +64,81 @@ const LOCAL_SCRIPTS_KEY = 'planet_wars_local_scripts_v1';
 const LOCAL_LEADERBOARD_KEY = 'planet_wars_local_leaderboard_v1';
 const LOCAL_USERS_KEY = 'pw_local_users_v1';
 
+export const DEFAULT_PVE_LEADERBOARD: LeaderboardEntry[] = [
+  {
+    id: 'bench-lv9-archon',
+    userId: 'bench_user_1',
+    nickname: 'Archon_Prime',
+    botId: 'hydrogen-minimax',
+    turns: 140,
+    score: 2480,
+    createdAt: 1735000000000,
+  },
+  {
+    id: 'bench-lv9-vortex',
+    userId: 'bench_user_2',
+    nickname: 'Vortex_AI',
+    botId: 'sol-voronoi',
+    turns: 118,
+    score: 2310,
+    createdAt: 1735010000000,
+  },
+  {
+    id: 'bench-lv8-blitz',
+    userId: 'bench_user_3',
+    nickname: 'Nova_Tactician',
+    botId: 'deepseek-blitz',
+    turns: 96,
+    score: 2120,
+    createdAt: 1735020000000,
+  },
+  {
+    id: 'bench-lv7-hawk',
+    userId: 'bench_user_4',
+    nickname: 'CyberHawk',
+    botId: 'hydrogen-champion',
+    turns: 84,
+    score: 1890,
+    createdAt: 1735030000000,
+  },
+  {
+    id: 'bench-lv6-bastion',
+    userId: 'bench_user_5',
+    nickname: 'IronBastion',
+    botId: 'overlord',
+    turns: 68,
+    score: 1640,
+    createdAt: 1735040000000,
+  },
+  {
+    id: 'bench-lv5-weaver',
+    userId: 'bench_user_6',
+    nickname: 'StarWeaver',
+    botId: 'strategist',
+    turns: 52,
+    score: 1380,
+    createdAt: 1735050000000,
+  },
+  {
+    id: 'bench-lv3-scout',
+    userId: 'bench_user_7',
+    nickname: 'NebulaScout',
+    botId: 'prospector',
+    turns: 41,
+    score: 1120,
+    createdAt: 1735060000000,
+  },
+  {
+    id: 'bench-lv1-cadet',
+    userId: 'bench_user_8',
+    nickname: 'Cadet_Zero',
+    botId: 'random',
+    turns: 34,
+    score: 880,
+    createdAt: 1735070000000,
+  },
+];
+
 function getWorkerBaseUrl(): string {
   try {
     const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
@@ -88,21 +163,22 @@ function hasStorage(): boolean {
 
 function loadLocalScripts(): UploadedScript[] {
   const demoIds = new Set(COMMUNITY_DEMO_SCRIPTS.map((s) => s.id));
-  if (!hasStorage()) return [...COMMUNITY_DEMO_SCRIPTS];
+  const cloneDemos = () => COMMUNITY_DEMO_SCRIPTS.map((s) => ({ ...s }));
+  if (!hasStorage()) return cloneDemos();
   try {
     const raw = localStorage.getItem(LOCAL_SCRIPTS_KEY);
     if (!raw) {
-      return [...COMMUNITY_DEMO_SCRIPTS];
+      return cloneDemos();
     }
     const parsed = JSON.parse(raw) as UploadedScript[];
     if (!Array.isArray(parsed) || parsed.length === 0) {
-      return [...COMMUNITY_DEMO_SCRIPTS];
+      return cloneDemos();
     }
     const existingIds = new Set(parsed.map((s) => s.id));
-    const missingDemos = COMMUNITY_DEMO_SCRIPTS.filter((d) => !existingIds.has(d.id));
+    const missingDemos = COMMUNITY_DEMO_SCRIPTS.filter((d) => !existingIds.has(d.id)).map((s) => ({ ...s }));
     return [...parsed, ...missingDemos].filter((s) => s && typeof s.id === 'string' && (demoIds.has(s.id) || s.userId));
   } catch {
-    return [...COMMUNITY_DEMO_SCRIPTS];
+    return cloneDemos();
   }
 }
 
@@ -116,14 +192,14 @@ function saveLocalScripts(scripts: UploadedScript[]): void {
 }
 
 function loadLocalLeaderboard(): LeaderboardEntry[] {
-  if (!hasStorage()) return [];
+  if (!hasStorage()) return [...DEFAULT_PVE_LEADERBOARD];
   try {
     const raw = localStorage.getItem(LOCAL_LEADERBOARD_KEY);
-    if (!raw) return [];
+    if (!raw) return [...DEFAULT_PVE_LEADERBOARD];
     const parsed = JSON.parse(raw) as LeaderboardEntry[];
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : [...DEFAULT_PVE_LEADERBOARD];
   } catch {
-    return [];
+    return [...DEFAULT_PVE_LEADERBOARD];
   }
 }
 
@@ -228,7 +304,9 @@ export async function fetchScripts(): Promise<UploadedScript[]> {
       if (res.ok) {
         const data = (await res.json()) as { scripts?: UploadedScript[] };
         if (Array.isArray(data.scripts)) {
-          return data.scripts;
+          return data.scripts.length > 0
+            ? data.scripts
+            : [...COMMUNITY_DEMO_SCRIPTS].sort((a, b) => b.elo - a.elo);
         }
       }
     } catch {
@@ -395,7 +473,9 @@ export async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
       if (res.ok) {
         const data = (await res.json()) as { entries?: LeaderboardEntry[] };
         if (Array.isArray(data.entries)) {
-          return data.entries;
+          return data.entries.length > 0
+            ? data.entries
+            : [...DEFAULT_PVE_LEADERBOARD].sort((a, b) => b.score - a.score);
         }
       }
     } catch {

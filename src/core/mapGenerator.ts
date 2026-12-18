@@ -47,6 +47,61 @@ export const MAP_PRESETS: MapPresetInfo[] = [
     name: '双星团会战',
     description: '两侧密集发育星团 + 中线稀疏争夺区',
   },
+  {
+    id: 'hourglass-pass',
+    name: '沙漏隘口',
+    description: '中央狭窄瓶颈与两翼宽阔迂回航道，兵家必争之地',
+  },
+  {
+    id: 'diamond-citadel',
+    name: '菱形圣殿',
+    description: '内外双层菱形星阵拱卫中央 5 产圣殿核心',
+  },
+  {
+    id: 'meteor-belt',
+    name: '陨石星带',
+    description: '斜贯星域的密集陨石走廊，点缀高产矿藏口袋',
+  },
+  {
+    id: 'binary-stars',
+    name: '双星引力井',
+    description: '中央虚空两侧各立一座 5 产双星枢纽，环绕对称卫星群',
+  },
+  {
+    id: 'crossroads-nexus',
+    name: '十字枢纽',
+    description: '纵横十字主干道交汇于中央节点，四面受敌的快节奏绞肉场',
+  },
+  {
+    id: 'orbital-lanes',
+    name: '轨道航道',
+    description: '北中南三条平行推进轨道，考验多线调度与转线支援',
+  },
+  {
+    id: 'hyperion-crown',
+    name: '海伯利安王冠',
+    description: '南北对称的王冠弧线星群，顶端的 5 产王冠明珠决定胜负',
+  },
+  {
+    id: 'vortex-rift',
+    name: '漩涡裂隙',
+    description: 'S 形扭曲裂隙星域，局部不对称口袋暗藏全局点对称玄机',
+  },
+  {
+    id: 'titan-bastion',
+    name: '泰坦壁垒',
+    description: '重兵把守的 90 舰中央泰坦要塞，外围层层防线拱卫',
+  },
+  {
+    id: 'starlight-arch',
+    name: '星光穹拱',
+    description: '中路空旷无核，南北双层穹顶星拱展开高产远程对攻',
+  },
+  {
+    id: 'omega-colosseum',
+    name: '欧米茄斗兽场',
+    description: '宏伟椭圆角斗场环抱中央 75 舰高产核心，终极荣耀之战',
+  },
 ];
 
 // Mulberry32 deterministic PRNG
@@ -567,7 +622,7 @@ export function getMapByPreset(preset: MapPresetId, seed: number): Planet[] {
           [4.0, -8.6, 18, 2],
           [0, 6.2, 42, 4],
           [5.0, 2.1, 12, 2],
-          [11.2, 0, 25, 3],
+          [13.6, 0, 25, 3],
         ],
         { ships: 48, growthRate: 5 }
       );
@@ -609,6 +664,146 @@ export function getMapByPreset(preset: MapPresetId, seed: number): Planet[] {
           [1.8, -7.2, 36, 4],
         ],
         { ships: 30, growthRate: 3 }
+      );
+    case 'hourglass-pass':
+      return buildSymmetricPreset(
+        [
+          [0, 3.6, 26, 4],
+          [4.2, 2.2, 18, 3],
+          [4.2, -2.2, 18, 3],
+          [8.0, 5.5, 14, 2],
+          [8.0, -5.5, 14, 2],
+          [10.5, 9.0, 30, 4],
+          [10.5, -9.0, 30, 4],
+        ],
+        { ships: 50, growthRate: 5 }
+      );
+    case 'diamond-citadel':
+      return buildSymmetricPreset(
+        [
+          [0, 9.5, 38, 4],
+          [5.5, 5.0, 22, 3],
+          [5.5, -5.0, 22, 3],
+          [8.5, 0, 16, 3],
+          [3.0, 2.4, 28, 4],
+          [3.0, -2.4, 28, 4],
+          [11.5, 7.5, 20, 3],
+        ],
+        { ships: 70, growthRate: 5 }
+      );
+    case 'meteor-belt':
+      return buildSymmetricPreset(
+        [
+          [2.5, 2.5, 18, 3],
+          [5.0, 5.0, 24, 4],
+          [7.5, 7.5, 15, 2],
+          [2.0, -6.5, 35, 5],
+          [6.5, -3.5, 14, 2],
+          [10.0, 4.5, 20, 3],
+          [9.0, -8.5, 28, 4],
+        ],
+        { ships: 32, growthRate: 4 }
+      );
+    case 'binary-stars':
+      return buildSymmetricPreset([
+        [5.5, 0, 45, 5],
+        [5.5, 4.2, 20, 3],
+        [5.5, -4.2, 20, 3],
+        [2.2, 2.6, 26, 4],
+        [2.2, -2.6, 26, 4],
+        [8.8, 3.8, 14, 2],
+        [8.8, -3.8, 14, 2],
+        [0, 8.5, 36, 4],
+      ]);
+    case 'crossroads-nexus':
+      return buildSymmetricPreset(
+        [
+          [0, 4.5, 25, 4],
+          [0, 9.5, 36, 4],
+          [4.5, 0, 25, 4],
+          [8.0, 0, 15, 2],
+          [5.5, 5.5, 20, 3],
+          [5.5, -5.5, 20, 3],
+          [10.5, 6.5, 16, 3],
+        ],
+        { ships: 55, growthRate: 5 }
+      );
+    case 'orbital-lanes':
+      return buildSymmetricPreset(
+        [
+          [7.5, 0, 16, 3],
+          [3.8, 0, 22, 3],
+          [9.5, 6.5, 14, 2],
+          [5.0, 6.5, 24, 4],
+          [0, 6.5, 38, 5],
+          [9.5, -6.5, 14, 2],
+          [5.0, -6.5, 24, 4],
+        ],
+        { ships: 40, growthRate: 4 }
+      );
+    case 'hyperion-crown':
+      return buildSymmetricPreset(
+        [
+          [0, 10.5, 48, 5],
+          [4.8, 8.2, 30, 4],
+          [4.8, -8.2, 30, 4],
+          [9.0, 5.2, 18, 3],
+          [9.0, -5.2, 18, 3],
+          [4.2, 2.5, 20, 3],
+          [6.8, -1.8, 14, 2],
+        ],
+        { ships: 42, growthRate: 4 }
+      );
+    case 'vortex-rift':
+      return buildSymmetricPreset(
+        [
+          [3.2, 3.8, 22, 4],
+          [6.8, 6.2, 26, 4],
+          [10.5, 8.5, 18, 3],
+          [4.8, -2.5, 16, 3],
+          [8.2, -5.8, 24, 3],
+          [1.5, -8.8, 34, 5],
+          [11.8, -4.2, 12, 2],
+        ],
+        { ships: 36, growthRate: 4 }
+      );
+    case 'titan-bastion':
+      return buildSymmetricPreset(
+        [
+          [4.0, 0, 34, 4],
+          [2.8, 4.8, 28, 4],
+          [2.8, -4.8, 28, 4],
+          [7.8, 3.2, 14, 2],
+          [7.8, -3.2, 14, 2],
+          [7.5, 8.8, 22, 3],
+          [7.5, -8.8, 22, 3],
+        ],
+        { ships: 90, growthRate: 5 }
+      );
+    case 'starlight-arch':
+      return buildSymmetricPreset([
+        [0, 4.8, 36, 5],
+        [0, 10.2, 44, 5],
+        [4.5, 4.0, 22, 3],
+        [4.5, -4.0, 22, 3],
+        [8.5, 7.2, 16, 3],
+        [8.5, -7.2, 16, 3],
+        [8.2, 2.2, 12, 2],
+        [8.2, -2.2, 12, 2],
+      ]);
+    case 'omega-colosseum':
+      return buildSymmetricPreset(
+        [
+          [0, 8.2, 40, 5],
+          [4.8, 7.2, 28, 4],
+          [4.8, -7.2, 28, 4],
+          [8.8, 4.5, 20, 3],
+          [8.8, -4.5, 20, 3],
+          [5.2, 0, 24, 3],
+          [2.6, 3.6, 32, 4],
+          [2.6, -3.6, 32, 4],
+        ],
+        { ships: 75, growthRate: 5 }
       );
     case 'random':
     default:

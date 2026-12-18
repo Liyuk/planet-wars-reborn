@@ -91,7 +91,18 @@ export type MapPresetId =
   | 'classic-ring'
   | 'twin-bridges'
   | 'central-fortress'
-  | 'cluster-clash';
+  | 'cluster-clash'
+  | 'hourglass-pass'
+  | 'diamond-citadel'
+  | 'meteor-belt'
+  | 'binary-stars'
+  | 'crossroads-nexus'
+  | 'orbital-lanes'
+  | 'hyperion-crown'
+  | 'vortex-rift'
+  | 'titan-bastion'
+  | 'starlight-arch'
+  | 'omega-colosseum';
 
 export interface MapPresetInfo {
   id: MapPresetId;

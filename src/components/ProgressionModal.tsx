@@ -1,44 +1,351 @@
 import { useEffect, useState } from 'react';
-import { ACHIEVEMENTS, equipFleetSkin, equipTheme, FLEET_SKINS, getRankForXp, RANKS, THEMES, type ProgressionState } from '../core/progression';
-import { fetchLeaderboard, isWorkerConfigured, type LeaderboardEntry } from '../utils/workerApi';
+import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, PLANET_SKINS, RANKS, THEMES, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
+import { useI18n } from '../utils/i18n';
+import { fetchLeaderboard, fetchScripts, isWorkerConfigured, type LeaderboardEntry, type UploadedScript } from '../utils/workerApi';
 import { ALL_BOTS } from './gameSetup';
 import { loadHall, type HallEntry } from './PlayView';
 import { Modal } from './Modal';
 
+const SKIN_POLYGONS: Record<FleetSkinId, string> = {
+  chevron: '12,0 -9,7 -5,0 -9,-7',
+  lance: '17,0 -8,4 -4,0 -8,-4',
+  starwing: '13,0 0,4 -5,9 -9,3 -6,0 -9,-3 -5,-9 0,-4',
+};
+
+const hexColor = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+
+function FleetFormationPreview({ skinId, color }: { skinId: FleetSkinId; color: string }) {
+  const poly = SKIN_POLYGONS[skinId];
+  return (
+    <svg className="skin-preview" viewBox="-42 -22 84 44" aria-hidden="true">
+      <g transform="translate(14, 0) scale(1.05)">
+        <polygon points={poly} fill={color} />
+      </g>
+      <g transform="translate(-14, -10) scale(0.75)" opacity="0.85">
+        <polygon points={poly} fill={color} />
+      </g>
+      <g transform="translate(-14, 10) scale(0.75)" opacity="0.85">
+        <polygon points={poly} fill={color} />
+      </g>
+    </svg>
+  );
+}
+
+function PlanetSkinPreview({ skinId, color }: { skinId: PlanetSkinId; color: string }) {
+  const gradId = `planet-grad-${skinId}`;
+  return (
+    <svg className="skin-preview" viewBox="-32 -24 64 48" aria-hidden="true">
+      {skinId === 'terrestrial' && (
+        <>
+          <defs>
+            <radialGradient id={gradId} cx="35%" cy="32%" r="68%">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+              <stop offset="45%" stopColor={color} stopOpacity="0.9" />
+              <stop offset="100%" stopColor="#081020" stopOpacity="0.95" />
+            </radialGradient>
+          </defs>
+          <circle cx="0" cy="0" r="17" fill={`url(#${gradId})`} />
+          <path d="M -14 -5 Q 0 -1 14 -5" fill="none" stroke="#ffffff" strokeOpacity="0.24" strokeWidth="1.8" />
+          <path d="M -15 4 Q 0 8 15 4" fill="none" stroke="#081020" strokeOpacity="0.32" strokeWidth="2.1" />
+          <circle cx="0" cy="0" r="17" fill="none" stroke={color} strokeOpacity="0.45" strokeWidth="1" />
+        </>
+      )}
+      {skinId === 'cyber-grid' && (
+        <>
+          <circle cx="0" cy="0" r="16.5" fill="#071022" stroke={color} strokeWidth="1.6" />
+          <ellipse cx="0" cy="0" rx="16.5" ry="6" fill="none" stroke={color} strokeOpacity="0.65" strokeWidth="1" />
+          <ellipse cx="0" cy="0" rx="7" ry="16.5" fill="none" stroke={color} strokeOpacity="0.65" strokeWidth="1" />
+          <line x1="-16.5" y1="0" x2="16.5" y2="0" stroke={color} strokeOpacity="0.5" strokeWidth="0.9" />
+          <line x1="0" y1="-16.5" x2="0" y2="16.5" stroke={color} strokeOpacity="0.5" strokeWidth="0.9" />
+          <circle cx="0" cy="0" r="19" fill="none" stroke={color} strokeOpacity="0.25" strokeWidth="1.2" strokeDasharray="4 3" />
+        </>
+      )}
+      {skinId === 'crystal-core' && (
+        <>
+          <polygon points="0,-19 14,-10 17,6 6,18 -10,17 -18,3 -12,-13" fill={color} fillOpacity="0.28" stroke={color} strokeWidth="1.3" />
+          <polygon points="0,-19 14,-10 0,-1 -12,-13" fill="#ffffff" fillOpacity="0.24" />
+          <polygon points="14,-10 17,6 6,18 0,-1" fill={color} fillOpacity="0.45" />
+          <polygon points="0,-1 6,18 -10,17 -18,3" fill="#091326" fillOpacity="0.45" />
+          <polygon points="0,-8 6,-1 3,7 -5,6 -7,-2" fill="#ffffff" fillOpacity="0.82" stroke={color} strokeWidth="0.9" />
+          <line x1="-12" y1="-13" x2="6" y2="18" stroke="#ffffff" strokeOpacity="0.35" strokeWidth="0.8" />
+          <line x1="14" y1="-10" x2="-18" y2="3" stroke="#ffffff" strokeOpacity="0.3" strokeWidth="0.8" />
+        </>
+      )}
+      {skinId === 'dyson-ring' && (
+        <>
+          <defs>
+            <radialGradient id={gradId} cx="35%" cy="32%" r="65%">
+              <stop offset="0%" stopColor="#e2e8f0" />
+              <stop offset="55%" stopColor={color} stopOpacity="0.85" />
+              <stop offset="100%" stopColor="#0f172a" />
+            </radialGradient>
+          </defs>
+          <g transform="rotate(-22)">
+            <path d="M -25 0 A 25 7.5 0 0 1 25 0" fill="none" stroke="#d97706" strokeWidth="2.4" strokeDasharray="8 3" strokeOpacity="0.75" />
+          </g>
+          <circle cx="0" cy="0" r="14" fill={`url(#${gradId})`} stroke="#94a3b8" strokeOpacity="0.4" strokeWidth="0.8" />
+          <g transform="rotate(-22)">
+            <path d="M -25 0 A 25 7.5 0 0 0 25 0" fill="none" stroke="#fbbf24" strokeWidth="2.8" strokeDasharray="9 3" />
+            <path d="M -21 0 A 21 5.5 0 0 0 21 0" fill="none" stroke="#fef3c7" strokeWidth="1.2" strokeDasharray="5 4" />
+          </g>
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function ProgressionModal({ state, onEquip, onClose }: { state: ProgressionState; onEquip: (state: ProgressionState) => void; onClose: () => void }) {
-  const [tab, setTab] = useState<'progress' | 'local' | 'global'>('progress');
-  const [global, setGlobal] = useState<LeaderboardEntry[] | null>(null);
-  const [local] = useState(loadHall);
-  const rank = getRankForXp(state.xp), next = RANKS.find(r => r.level === rank.level + 1);
+  const { t } = useI18n();
+  const [tab, setTab] = useState<'progress' | 'pve' | 'pvp'>('progress');
+  const [pveList, setPveList] = useState<LeaderboardEntry[] | null>(null);
+  const [pveError, setPveError] = useState(false);
+  const [pvpList, setPvpList] = useState<UploadedScript[] | null>(null);
+  const [pvpError, setPvpError] = useState(false);
+  const [localHall] = useState(loadHall);
+
+  const workerReady = isWorkerConfigured();
+  const rank = getRankForXp(state.xp);
+  const next = RANKS.find(r => r.level === rank.level + 1);
+  const achDone = state.unlockedAchievements.length;
+  const achTotal = ACHIEVEMENTS.length;
+  const achPct = achTotal > 0 ? Math.round((achDone / achTotal) * 100) : 0;
+  const activeTheme = THEMES[state.equippedTheme];
+
+  const extState = state as ProgressionState & { pvePower?: number; pvpPower?: number };
+  const pvePower = extState.pvePower ?? 0;
+  const pvpPower = extState.pvpPower ?? 0;
+
   useEffect(() => {
-    if (tab !== 'global') return;
+    if (tab !== 'pve') return;
     let ignore = false;
-    void fetchLeaderboard().then(entries => { if (!ignore) setGlobal(entries); });
+    setPveError(false);
+    void fetchLeaderboard()
+      .then(entries => {
+        if (!ignore) setPveList(entries);
+      })
+      .catch(() => {
+        if (!ignore) {
+          setPveError(true);
+          setPveList([]);
+        }
+      });
     return () => { ignore = true; };
   }, [tab]);
-  function scores(entries: readonly HallEntry[]) {
-    return entries.length ? <div className="table-scroll"><table><thead><tr><th>指挥官</th><th>对手</th><th>回合</th><th>得分</th></tr></thead><tbody>
-      {entries.map((e, i) => <tr key={i}><td>{e.nickname}</td><td>{ALL_BOTS.find(b => b.info.id === e.botId)?.info.name ?? e.botId}</td><td>{e.turns}</td><td className="mono blue">{e.score}</td></tr>)}
-    </tbody></table></div> : <p className="hint">暂无胜场记录。完成一场人机胜利来登榜。</p>;
+
+  useEffect(() => {
+    if (tab !== 'pvp') return;
+    let ignore = false;
+    setPvpError(false);
+    void fetchScripts()
+      .then(entries => {
+        if (!ignore) setPvpList([...entries].sort((a, b) => b.elo - a.elo));
+      })
+      .catch(() => {
+        if (!ignore) {
+          setPvpError(true);
+          setPvpList([]);
+        }
+      });
+    return () => { ignore = true; };
+  }, [tab]);
+
+  function renderPvERows(entries: readonly (HallEntry | LeaderboardEntry)[]) {
+    if (!entries.length) {
+      return <p className="hint">{t('暂无胜场记录。完成一场人机胜利即可登榜。', 'No victories yet. Win a PvE match to claim a spot!')}</p>;
+    }
+    return (
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>{t('指挥官', 'Commander')}</th>
+              <th>{t('对手', 'Opponent')}</th>
+              <th>{t('回合', 'Turns')}</th>
+              <th>{t('战力值', 'Power')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((e, i) => (
+              <tr key={'id' in e ? e.id : i}>
+                <td className="mono hint">{i + 1}</td>
+                <td>{e.nickname}</td>
+                <td>{ALL_BOTS.find(b => b.info.id === e.botId)?.info.name ?? e.botId}</td>
+                <td className="mono">T{e.turns}</td>
+                <td className="mono blue">{e.score}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
   }
-  return <Modal title="成就与舰队外观" onClose={onClose}>
-    <div className="rank-line"><b style={{ color: rank.color }}>Lv.{rank.level} · {rank.title}</b><span className="mono">{state.xp} {next ? `/ ${next.minXp}` : ''} XP</span></div>
-    <progress aria-label="军衔经验进度" value={next ? state.xp - rank.minXp : 1} max={next ? next.minXp - rank.minXp : 1} />
-    <p className="hint">人机：{state.wins} 胜 / {state.losses} 负 / {state.draws} 平</p>
-    <div className="segmented controls"><button aria-pressed={tab === 'progress'} onClick={() => setTab('progress')}>成就与外观</button>
-      <button aria-pressed={tab === 'local'} onClick={() => setTab('local')}>本地名人堂</button>
-      {isWorkerConfigured() && <button aria-pressed={tab === 'global'} onClick={() => setTab('global')}>全球排行榜</button>}</div>
-    {tab === 'progress' && <><h3>成就 · {state.unlockedAchievements.length} / {ACHIEVEMENTS.length}</h3>
-      <div className="achievement-grid">{ACHIEVEMENTS.map(a => {
-        const earned = state.unlockedAchievements.includes(a.id);
-        return <article className={earned ? 'earned' : ''} key={a.id}><b>{a.icon} {a.name}</b><p>{a.description}</p><small>{earned ? '已达成' : '未解锁'} · +{a.xpReward} XP</small></article>;
-      })}</div>
-      <h3>主题</h3><div className="cosmetics-grid">{Object.values(THEMES).map(t => <article key={t.id}>
-        <b style={{ color: t.accent }}>{t.name}</b><p>{t.unlockHint}</p><button disabled={!state.unlockedThemes.includes(t.id) || state.equippedTheme === t.id} onClick={() => onEquip(equipTheme(t.id))}>{state.equippedTheme === t.id ? '使用中' : state.unlockedThemes.includes(t.id) ? '装备主题' : '未解锁'}</button>
-      </article>)}</div><h3>舰队皮肤</h3><div className="cosmetics-grid">{Object.values(FLEET_SKINS).map(s => <article key={s.id}>
-        <b>{s.name}</b><p>{s.unlockHint}</p><button disabled={!state.unlockedSkins.includes(s.id) || state.equippedSkin === s.id} onClick={() => onEquip(equipFleetSkin(s.id))}>{state.equippedSkin === s.id ? '使用中' : state.unlockedSkins.includes(s.id) ? '装备皮肤' : '未解锁'}</button>
-      </article>)}</div></>}
-    {tab === 'local' && <><h3>本地名人堂</h3>{scores(local)}</>}
-    {tab === 'global' && <><h3>全球排行榜</h3><p className="hint">服务不可达时可能显示本地缓存成绩。</p>{global ? scores(global) : <p>正在加载…</p>}</>}
-  </Modal>;
+
+  function renderCloudStatus(hasError: boolean) {
+    if (hasError) {
+      return <p className="hint red">{t('⚠️ 云端连接失败，当前显示本地缓存数据。', '⚠️ Cloud fetch failed; showing cached/local data.')}</p>;
+    }
+    if (workerReady) {
+      return <p className="hint">{t('🟢 Cloudflare 云端已连接', '🟢 Cloudflare Cloud Connected')}</p>;
+    }
+    return <p className="hint">{t('本地存储模式（未配置云端 API）', 'Local mode (Cloud Worker URL not configured)')}</p>;
+  }
+
+  const pveDisplayEntries = pveList && pveList.length > 0 ? pveList : localHall;
+
+  return (
+    <Modal title={t('成就、外观与战力榜', 'Achievements, Skins & Leaderboards')} onClose={onClose}>
+      <div className="rank-line">
+        <b style={{ color: rank.color }}>Lv.{rank.level} · {rank.title}</b>
+        <div className="power-badges">
+          <span className="power-badge mono" title={t('PVE 累计/最高战力值', 'PvE Combat Power')}>
+            {t('PVE 战力值', 'PvE Power')} <b className="blue">{pvePower}</b>
+          </span>
+          <span className="power-badge mono" title={t('PVP 战力值', 'PvP Combat Power')}>
+            {t('PVP 战力值', 'PvP Power')} <b className="red">{pvpPower}</b>
+          </span>
+          <span className="mono">{state.xp} {next ? `/ ${next.minXp}` : ''} XP</span>
+        </div>
+      </div>
+      <progress aria-label={t('军衔经验进度', 'Rank XP Progress')} value={next ? state.xp - rank.minXp : 1} max={next ? next.minXp - rank.minXp : 1} />
+      <p className="hint">
+        {t(
+          `人机战绩：${state.wins} 胜 / ${state.losses} 负 / ${state.draws} 平`,
+          `PvE Record: ${state.wins}W / ${state.losses}L / ${state.draws}D`
+        )}
+      </p>
+
+      <div className="segmented controls">
+        <button aria-pressed={tab === 'progress'} onClick={() => setTab('progress')}>
+          {t('成就与外观', 'Achievements & Skins')}
+        </button>
+        <button aria-pressed={tab === 'pve'} onClick={() => setTab('pve')}>
+          {t('🏆 PVE 战力榜', '🏆 PvE Leaderboard')}
+        </button>
+        <button aria-pressed={tab === 'pvp'} onClick={() => setTab('pvp')}>
+          {t('⚔️ PVP 战力榜', '⚔️ PvP Scripts Elo')}
+        </button>
+      </div>
+
+      {tab === 'progress' && <>
+        <div className="rank-line">
+          <h3>{t('成就', 'Achievements')} · {achDone} / {achTotal}</h3>
+          <span className="mono blue">{achPct}%</span>
+        </div>
+        <progress aria-label={t('成就完成进度', 'Achievement Progress')} value={achDone} max={achTotal} />
+        <div className="achievement-grid">{ACHIEVEMENTS.map(a => {
+          const earned = state.unlockedAchievements.includes(a.id);
+          return (
+            <article className={earned ? 'earned' : ''} key={a.id}>
+              <b>{a.icon} {a.name}</b>
+              <p>{a.description}</p>
+              <small>{earned ? t('已达成', 'Unlocked') : t('未解锁', 'Locked')} · +{a.xpReward} XP</small>
+            </article>
+          );
+        })}</div>
+        <h3>{t('星图主题', 'Galaxy Themes')}</h3>
+        <div className="cosmetics-grid">{Object.values(THEMES).map(theme => {
+          const unlocked = state.unlockedThemes.includes(theme.id);
+          const equipped = state.equippedTheme === theme.id;
+          return (
+            <article className={equipped ? 'equipped-card' : ''} key={theme.id}>
+              <div className="cosmetic-head">
+                <b style={{ color: theme.accent }}>{theme.name}</b>
+                <div className="theme-swatches" aria-label={theme.name}>
+                  <span className="swatch" style={{ background: hexColor(theme.bg) }} />
+                  <span className="swatch" style={{ background: theme.p1Hex }} />
+                  <span className="swatch" style={{ background: theme.p2Hex }} />
+                  <span className="swatch" style={{ background: hexColor(theme.neutral) }} />
+                </div>
+              </div>
+              <div className="galaxy-preview" style={{ background: `radial-gradient(circle at 25% 50%, ${theme.p1Hex}44, transparent 55%), radial-gradient(circle at 80% 50%, ${theme.p2Hex}44, transparent 55%), ${hexColor(theme.bg)}` }} />
+              <p>{theme.unlockHint}</p>
+              <button disabled={!unlocked || equipped} onClick={() => onEquip(equipTheme(theme.id))}>
+                {equipped ? t('使用中', 'Equipped') : unlocked ? t('装备主题', 'Equip') : t('未解锁', 'Locked')}
+              </button>
+            </article>
+          );
+        })}</div>
+        <h3>{t('舰队皮肤', 'Fleet Skins')}</h3>
+        <div className="cosmetics-grid">{Object.values(FLEET_SKINS).map(s => {
+          const unlocked = state.unlockedSkins.includes(s.id);
+          const equipped = state.equippedSkin === s.id;
+          return (
+            <article className={equipped ? 'equipped-card' : ''} key={s.id}>
+              <b>{s.name}</b>
+              <div className="skin-preview-box">
+                <FleetFormationPreview skinId={s.id} color={activeTheme.p1Hex} />
+              </div>
+              <p>{s.unlockHint}</p>
+              <button disabled={!unlocked || equipped} onClick={() => onEquip(equipFleetSkin(s.id))}>
+                {equipped ? t('使用中', 'Equipped') : unlocked ? t('装备皮肤', 'Equip') : t('未解锁', 'Locked')}
+              </button>
+            </article>
+          );
+        })}</div>
+        <h3>{t('星球皮肤', 'Planet Skins')}</h3>
+        <div className="cosmetics-grid">{Object.values(PLANET_SKINS).map(s => {
+          const unlocked = (state.unlockedPlanetSkins ?? ['terrestrial']).includes(s.id);
+          const equipped = (state.equippedPlanetSkin ?? 'terrestrial') === s.id;
+          return (
+            <article className={equipped ? 'equipped-card' : ''} key={s.id}>
+              <b>{t(s.name, s.nameEn)}</b>
+              <div className="skin-preview-box">
+                <PlanetSkinPreview skinId={s.id} color={activeTheme.p1Hex} />
+              </div>
+              <p>{t(s.unlockHint, s.unlockHintEn)}</p>
+              <button disabled={!unlocked || equipped} onClick={() => onEquip(equipPlanetSkin(s.id))}>
+                {equipped ? t('使用中', 'Equipped') : unlocked ? t('装备皮肤', 'Equip') : t('未解锁', 'Locked')}
+              </button>
+            </article>
+          );
+        })}</div>
+      </>}
+
+      {tab === 'pve' && <>
+        <div className="rank-line">
+          <h3>{t('🏆 PVE 战力榜', '🏆 PvE Combat Power Leaderboard')}</h3>
+          {renderCloudStatus(pveError)}
+        </div>
+        {pveList === null ? <p className="hint">{t('正在加载排行榜…', 'Loading leaderboard…')}</p> : renderPvERows(pveDisplayEntries)}
+      </>}
+
+      {tab === 'pvp' && <>
+        <div className="rank-line">
+          <h3>{t('⚔️ PVP 战力榜 (脚本 Elo)', '⚔️ PvP Scripts Elo Leaderboard')}</h3>
+          {renderCloudStatus(pvpError)}
+        </div>
+        {pvpList === null ? (
+          <p className="hint">{t('正在加载脚本天梯…', 'Loading PvP scripts…')}</p>
+        ) : pvpList.length === 0 ? (
+          <p className="hint">{t('暂无脚本记录。前往脚本工坊发布你的策略吧！', 'No scripts yet. Publish one in the Bot Workshop!')}</p>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>{t('策略名称', 'Script')}</th>
+                  <th>{t('作者', 'Author')}</th>
+                  <th>{t('胜 / 负 / 平', 'W / L / D')}</th>
+                  <th>Elo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pvpList.map((s, i) => (
+                  <tr key={s.id}>
+                    <td className="mono hint">{i + 1}</td>
+                    <td>{s.name}</td>
+                    <td>{s.authorName}</td>
+                    <td className="mono">{s.wins} / {s.losses} / {s.draws}</td>
+                    <td className="mono blue">{s.elo}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </>}
+    </Modal>
+  );
 }

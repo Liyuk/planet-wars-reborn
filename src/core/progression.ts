@@ -1,5 +1,6 @@
 export type ThemeId = 'deep-space' | 'cyber-neon' | 'solar-gold' | 'emerald-nebula';
 export type FleetSkinId = 'chevron' | 'lance' | 'starwing';
+export type PlanetSkinId = 'terrestrial' | 'cyber-grid' | 'crystal-core' | 'dyson-ring';
 
 export interface ThemeDef {
   id: ThemeId;
@@ -20,6 +21,14 @@ export interface FleetSkinDef {
   unlockHint: string;
 }
 
+export interface PlanetSkinDef {
+  id: PlanetSkinId;
+  name: string;
+  nameEn: string;
+  unlockHint: string;
+  unlockHintEn: string;
+}
+
 export interface AchievementDef {
   id: string;
   name: string;
@@ -37,6 +46,8 @@ export interface RankDef {
 
 export interface ProgressionState {
   xp: number;
+  pvePower: number;
+  pvpPower: number;
   wins: number;
   losses: number;
   draws: number;
@@ -48,8 +59,10 @@ export interface ProgressionState {
   unlockedAchievements: string[];
   unlockedThemes: ThemeId[];
   unlockedSkins: FleetSkinId[];
+  unlockedPlanetSkins: PlanetSkinId[];
   equippedTheme: ThemeId;
   equippedSkin: FleetSkinId;
+  equippedPlanetSkin: PlanetSkinId;
 }
 
 export interface PvEMatchInput {
@@ -138,6 +151,37 @@ export const FLEET_SKINS: Record<FleetSkinId, FleetSkinDef> = {
     id: 'starwing',
     name: '星翼旗舰',
     unlockHint: '击败 Lv.5 强敌或达到 1200 XP 解锁',
+  },
+};
+
+export const PLANET_SKINS: Record<PlanetSkinId, PlanetSkinDef> = {
+  terrestrial: {
+    id: 'terrestrial',
+    name: '类地行星',
+    nameEn: 'Terrestrial',
+    unlockHint: '初始解锁',
+    unlockHintEn: 'Default unlocked',
+  },
+  'cyber-grid': {
+    id: 'cyber-grid',
+    name: '赛博全息',
+    nameEn: 'Cyber Grid',
+    unlockHint: '获得 2 场胜利或达成 3 项成就解锁',
+    unlockHintEn: '2 wins or 3 achievements',
+  },
+  'crystal-core': {
+    id: 'crystal-core',
+    name: '晶核星体',
+    nameEn: 'Crystal Core',
+    unlockHint: '击败 Lv.4+ 强敌或达成 5 项成就解锁',
+    unlockHintEn: 'Win vs Lv.4+ or 5 achievements',
+  },
+  'dyson-ring': {
+    id: 'dyson-ring',
+    name: '戴森光环',
+    nameEn: 'Dyson Ring',
+    unlockHint: '击败 Lv.7+ 强敌或达成 8 项成就解锁',
+    unlockHintEn: 'Win vs Lv.7+ or 8 achievements',
   },
 };
 
@@ -240,6 +284,8 @@ export const RANKS: RankDef[] = [
 function createDefaultState(): ProgressionState {
   return {
     xp: 0,
+    pvePower: 0,
+    pvpPower: 1200,
     wins: 0,
     losses: 0,
     draws: 0,
@@ -251,8 +297,10 @@ function createDefaultState(): ProgressionState {
     unlockedAchievements: [],
     unlockedThemes: ['deep-space'],
     unlockedSkins: ['chevron'],
+    unlockedPlanetSkins: ['terrestrial'],
     equippedTheme: 'deep-space',
     equippedSkin: 'chevron',
+    equippedPlanetSkin: 'terrestrial',
   };
 }
 
@@ -273,6 +321,14 @@ export function loadProgression(): ProgressionState {
     const parsed = JSON.parse(raw) as Partial<ProgressionState>;
     const state: ProgressionState = {
       xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? Math.max(0, parsed.xp) : 0,
+      pvePower:
+        typeof parsed.pvePower === 'number' && Number.isFinite(parsed.pvePower)
+          ? Math.max(0, parsed.pvePower)
+          : 0,
+      pvpPower:
+        typeof parsed.pvpPower === 'number' && Number.isFinite(parsed.pvpPower)
+          ? Math.max(0, parsed.pvpPower)
+          : 1200,
       wins: typeof parsed.wins === 'number' ? Math.max(0, parsed.wins) : 0,
       losses: typeof parsed.losses === 'number' ? Math.max(0, parsed.losses) : 0,
       draws: typeof parsed.draws === 'number' ? Math.max(0, parsed.draws) : 0,
@@ -291,13 +347,22 @@ export function loadProgression(): ProgressionState {
       unlockedSkins: Array.isArray(parsed.unlockedSkins)
         ? (parsed.unlockedSkins.filter((s) => s in FLEET_SKINS) as FleetSkinId[])
         : ['chevron'],
+      unlockedPlanetSkins: Array.isArray(parsed.unlockedPlanetSkins)
+        ? (parsed.unlockedPlanetSkins.filter((s) => s in PLANET_SKINS) as PlanetSkinId[])
+        : ['terrestrial'],
       equippedTheme: parsed.equippedTheme && parsed.equippedTheme in THEMES ? parsed.equippedTheme : 'deep-space',
       equippedSkin: parsed.equippedSkin && parsed.equippedSkin in FLEET_SKINS ? parsed.equippedSkin : 'chevron',
+      equippedPlanetSkin:
+        parsed.equippedPlanetSkin && parsed.equippedPlanetSkin in PLANET_SKINS
+          ? parsed.equippedPlanetSkin
+          : 'terrestrial',
     };
     if (!state.unlockedThemes.includes('deep-space')) state.unlockedThemes.unshift('deep-space');
     if (!state.unlockedSkins.includes('chevron')) state.unlockedSkins.unshift('chevron');
+    if (!state.unlockedPlanetSkins.includes('terrestrial')) state.unlockedPlanetSkins.unshift('terrestrial');
     if (!state.unlockedThemes.includes(state.equippedTheme)) state.equippedTheme = 'deep-space';
     if (!state.unlockedSkins.includes(state.equippedSkin)) state.equippedSkin = 'chevron';
+    if (!state.unlockedPlanetSkins.includes(state.equippedPlanetSkin)) state.equippedPlanetSkin = 'terrestrial';
     return state;
   } catch {
     return fallback;
@@ -323,8 +388,9 @@ export function getRankForXp(xp: number): RankDef {
   return current;
 }
 
-function syncCosmeticUnlocks(state: ProgressionState): void {
+function syncCosmeticUnlocks(state: ProgressionState, wonBotLevel = 0): void {
   const hasAch = (id: string) => state.unlockedAchievements.includes(id);
+  const achCount = state.unlockedAchievements.length;
 
   if (
     !state.unlockedThemes.includes('cyber-neon') &&
@@ -357,6 +423,25 @@ function syncCosmeticUnlocks(state: ProgressionState): void {
   ) {
     state.unlockedSkins.push('starwing');
   }
+
+  if (
+    !state.unlockedPlanetSkins.includes('cyber-grid') &&
+    (state.wins >= 2 || achCount >= 3)
+  ) {
+    state.unlockedPlanetSkins.push('cyber-grid');
+  }
+  if (
+    !state.unlockedPlanetSkins.includes('crystal-core') &&
+    (hasAch('beat-lv4') || wonBotLevel >= 4 || achCount >= 5)
+  ) {
+    state.unlockedPlanetSkins.push('crystal-core');
+  }
+  if (
+    !state.unlockedPlanetSkins.includes('dyson-ring') &&
+    (wonBotLevel >= 7 || achCount >= 8)
+  ) {
+    state.unlockedPlanetSkins.push('dyson-ring');
+  }
 }
 
 function grantAchievement(state: ProgressionState, id: string, newlyUnlocked: AchievementDef[]): number {
@@ -368,6 +453,14 @@ function grantAchievement(state: ProgressionState, id: string, newlyUnlocked: Ac
   return def.xpReward;
 }
 
+export function computePvECombatPower(
+  botLevel: number,
+  turns: number,
+  planetRatio = 0.5
+): number {
+  return Math.round(botLevel * 220 + Math.max(0, 200 - turns) * 4 + planetRatio * 120);
+}
+
 export function recordPvEMatch(input: PvEMatchInput): ProgressionUpdateResult {
   const state = loadProgression();
   const newlyUnlocked: AchievementDef[] = [];
@@ -376,6 +469,12 @@ export function recordPvEMatch(input: PvEMatchInput): ProgressionUpdateResult {
   if (input.won) {
     state.wins += 1;
     xpGained += 80 + (input.botLevel ?? 1) * 25;
+    const earnedPower = computePvECombatPower(
+      input.botLevel ?? 1,
+      input.turns,
+      input.finalPlanetShare ?? 0.5
+    );
+    state.pvePower = Math.max(state.pvePower, earnedPower);
     if (input.botId && !state.beatenBots.includes(input.botId)) {
       state.beatenBots.push(input.botId);
     }
@@ -421,7 +520,7 @@ export function recordPvEMatch(input: PvEMatchInput): ProgressionUpdateResult {
   }
 
   state.xp += xpGained;
-  syncCosmeticUnlocks(state);
+  syncCosmeticUnlocks(state, input.won ? (input.botLevel ?? 0) : 0);
   saveProgression(state);
 
   return { state, xpGained, newlyUnlocked };
@@ -482,6 +581,15 @@ export function equipFleetSkin(skinId: FleetSkinId): ProgressionState {
   const state = loadProgression();
   if (state.unlockedSkins.includes(skinId)) {
     state.equippedSkin = skinId;
+    saveProgression(state);
+  }
+  return state;
+}
+
+export function equipPlanetSkin(skinId: PlanetSkinId): ProgressionState {
+  const state = loadProgression();
+  if (state.unlockedPlanetSkins.includes(skinId)) {
+    state.equippedPlanetSkin = skinId;
     saveProgression(state);
   }
   return state;
