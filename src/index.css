@@ -1478,6 +1478,43 @@ footer a:hover {
   box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
+.wonder-pill.hazard-asteroid {
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.wonder-pill.hazard-hyperspace {
+  border-color: rgba(34, 211, 238, 0.55);
+  color: #a5f3fc;
+}
+
+.wonder-pill.hazard-blackhole {
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #fecdd3;
+}
+
+.spire-lore-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 6px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(10, 17, 32, 0.72);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.spire-lore-text {
+  color: var(--muted);
+}
+
+.spire-tip-text {
+  color: #bae6fd;
+  font-weight: 500;
+}
+
 .tactical-banner {
   position: absolute;
   left: 50%;

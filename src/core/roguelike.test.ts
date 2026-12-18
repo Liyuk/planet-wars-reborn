@@ -4,17 +4,21 @@ import {
   applyCommanderSkill,
   COMMANDER_SKILLS,
   createNewSpireRun,
+  createSpireBotView,
   DAILY_MUTATORS,
   ENERGY_PER_TURN,
   FINAL_BOSS_BOT_IDS,
   getDailyChallenge,
+  getSpireRouteInfo,
   INITIAL_ENERGY,
   initStageBattle,
   MAX_SPIRE_STAGE,
   RELICS,
   rollRelicDraft,
+  segmentIntersectsCircle,
   SPIRE_STAGES,
   stepRoguelikeTurn,
+  stepSpireTurn,
   SUPERNOVA_COUNTDOWN,
   type RelicArchetype,
   type RoguelikeBattleState,
@@ -391,6 +395,138 @@ describe('roguelike core', () => {
       expect(draft1).toEqual(draft2);
       expect(draft1).toHaveLength(3);
       expect(draft1.some((r) => r.id === 'warp-core' || r.id === 'vanguard-fleet')).toBe(false);
+    });
+  });
+
+  describe('spire topology, hazards, and 20-floor lore', () => {
+    it('provides non-empty lore, loreEn, tip, and tipEn for all 20 stages', () => {
+      for (const stage of SPIRE_STAGES) {
+        expect(stage.lore.trim().length).toBeGreaterThan(0);
+        expect(stage.loreEn.trim().length).toBeGreaterThan(0);
+        expect(stage.tip.trim().length).toBeGreaterThan(0);
+        expect(stage.tipEn.trim().length).toBeGreaterThan(0);
+      }
+    });
+
+    it('Act I-II have no hazards, Act III has asteroidBelt (+ hyperspace in 13-15), Act IV has blackHole & hyperspaceLanes with no planet inside blackHole', () => {
+      for (let s = 1; s <= 10; s++) {
+        const b = initStageBattle(s, [], 1000 + s);
+        expect(b.topology?.blackHole).toBeUndefined();
+        expect(b.topology?.asteroidBelt).toBeUndefined();
+        expect(b.topology?.hyperspaceLanes ?? []).toHaveLength(0);
+      }
+
+      for (let s = 11; s <= 15; s++) {
+        const b = initStageBattle(s, [], 2000 + s);
+        expect(b.topology?.blackHole).toBeUndefined();
+        expect(b.topology?.asteroidBelt).toBeDefined();
+        expect(b.topology?.asteroidBelt?.delayTurns).toBe(2);
+        expect(b.topology?.asteroidBelt?.attritionRate).toBe(0.1);
+        if (s <= 12) {
+          expect(b.topology?.hyperspaceLanes).toHaveLength(0);
+        } else {
+          expect(b.topology?.hyperspaceLanes).toHaveLength(1);
+          const lane = b.topology!.hyperspaceLanes[0];
+          expect(b.game.planets[lane.fromId].owner).toBe(0);
+          expect(b.game.planets[lane.toId].owner).toBe(0);
+        }
+      }
+
+      for (let s = 16; s <= 20; s++) {
+        const b = initStageBattle(s, [], 3000 + s);
+        const bh = b.topology?.blackHole;
+        expect(bh).toBeDefined();
+        expect(b.topology?.asteroidBelt).toBeUndefined();
+        expect(b.topology!.hyperspaceLanes.length).toBeGreaterThanOrEqual(1);
+        expect(b.topology!.hyperspaceLanes.length).toBeLessThanOrEqual(2);
+
+        for (const p of b.game.planets) {
+          const dist = Math.hypot(p.x - bh!.cx, p.y - bh!.cy);
+          expect(dist).toBeGreaterThan(bh!.radius);
+        }
+      }
+    });
+
+    it('segmentIntersectsCircle detects intersections accurately', () => {
+      expect(segmentIntersectsCircle(0, 0, 10, 0, 5, 1, 2)).toBe(true);
+      expect(segmentIntersectsCircle(0, 0, 10, 0, 5, 3, 2)).toBe(false);
+      expect(segmentIntersectsCircle(0, 0, 2, 0, 5, 0, 2)).toBe(false);
+    });
+
+    it('createSpireBotView returns Infinity across a black hole', () => {
+      const battle = initStageBattle(16, [], 4242);
+      const bh = battle.topology!.blackHole!;
+      const p0 = battle.game.planets[0];
+      const p1 = battle.game.planets[1];
+      // Place p0 and p1 on opposite sides of the black hole
+      p0.x = bh.cx - bh.radius - 2;
+      p0.y = bh.cy;
+      p1.x = bh.cx + bh.radius + 2;
+      p1.y = bh.cy;
+
+      const view = createSpireBotView(battle, 1);
+      expect(view.distance(p0.id, p1.id)).toBe(Infinity);
+      expect(getSpireRouteInfo(battle, p0.id, p1.id).blocked).toBe(true);
+    });
+
+    it('stepSpireTurn rejects blocked orders and applies hyperspace speed-up & asteroid delay/attrition', () => {
+      // 1. Blocked order by black hole
+      const bhBattle = initStageBattle(16, [], 5001);
+      const bh = bhBattle.topology!.blackHole!;
+      const p1Home = bhBattle.game.planets.find((p) => p.owner === 1)!;
+      const target = bhBattle.game.planets.find((p) => p.id !== p1Home.id)!;
+      p1Home.x = bh.cx - bh.radius - 2;
+      p1Home.y = bh.cy;
+      target.x = bh.cx + bh.radius + 2;
+      target.y = bh.cy;
+      const initialShips = p1Home.ships;
+
+      const afterBlocked = stepSpireTurn(
+        bhBattle,
+        [{ sourceId: p1Home.id, destinationId: target.id, ships: 20 }],
+        []
+      );
+      expect(afterBlocked.game.fleets).toHaveLength(0);
+      expect(afterBlocked.game.planets[p1Home.id].ships).toBe(initialShips + p1Home.growthRate);
+
+      // 2. Hyperspace lane halves flight time (min 1)
+      const laneBattle = initStageBattle(13, [], 5002);
+      const lane = laneBattle.topology!.hyperspaceLanes[0];
+      const laneSrc = laneBattle.game.planets[lane.fromId];
+      const laneDst = laneBattle.game.planets[lane.toId];
+      laneSrc.owner = 1;
+      laneSrc.ships = 50;
+      const baseDist = planetDistance(laneSrc, laneDst);
+      // Ensure route doesn't accidentally hit asteroid belt for this isolated check
+      laneBattle.topology = { hyperspaceLanes: [lane] };
+
+      const afterLane = stepSpireTurn(
+        laneBattle,
+        [{ sourceId: laneSrc.id, destinationId: laneDst.id, ships: 20 }],
+        []
+      );
+      expect(afterLane.game.fleets).toHaveLength(1);
+      expect(afterLane.game.fleets[0].totalTurns).toBe(Math.max(1, Math.ceil(baseDist / 2)));
+
+      // 3. Asteroid belt adds +2T delay and 10% attrition
+      const astBattle = initStageBattle(11, [], 5003);
+      const belt = astBattle.topology!.asteroidBelt!;
+      const astSrc = astBattle.game.planets.find((p) => p.owner === 1)!;
+      const astDst = astBattle.game.planets.find((p) => p.id !== astSrc.id)!;
+      astSrc.x = belt.cx - belt.radius - 2;
+      astSrc.y = belt.cy;
+      astDst.x = belt.cx + belt.radius + 2;
+      astDst.y = belt.cy;
+      const astDist = planetDistance(astSrc, astDst);
+
+      const afterAst = stepSpireTurn(
+        astBattle,
+        [{ sourceId: astSrc.id, destinationId: astDst.id, ships: 30 }],
+        []
+      );
+      expect(afterAst.game.fleets).toHaveLength(1);
+      expect(afterAst.game.fleets[0].totalTurns).toBe(astDist + 2);
+      expect(afterAst.game.fleets[0].ships).toBe(27);
     });
   });
 });

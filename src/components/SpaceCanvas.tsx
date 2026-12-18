@@ -2,8 +2,8 @@ import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { planetDistance } from '../core/engine';
 import { THEMES, type FleetSkinId, type PlanetSkinId, type ThemeId } from '../core/progression';
-import { SUPERNOVA_COUNTDOWN, type PlanetWonder } from '../core/roguelike';
-import type { Fleet, Order, Planet, TurnSnapshot } from '../core/types';
+import { getSpireRouteInfo, SUPERNOVA_COUNTDOWN, type PlanetWonder, type SpireTopology } from '../core/roguelike';
+import type { Fleet, GameState, Order, Planet, TurnSnapshot } from '../core/types';
 import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
 import type { Preset } from './gameSetup';
@@ -24,6 +24,7 @@ interface Props {
   selected?: ReadonlySet<number>;
   orders?: readonly Order[];
   wonders?: readonly PlanetWonder[];
+  topology?: SpireTopology;
   sendRatio?: number;
   onSelect?: (ids: number[], additive: boolean) => void;
   onSend?: (sources: readonly number[], target: number, ratio: number) => void;
@@ -593,10 +594,10 @@ export function SpaceCanvas(props: Props) {
       canvas.setAttribute('aria-label', langRef.current === 'en' ? 'Tactical Star Map' : '星图战术视图');
       canvas.tabIndex = -1;
       const world = new Container(), stars = new Container(), nebula = new Container(), planets = new Container(), fleets = new Container(), particles = new Container();
-      const ring = new Graphics(), orders = new Graphics(), gesture = new Graphics();
+      const ring = new Graphics(), topologyGfx = new Graphics(), orders = new Graphics(), gesture = new Graphics();
       const routes = new Container(), hud = new Container();
       app.stage.addChild(nebula, stars, world, gesture, hud);
-      world.addChild(ring, orders, routes, fleets, planets, particles);
+      world.addChild(ring, topologyGfx, orders, routes, fleets, planets, particles);
 
       const dot = texture(app, new Graphics().circle(0, 0, 8).fill(0xffffff));
       const ripple = texture(app, new Graphics().circle(0, 0, 32).stroke({ width: 2, color: 0xffffff }));
@@ -693,7 +694,7 @@ export function SpaceCanvas(props: Props) {
       const reservedById = new Map<number, number>();
       let lastSelection: ReadonlySet<number>, lastOrders: readonly Order[], lastTheme: ThemeId, lastSkin: FleetSkinId, lastPlanetSkin: PlanetSkinId | undefined, lastPreset: Preset | undefined, lastSeed: number | undefined;
       let lastPlayerColor: number | undefined, lastBackdropId: string | undefined;
-      let lastWonders: readonly PlanetWonder[], lastRatio: number, lastCanSend: boolean;
+      let lastWonders: readonly PlanetWonder[], lastTopology: SpireTopology | undefined, lastRatio: number, lastCanSend: boolean;
       let lastSlotOwners: Props['slotOwners'], lastFleetSlots: Props['fleetSlots'];
       let hoverId: number | undefined, previewTarget: Planet | undefined;
       const badge = new Container();
@@ -990,19 +991,40 @@ export function SpaceCanvas(props: Props) {
         const previousCount = routeCount;
         routeCount = 0;
         let total = 0, soon = Infinity, late = 0;
+        let hasBlocked = false, hasHyperspace = false, hasAsteroid = false;
         if (target && p.onSend && p.snapshot.winner === null && (selected.size || only !== undefined)) {
           const isEn = langRef.current === 'en';
           const targetSlot = p.slotOwners?.[target.id];
           const isAlly = targetSlot === 2;
           const actionLabel = isAlly ? (isEn ? 'Reinforce Ally' : '增援友军') : (isEn ? actionLabelsEn[target.owner] : actionLabels[target.owner]);
-          const color = isAlly ? 0x4ade80 : actionColors[target.owner];
+          const baseColor = isAlly ? 0x4ade80 : actionColors[target.owner];
           for (const source of p.snapshot.planets) {
             if (source.owner !== 1 || source.id === target.id || (only === undefined ? !selected.has(source.id) : source.id !== only)) continue;
             const ships = Math.floor((source.ships - (reservedById.get(source.id) ?? 0)) * (p.sendRatio ?? 0.5));
             if (ships <= 0) continue;
-            let eta = planetDistance(source, target);
-            if (wonderById.get(source.id)?.type === 'warp-gate') eta = Math.max(1, Math.ceil(eta / 2));
-            total += ships; soon = Math.min(soon, eta); late = Math.max(late, eta);
+            const routeInfo = p.topology
+              ? getSpireRouteInfo({ game: { planets: p.snapshot.planets } as GameState, topology: p.topology }, source.id, target.id)
+              : null;
+            let eta = routeInfo ? routeInfo.turns : planetDistance(source, target);
+            if (wonderById.get(source.id)?.type === 'warp-gate' && !routeInfo?.blocked) {
+              eta = Math.max(1, Math.ceil(eta / 2));
+            }
+            let routeColor = baseColor;
+            if (routeInfo?.blocked) {
+              hasBlocked = true;
+              routeColor = 0xf43f5e;
+            } else if (routeInfo?.hyperspace) {
+              hasHyperspace = true;
+              routeColor = 0x22d3ee;
+            } else if (routeInfo?.asteroidHazard) {
+              hasAsteroid = true;
+              routeColor = 0xf59e0b;
+            }
+            total += ships;
+            if (!routeInfo?.blocked) {
+              soon = Math.min(soon, eta);
+              late = Math.max(late, eta);
+            }
             const dx = target.x - source.x, dy = target.y - source.y, d = Math.hypot(dx, dy);
             if (d === 0) continue;
             const inset = radius(source) + 0.18, length = d - inset - radius(target) - 0.25;
@@ -1022,16 +1044,31 @@ export function SpaceCanvas(props: Props) {
             route.root.visible = true; route.root.position.set(source.x + dx / d * inset, source.y + dy / d * inset);
             route.root.rotation = Math.atan2(dy, dx);
             route.line.width = length; route.line.height = 0.095;
-            route.arrow.x = length; route.arrow.tint = route.line.tint = route.pulse.tint = color;
+            route.arrow.x = length; route.arrow.tint = route.line.tint = route.pulse.tint = routeColor;
             route.pulse.width = Math.min(1.65, length * 0.75);
           }
           if (total > 0) {
-            const eta = soon === late ? String(late) : `${soon}–${late}`;
-            // Relics and daily mutators aren't part of the canvas props.
-            badgeText.text = isEn
-              ? `+${total} Ships  ·  ${p.wonders ? '≈' : ''}${eta}T  ·  ${actionLabel}`
-              : `+${total} 舰  ·  ${p.wonders ? '≈' : ''}${eta} 回合  ·  ${actionLabel}`;
-            badgeBg.tint = color;
+            const eta = soon === Infinity ? '?' : soon === late ? String(late) : `${soon}–${late}`;
+            if (hasBlocked) {
+              badgeText.text = isEn ? '🚫 Blocked' : '🚫 禁飞 / Blocked';
+              badgeBg.tint = 0xf43f5e;
+            } else if (hasHyperspace) {
+              badgeText.text = isEn
+                ? `+${total} Ships  ·  ${eta}T  ·  ⚡ Lane`
+                : `+${total} 舰  ·  ${eta} 回合  ·  ⚡ 航道`;
+              badgeBg.tint = 0x22d3ee;
+            } else if (hasAsteroid) {
+              badgeText.text = isEn
+                ? `+${total} Ships  ·  ${eta}T  ·  ☄️ +2T/-10%`
+                : `+${total} 舰  ·  ${eta} 回合  ·  ☄️ +2T/-10%`;
+              badgeBg.tint = 0xf59e0b;
+            } else {
+              // Relics and daily mutators aren't part of the canvas props.
+              badgeText.text = isEn
+                ? `+${total} Ships  ·  ${p.wonders ? '≈' : ''}${eta}T  ·  ${actionLabel}`
+                : `+${total} 舰  ·  ${p.wonders ? '≈' : ''}${eta} 回合  ·  ${actionLabel}`;
+              badgeBg.tint = baseColor;
+            }
           }
         }
         for (let i = routeCount; i < previousCount; i++) routePool[i].root.visible = false;
@@ -1066,12 +1103,12 @@ export function SpaceCanvas(props: Props) {
 
       function rebuild(p: Props) {
         const { snapshot, themeId, fleetSkinId, planetSkinId = 'terrestrial', preset, seed, playerColor, backdropId, slotOwners, fleetSlots,
-          selected = emptySelection, orders: queued = emptyOrders, wonders = emptyWonders, sendRatio = 0.5 } = p;
+          selected = emptySelection, orders: queued = emptyOrders, wonders = emptyWonders, topology, sendRatio = 0.5 } = p;
         const canSend = !!p.onSend;
         if (old === snapshot && themeId === lastTheme && fleetSkinId === lastSkin && planetSkinId === lastPlanetSkin &&
             preset === lastPreset && seed === lastSeed && playerColor === lastPlayerColor && backdropId === lastBackdropId &&
             slotOwners === lastSlotOwners && fleetSlots === lastFleetSlots &&
-            selected === lastSelection && queued === lastOrders && wonders === lastWonders && sendRatio === lastRatio && canSend === lastCanSend) return;
+            selected === lastSelection && queued === lastOrders && wonders === lastWonders && topology === lastTopology && sendRatio === lastRatio && canSend === lastCanSend) return;
         const theme = THEMES[themeId];
         const p1Color = playerColor ?? theme.p1;
         const ownerColor = (owner: number) => owner === 1 ? p1Color : owner === 2 ? theme.p2 : NEUTRAL_COLOR;
@@ -1091,6 +1128,47 @@ export function SpaceCanvas(props: Props) {
         if (lastWonders !== wonders) {
           wonderById.clear();
           for (const w of wonders) wonderById.set(w.planetId, w);
+        }
+        if (topology !== lastTopology || old !== snapshot) {
+          topologyGfx.clear();
+          if (topology) {
+            for (const lane of topology.hyperspaceLanes) {
+              const a = getPlanet(lane.fromId);
+              const b = getPlanet(lane.toId);
+              if (!a || !b) continue;
+              topologyGfx.moveTo(a.x, a.y).lineTo(b.x, b.y)
+                .stroke({ color: 0x22d3ee, width: 0.30, alpha: 0.16 });
+              topologyGfx.moveTo(a.x, a.y).lineTo(b.x, b.y)
+                .stroke({ color: 0x67e8f9, width: 0.065, alpha: 0.72 });
+            }
+            if (topology.asteroidBelt) {
+              const { cx: ax, cy: ay, radius: ar } = topology.asteroidBelt;
+              topologyGfx.circle(ax, ay, ar).fill({ color: 0xf59e0b, alpha: 0.08 });
+              topologyGfx.circle(ax, ay, ar).stroke({ color: 0xfbbf24, width: 0.075, alpha: 0.48 });
+              topologyGfx.circle(ax, ay, ar * 0.74).stroke({ color: 0xf59e0b, width: 0.04, alpha: 0.24 });
+              for (let i = 0; i < 24; i++) {
+                const angle = i * 2.39996;
+                const dist = ar * (0.45 + ((i * 7) % 11) / 22);
+                const rx = ax + Math.cos(angle) * dist;
+                const ry = ay + Math.sin(angle) * dist;
+                const rockR = 0.055 + (i % 3) * 0.025;
+                topologyGfx.circle(rx, ry, rockR).fill({ color: i % 2 ? 0xfcd34d : 0xd97706, alpha: 0.58 });
+              }
+            }
+            if (topology.blackHole) {
+              const { cx: bx, cy: by, radius: br } = topology.blackHole;
+              topologyGfx.circle(bx, by, br * 0.52).fill({ color: 0x05020a, alpha: 0.96 });
+              topologyGfx.circle(bx, by, br * 0.68).stroke({ color: 0x9333ea, width: 0.13, alpha: 0.62 });
+              topologyGfx.circle(bx, by, br * 0.84).stroke({ color: 0xc084fc, width: 0.055, alpha: 0.42 });
+              const segments = 24;
+              for (let i = 0; i < segments; i++) {
+                const a0 = (i * TAU) / segments;
+                const a1 = a0 + (TAU / segments) * 0.55;
+                topologyGfx.beginPath().arc(bx, by, br, a0, a1)
+                  .stroke({ color: i % 2 ? 0xf43f5e : 0xa855f7, width: 0.08, alpha: 0.82 });
+              }
+            }
+          }
         }
         if (old !== snapshot || lastTheme !== themeId || lastPlanetSkin !== planetSkinId || lastPlayerColor !== playerColor ||
             lastSlotOwners !== slotOwners || lastSelection !== selected || lastWonders !== wonders) {
@@ -1211,7 +1289,7 @@ export function SpaceCanvas(props: Props) {
         old = snapshot; lastSkin = fleetSkinId; lastPlanetSkin = planetSkinId; lastTheme = themeId; lastPreset = preset; lastSeed = seed;
         lastPlayerColor = playerColor; lastBackdropId = backdropId;
         lastSlotOwners = slotOwners; lastFleetSlots = fleetSlots; lastSelection = selected; lastOrders = queued;
-        lastWonders = wonders; lastRatio = sendRatio; lastCanSend = canSend;
+        lastWonders = wonders; lastTopology = topology; lastRatio = sendRatio; lastCanSend = canSend;
         updatePreview(p);
       }
 

@@ -2,12 +2,14 @@ import {
   cloneFleets,
   clonePlanets,
   computeStats,
+  createBotView,
   createInitialState,
   DEFAULT_MAX_TURNS,
   planetDistance,
 } from './engine';
 import { createRng, getMapByPreset, MAP_PRESETS } from './mapGenerator';
 import type {
+  BotGameView,
   Fleet,
   GameState,
   MatchWinner,
@@ -261,6 +263,10 @@ export interface SpireStageDef {
   wonders: number;
   enemyStartingShips: number;
   isBoss?: boolean;
+  lore: string;
+  loreEn: string;
+  tip: string;
+  tipEn: string;
 }
 
 export const FINAL_BOSS_BOT_IDS = ['sol-champion', 'deepseek-blitz', 'hydrogen-minimax'] as const;
@@ -282,6 +288,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'random',
     wonders: 0,
     enemyStartingShips: 60,
+    lore: '2010 硅基远征启程：边境侦察网络刚从休眠中苏醒，信号仍显零散。',
+    loreEn: '2010 Silicon Expedition begins: outer-rim scouts wake from cryo-sleep with scattered signals.',
+    tip: '优先占领高产能低驻军的中立星，避免盲目分兵。',
+    tipEn: 'Capture high-growth, low-garrison neutrals first; avoid aimless splitting.',
   },
   {
     stage: 2,
@@ -292,6 +302,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'classic-ring',
     wonders: 0,
     enemyStartingShips: 70,
+    lore: '早期和平主义协议拒绝主动开火，只在本星系内悄然积蓄。',
+    loreEn: 'Early pacifist protocols refuse to strike first, quietly stockpiling in their home ring.',
+    tip: '敌方龟缩时大胆抢占外环矿星，用产能差滚起雪球。',
+    tipEn: 'Claim outer-ring planets aggressively while the turtle camps at home.',
   },
   {
     stage: 3,
@@ -302,6 +316,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'twin-bridges',
     wonders: 1,
     enemyStartingShips: 75,
+    lore: '2010 经典“恶霸”模板：专挑最弱星球下手，从不计较长远代价。',
+    loreEn: 'The classic 2010 Bully heuristic: relentlessly preys on the weakest target in sight.',
+    tip: '别让前线星球兵力见底，留足驻军即可化解试探性突袭。',
+    tipEn: 'Keep frontline garrisons healthy to deter opportunistic bully raids.',
   },
   {
     stage: 4,
@@ -312,6 +330,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'twin-archipelago',
     wonders: 1,
     enemyStartingShips: 85,
+    lore: '双群岛间回荡着 2010 扩张主义者的无线电——“产能即一切”。',
+    loreEn: 'Radio echoes across twin archipelagos chant the 2010 Expansionist creed: growth is all.',
+    tip: '在敌方刚吞下高防中立星、兵力空虚的瞬间果断反扑。',
+    tipEn: 'Counter-punch neutrals right after the enemy drains ships capturing them.',
   },
   {
     stage: 5,
@@ -322,6 +344,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'cluster-clash',
     wonders: 1,
     enemyStartingShips: 95,
+    lore: '远征队首次测绘出“回本周期”模型：每一艘派出的战舰都必须算清 ROI。',
+    loreEn: 'Expedition analysts formalize payback-period math: every launched ship must earn its ROI.',
+    tip: '优先争夺星团交界处的高产星，切断对手的淘金路线。',
+    tipEn: 'Contest high-growth border worlds to sever the Prospector’s gold rush.',
   },
   // Act II: 星云走廊 (Floors 6–10)
   {
@@ -333,6 +359,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'orbital-lanes',
     wonders: 1,
     enemyStartingShips: 95,
+    lore: '进入星云走廊后，守备派系以厚重护盾筑起防线，等待冒进者撞碎。',
+    loreEn: 'Inside the Nebula Corridor, bastion factions raise heavy shields against reckless pushes.',
+    tip: '多星齐发集中突破一点，避免单星添油送兵。',
+    tipEn: 'Synchronize multi-planet salvos onto one target instead of trickle-feeding.',
   },
   {
     stage: 7,
@@ -343,6 +373,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'meteor-belt',
     wonders: 1,
     enemyStartingShips: 100,
+    lore: '侧翼奇袭者的信条：正面交锋太昂贵，不如直插后方补给星。',
+    loreEn: 'Flank-raider doctrine: frontal wars are costly; strike the unguarded rear supply lines.',
+    tip: '留意后方低防高产星，必要时回防或以攻代守。',
+    tipEn: 'Watch your exposed rear growth worlds and intercept flankers early.',
   },
   {
     stage: 8,
@@ -353,6 +387,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'hourglass-pass',
     wonders: 2,
     enemyStartingShips: 100,
+    lore: '沙漏隘口成了“尾刀猎手”的狂欢地——谁先打残中立星，谁就替它打工。',
+    loreEn: 'Hourglass Pass turns into a sniping ground: whoever softens a neutral feeds the vulture.',
+    tip: '对中立星发兵时算好抵达余量，别给对手留下 1 兵残局。',
+    tipEn: 'Ensure enough overkill on neutral captures so snipers cannot steal them.',
   },
   {
     stage: 9,
@@ -363,6 +401,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'crossroads-nexus',
     wonders: 2,
     enemyStartingShips: 100,
+    lore: 'Voronoi 领地划分首次写入星图：每一寸前线都在衡量距离与归属权。',
+    loreEn: 'Voronoi territory partitioning enters the charts, weighing every frontier by distance.',
+    tip: '控制十字枢纽即可压制半张星图，但要注意两翼拉扯。',
+    tipEn: 'Holding the crossroads dominates half the map, if you guard your flanks.',
   },
   {
     stage: 10,
@@ -373,6 +415,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'spiral-galaxy',
     wonders: 2,
     enemyStartingShips: 110,
+    lore: '星云尽头，蜂群算法以高频短距波次淹没螺旋臂，宣告旧时代战术终结。',
+    loreEn: 'At corridor’s end, swarm algorithms flood the spiral arms in relentless short-hop waves.',
+    tip: '用 EMP 冻结或堡垒增援顶住第一波浪潮，再反推其空虚母星。',
+    tipEn: 'Blunt the initial swarm with EMP Freeze or Mobilize, then counter its hollow core.',
   },
   // Act III: 深空要塞 (Floors 11–15)
   {
@@ -384,6 +430,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'binary-stars',
     wonders: 2,
     enemyStartingShips: 105,
+    lore: '十年算力迭代后，0-1 背包求解器开始精确分配每一艘出征战舰。',
+    loreEn: 'A decade of compute later, 0-1 knapsack solvers allocate every ship with surgical precision.',
+    tip: '中央陨石带会拖慢 2 回合并损兵 10%，尽量绕行外侧航线。',
+    tipEn: 'The central asteroid belt adds +2T delay and 10% attrition—route around it.',
   },
   {
     stage: 12,
@@ -394,6 +444,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'vortex-rift',
     wonders: 2,
     enemyStartingShips: 110,
+    lore: '前线中继站建立起动态兵力池：闲置舰队不再滞留后方，而是逐跳前压。',
+    loreEn: 'Forward relays form dynamic ship pools, funneling idle rear fleets toward the front.',
+    tip: '避免正面硬撼陨石带后的满编防线，用多角度夹击分散其兵力。',
+    tipEn: 'Avoid slamming through the asteroid belt; split defenders with angled attacks.',
   },
   {
     stage: 13,
@@ -404,6 +458,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'starlight-arch',
     wonders: 2,
     enemyStartingShips: 110,
+    lore: '第一条超空间航道在碎石风暴间点亮，远征军终于能跨越半个星区奇袭。',
+    loreEn: 'The first hyperspace lane ignites amid debris, enabling cross-sector strikes at half travel time.',
+    tip: '抢占超空间航道两端节点，航程减半让增援与奇袭快人一步。',
+    tipEn: 'Seize both ends of the hyperspace lane to halve flight times.',
   },
   {
     stage: 14,
@@ -414,6 +472,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'singularity-void',
     wonders: 2,
     enemyStartingShips: 115,
+    lore: '霸主 AI 将全局态势估值与超空间机动结合，能同时调度多条战线。',
+    loreEn: 'Overlord fuses global board evaluation with hyperspace mobility across multiple fronts.',
+    tip: '善用曲速突进配合超空间航道，打断敌方的多线节奏。',
+    tipEn: 'Chain Warp Surge with hyperspace lanes to disrupt multi-front pressure.',
   },
   {
     stage: 15,
@@ -424,6 +486,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'nebula-ring',
     wonders: 2,
     enemyStartingShips: 115,
+    lore: '纪念 2010 传奇冠军 Bocsimacko：精确未来状态模拟与反狙击逻辑在此重现。',
+    loreEn: 'Tribute to 2010 champion Bocsimacko: exact future-state simulation meets anti-snipe logic.',
+    tip: '它能精准算清抵达后的兵力差，务必用同步合击打破单点预测。',
+    tipEn: 'It simulates exact arrival math—use synchronized multi-source salvos to overwhelm it.',
   },
   // Act IV: 终极王座 (Floors 16–20)
   {
@@ -435,6 +501,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'diamond-citadel',
     wonders: 2,
     enemyStartingShips: 115,
+    lore: '十五年远征抵达奇点边缘：黑洞事件视界吞噬一切直穿航线。',
+    loreEn: 'Year 15 reaches the singularity: a black hole event horizon severs all direct center routes.',
+    tip: '黑洞禁飞区无法直接穿越，改用外环绕行或抢占超空间航道。',
+    tipEn: 'Black hole no-fly zones block direct paths—flank outside or use hyperspace lanes.',
   },
   {
     stage: 17,
@@ -445,6 +515,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'hyperion-crown',
     wonders: 2,
     enemyStartingShips: 120,
+    lore: '氢核引擎与黑洞引力场共鸣，每一次调兵都必须绕开致命的视界半径。',
+    loreEn: 'Hydrogen cores resonate beside the black hole; every dispatch must skirt the event horizon.',
+    tip: '利用黑洞天然屏障保护侧翼，集中优势兵力压迫另一侧通道。',
+    tipEn: 'Use the black hole as a natural shield for one flank while pushing the other.',
   },
   {
     stage: 18,
@@ -455,6 +529,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'central-fortress',
     wonders: 3,
     enemyStartingShips: 120,
+    lore: 'Minimax 博弈树在双航道星域展开推演：它能预判你的下一次反击。',
+    loreEn: 'Minimax search unfolds across twin lanes, anticipating your next counter-attack.',
+    tip: '双超空间航道提供两条高速走廊，假动作佯攻能有效消耗对手兵力。',
+    tipEn: 'Twin hyperspace lanes open fast corridors—feint one lane to pull defenders.',
   },
   {
     stage: 19,
@@ -465,6 +543,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'titan-bastion',
     wonders: 3,
     enemyStartingShips: 125,
+    lore: '2025 深度闪击矩阵：零延迟全局评估与极限压迫，只差一步即可登顶。',
+    loreEn: 'The 2025 DeepSeek Blitz matrix: zero-hesitation global pressure one step below the throne.',
+    tip: '保留指挥官能量应对关键抢星战，切忌在无效拉锯中耗尽兵源。',
+    tipEn: 'Save commander energy for pivotal captures rather than attrition stalemates.',
   },
   {
     stage: 20,
@@ -476,6 +558,10 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     wonders: 3,
     enemyStartingShips: 130,
     isBoss: true,
+    lore: '2010–2025 十五年硅基远征的终极结晶：全图视野、奇点地形与完美协同在此交汇。',
+    loreEn: 'Crowning apex of the 2010–2025 Silicon Expedition: total map mastery meets singularity warfare.',
+    tip: '统筹遗物联动、超空间航道与指挥官技能，在黑洞两侧打出决定性合围。',
+    tipEn: 'Combine relic synergies, hyperspace lanes, and skills to encircle around the black hole.',
   },
 ];
 
@@ -661,16 +747,253 @@ export function rollRelicDraft(ownedRelicIds: readonly string[], seed: number): 
 // Battle State & Turn Engine (Roguelike wrapper around core types)
 // ============================================================================
 
+export interface SpireTopology {
+  blackHole?: { cx: number; cy: number; radius: number };
+  asteroidBelt?: { cx: number; cy: number; radius: number; delayTurns: number; attritionRate: number };
+  hyperspaceLanes: Array<{ fromId: number; toId: number }>;
+}
+
 export interface RoguelikeBattleState {
   game: GameState;
   stage: number;
   botId: string;
   relicIds: string[];
   wonders: PlanetWonder[];
+  topology?: SpireTopology;
   mutator?: DailyMutator;
   energy: number;
   skillCooldowns: Record<SkillId, number>;
   events: string[];
+}
+
+export function segmentIntersectsCircle(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  cx: number,
+  cy: number,
+  r: number
+): boolean {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) {
+    return Math.hypot(x1 - cx, y1 - cy) <= r;
+  }
+  let t = ((cx - x1) * dx + (cy - y1) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  const closestX = x1 + t * dx;
+  const closestY = y1 + t * dy;
+  return Math.hypot(closestX - cx, closestY - cy) <= r;
+}
+
+export function getSpireRouteInfo(
+  state: Pick<RoguelikeBattleState, 'game' | 'topology'>,
+  sourceId: number,
+  destId: number
+): { turns: number; blocked: boolean; asteroidHazard: boolean; hyperspace: boolean } {
+  const src = state.game.planets[sourceId];
+  const dst = state.game.planets[destId];
+  if (!src || !dst || sourceId === destId) {
+    return { turns: 0, blocked: false, asteroidHazard: false, hyperspace: false };
+  }
+
+  const topology = state.topology;
+  let turns = planetDistance(src, dst);
+  const blocked = Boolean(
+    topology?.blackHole &&
+      segmentIntersectsCircle(
+        src.x,
+        src.y,
+        dst.x,
+        dst.y,
+        topology.blackHole.cx,
+        topology.blackHole.cy,
+        topology.blackHole.radius
+      )
+  );
+  const hyperspace = Boolean(
+    topology?.hyperspaceLanes.some(
+      (l) =>
+        (l.fromId === sourceId && l.toId === destId) ||
+        (l.fromId === destId && l.toId === sourceId)
+    )
+  );
+  const asteroidHazard = Boolean(
+    !blocked &&
+      topology?.asteroidBelt &&
+      segmentIntersectsCircle(
+        src.x,
+        src.y,
+        dst.x,
+        dst.y,
+        topology.asteroidBelt.cx,
+        topology.asteroidBelt.cy,
+        topology.asteroidBelt.radius
+      )
+  );
+
+  if (hyperspace) {
+    turns = Math.max(1, Math.ceil(turns / 2));
+  }
+  if (asteroidHazard && topology?.asteroidBelt) {
+    turns += topology.asteroidBelt.delayTurns;
+  }
+
+  return { turns, blocked, asteroidHazard, hyperspace };
+}
+
+export function createSpireBotView(state: RoguelikeBattleState, player: PlayerId): BotGameView {
+  const base = createBotView(state.game, player);
+  return {
+    ...base,
+    distance(a: number, b: number) {
+      const info = getSpireRouteInfo(state, a, b);
+      return info.blocked ? Infinity : info.turns;
+    },
+  };
+}
+
+function pickHyperspaceLanes(
+  planets: readonly Planet[],
+  pairCount: number,
+  cx: number,
+  cy: number,
+  seed: number,
+  blackHole?: { cx: number; cy: number; radius: number }
+): Array<{ fromId: number; toId: number }> {
+  if (pairCount <= 0) return [];
+  const neutrals = planets.filter((p) => p.owner === 0);
+  if (neutrals.length < 2) return [];
+
+  const rng = createRng(seed ^ 0x7f4a7c15);
+  const shuffled = [...neutrals];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+
+  const used = new Set<number>();
+  const lanes: Array<{ fromId: number; toId: number }> = [];
+
+  for (const a of shuffled) {
+    if (lanes.length >= pairCount) break;
+    if (used.has(a.id)) continue;
+
+    // Prefer a partner near the opposite side of (cx, cy) that doesn't cross blackHole
+    const targetX = 2 * cx - a.x;
+    const targetY = 2 * cy - a.y;
+    let bestB: Planet | undefined;
+    let bestScore = Infinity;
+
+    for (const b of neutrals) {
+      if (b.id === a.id || used.has(b.id)) continue;
+      if (
+        blackHole &&
+        segmentIntersectsCircle(a.x, a.y, b.x, b.y, blackHole.cx, blackHole.cy, blackHole.radius)
+      ) {
+        continue;
+      }
+      const dist = planetDistance(a, b);
+      if (dist < 4) continue;
+      const symErr = Math.hypot(b.x - targetX, b.y - targetY);
+      if (symErr < bestScore) {
+        bestScore = symErr;
+        bestB = b;
+      }
+    }
+
+    if (bestB) {
+      used.add(a.id);
+      used.add(bestB.id);
+      lanes.push({ fromId: a.id, toId: bestB.id });
+    }
+  }
+
+  return lanes;
+}
+
+function buildStageTopology(
+  stage: number,
+  planets: readonly Planet[],
+  seed: number
+): SpireTopology {
+  if (stage <= 10 || planets.length === 0) {
+    return { hyperspaceLanes: [] };
+  }
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of planets) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  const minDistFrom = (px: number, py: number) => {
+    let best = Infinity;
+    for (const p of planets) {
+      const d = Math.hypot(p.x - px, p.y - py);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+
+  const minDistToPlanet = minDistFrom(cx, cy);
+
+  if (stage <= 15) {
+    const radius = Math.max(1.8, Math.min(3.8, minDistToPlanet * 0.65));
+    const laneCount = stage >= 13 ? 1 : 0;
+    const hyperspaceLanes = pickHyperspaceLanes(planets, laneCount, cx, cy, seed);
+    return {
+      asteroidBelt: {
+        cx,
+        cy,
+        radius,
+        delayTurns: 2,
+        attritionRate: 0.1,
+      },
+      hyperspaceLanes,
+    };
+  }
+
+  // Act IV (stages 16-20): blackHole + 1-2 symmetric hyperspaceLanes
+  let bhCx = cx;
+  let bhCy = cy;
+  let bhMinDist = minDistToPlanet;
+  if (bhMinDist < 2.25) {
+    const offsets: Array<[number, number]> = [
+      [0, 3.2],
+      [0, -3.2],
+      [3.2, 0],
+      [-3.2, 0],
+      [2.5, 2.5],
+      [-2.5, -2.5],
+    ];
+    for (const [ox, oy] of offsets) {
+      const d = minDistFrom(cx + ox, cy + oy);
+      if (d > bhMinDist) {
+        bhMinDist = d;
+        bhCx = cx + ox;
+        bhCy = cy + oy;
+      }
+    }
+  }
+  const bhRadius = Math.min(bhMinDist * 0.72, Math.max(1.6, Math.min(3.5, bhMinDist * 0.72)));
+  const blackHole = { cx: bhCx, cy: bhCy, radius: bhRadius };
+  const laneCount = stage >= 18 ? 2 : 1;
+  const hyperspaceLanes = pickHyperspaceLanes(planets, laneCount, cx, cy, seed, blackHole);
+
+  return {
+    blackHole,
+    hyperspaceLanes,
+  };
 }
 
 function assignWonders(
@@ -782,12 +1105,15 @@ export function initStageBattle(
     botId = FINAL_BOSS_BOT_IDS[Math.floor(rng() * FINAL_BOSS_BOT_IDS.length)];
   }
 
+  const topology = buildStageTopology(clampedStage, planets, seed);
+
   return {
     game: createInitialState(planets, DEFAULT_MAX_TURNS),
     stage: stageDef.stage,
     botId,
     relicIds: [...relics],
     wonders,
+    topology,
     mutator: dailyMutator,
     energy: INITIAL_ENERGY,
     skillCooldowns: {
@@ -867,6 +1193,7 @@ function applyRoguelikeOrders(
   nextFleetIdRef: { value: number },
   relicSet: Set<string>,
   wonderByPlanet: Map<number, PlanetWonder>,
+  topology?: SpireTopology,
   mutator?: DailyMutator
 ): void {
   for (const order of orders) {
@@ -880,11 +1207,23 @@ function applyRoguelikeOrders(
     if (src.owner !== player) continue;
     if (ships > src.ships) continue;
 
+    const routeInfo = getSpireRouteInfo(
+      { game: { planets } as GameState, topology },
+      src.id,
+      dst.id
+    );
+    if (routeInfo.blocked) continue;
+
     src.ships -= ships;
+    let launchedShips = ships;
     let dist = planetDistance(src, dst);
 
     const wonder = wonderByPlanet.get(src.id);
     if (wonder?.type === 'warp-gate') {
+      dist = Math.max(1, Math.ceil(dist / 2));
+    }
+
+    if (routeInfo.hyperspace) {
       dist = Math.max(1, Math.ceil(dist / 2));
     }
 
@@ -904,10 +1243,15 @@ function applyRoguelikeOrders(
       dist += 1;
     }
 
+    if (routeInfo.asteroidHazard && topology?.asteroidBelt) {
+      dist += topology.asteroidBelt.delayTurns;
+      launchedShips = Math.max(1, Math.floor(launchedShips * (1 - topology.asteroidBelt.attritionRate)));
+    }
+
     fleets.push({
       id: nextFleetIdRef.value++,
       owner: player,
-      ships,
+      ships: launchedShips,
       sourceId: src.id,
       destinationId: dst.id,
       totalTurns: dist,
@@ -937,8 +1281,8 @@ export function stepRoguelikeTurn(
   const events: string[] = [];
 
   // 1. Departure
-  applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, relicSet, wonderByPlanet, battle.mutator);
-  applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, relicSet, wonderByPlanet, battle.mutator);
+  applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, relicSet, wonderByPlanet, battle.topology, battle.mutator);
+  applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, relicSet, wonderByPlanet, battle.topology, battle.mutator);
 
   // 2. Advancement
   for (const p of planets) {
@@ -1156,3 +1500,5 @@ export function stepRoguelikeTurn(
     events,
   };
 }
+
+export const stepSpireTurn = stepRoguelikeTurn;

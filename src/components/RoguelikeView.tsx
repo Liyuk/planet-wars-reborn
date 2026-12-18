@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBotById } from '../core/bots';
-import { createBotView, createInitialState, createSnapshot } from '../core/engine';
+import { createInitialState, createSnapshot } from '../core/engine';
 import { createRng, getMapByPreset } from '../core/mapGenerator';
 import {
   recordSkillUsed,
@@ -21,8 +21,10 @@ import {
   SUPERNOVA_COUNTDOWN,
   applyCommanderSkill,
   createNewSpireRun,
+  createSpireBotView,
   getDailyChallenge,
   getRelicById,
+  getSpireRouteInfo,
   initStageBattle,
   loadSpireRun,
   rollRelicDraft,
@@ -144,7 +146,7 @@ function wonderBadgeText(w: PlanetWonder): string {
 }
 
 export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor, backdropId, onAchievements, onProgress }: RoguelikeViewProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [mode, setMode] = useState<RoguelikeMode>('spire');
   const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
   const [pilotId, setPilotId] = useState('manual');
@@ -314,7 +316,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     let p1Orders: Order[] = queuedRef.current;
     if (pilotId !== 'manual' && pilotBotRef.current) {
       try {
-        p1Orders = pilotBotRef.current.decideOrders(createBotView(current.game, 1));
+        p1Orders = pilotBotRef.current.decideOrders(createSpireBotView(current, 1));
       } catch (err) {
         appendLogs([err instanceof Error ? err.message : t('自动发兵脚本执行异常', 'Auto-pilot script execution error')]);
         p1Orders = queuedRef.current;
@@ -323,7 +325,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
 
     let p2Orders: Order[] = [];
     try {
-      p2Orders = bot.decideOrders(createBotView(current.game, 2));
+      p2Orders = bot.decideOrders(createSpireBotView(current, 2));
     } catch (err) {
       setAuto(false);
       appendLogs([err instanceof Error ? err.message : t('敌方 AI 执行异常', 'Enemy AI execution error')]);
@@ -467,12 +469,25 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     const current = battleRef.current;
     if (current.game.winner !== null) return;
     const next = [...queuedRef.current];
+    let blockedCount = 0;
     for (const sourceId of new Set(sources)) {
       const p = current.game.planets[sourceId];
       if (sourceId === destinationId || p?.owner !== 1) continue;
+      if (getSpireRouteInfo(current, sourceId, destinationId).blocked) {
+        blockedCount++;
+        continue;
+      }
       const reserved = next.reduce((n, o) => n + (o.sourceId === sourceId ? o.ships : 0), 0);
       const ships = Math.floor((p.ships - reserved) * sendRatio);
       if (ships > 0) next.push({ sourceId, destinationId, ships });
+    }
+    if (blockedCount > 0) {
+      appendLogs([
+        t(
+          `🚫 航线被黑洞禁飞区阻断（#${destinationId}），已拦截 ${blockedCount} 条指令`,
+          `🚫 Route to #${destinationId} blocked by Black Hole (${blockedCount} order(s) rejected)`
+        ),
+      ]);
     }
     queuedRef.current = next;
     setOrders(next);
@@ -644,9 +659,43 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
             </span>
           </div>
 
-          {battle.wonders.length > 0 && (
-            <div className="wonder-banner" aria-label={t('星图奇观', 'Star Wonders')}>
-              <span className="eyebrow">WONDERS</span>
+          {mode === 'spire' && (
+            <div className="spire-lore-strip" aria-label={t('星图档案与战术提示', 'Sector Lore & Tactical Tip')}>
+              <span className="spire-lore-text">📜 {lang === 'en' ? stageDef.loreEn : stageDef.lore}</span>
+              <span className="spire-tip-text">💡 {lang === 'en' ? stageDef.tipEn : stageDef.tip}</span>
+            </div>
+          )}
+
+          {(battle.wonders.length > 0 ||
+            battle.topology?.asteroidBelt ||
+            battle.topology?.blackHole ||
+            (battle.topology?.hyperspaceLanes.length ?? 0) > 0) && (
+            <div className="wonder-banner" aria-label={t('星图奇观与地形', 'Star Wonders & Hazards')}>
+              <span className="eyebrow">TOPOLOGY & WONDERS</span>
+              {battle.topology?.asteroidBelt && (
+                <span
+                  className="wonder-pill hazard-asteroid"
+                  title={t('穿过陨石带的舰队航程 +2 回合并损失 10% 战舰', 'Fleets crossing the asteroid belt suffer +2T delay and 10% attrition')}
+                >
+                  ☄️ {t('陨石带 (+2T / -10%)', 'Asteroid Belt (+2T / -10%)')}
+                </span>
+              )}
+              {(battle.topology?.hyperspaceLanes.length ?? 0) > 0 && (
+                <span
+                  className="wonder-pill hazard-hyperspace"
+                  title={t('连接节点间航程减半（最短 1 回合）', 'Halves flight time between linked planets (min 1T)')}
+                >
+                  ⚡ {t(`超空间航道 ×${battle.topology!.hyperspaceLanes.length}`, `Hyperspace Lane ×${battle.topology!.hyperspaceLanes.length}`)}
+                </span>
+              )}
+              {battle.topology?.blackHole && (
+                <span
+                  className="wonder-pill hazard-blackhole"
+                  title={t('黑洞事件视界禁止任何直穿航线', 'Event horizon blocks all direct fleet routes')}
+                >
+                  🕳️ {t('黑洞禁飞区', 'Black Hole No-Fly')}
+                </span>
+              )}
               {battle.wonders.map((w) => (
                 <span key={`${w.planetId}-${w.type}`} className="wonder-pill" title={w.description}>
                   {wonderBadgeText(w)}
@@ -669,6 +718,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               selected={selected}
               orders={orders}
               wonders={battle.wonders}
+              topology={battle.topology}
               sendRatio={ratio}
               onSelect={winner === null ? handleSelect : undefined}
               onSend={handleSend}
