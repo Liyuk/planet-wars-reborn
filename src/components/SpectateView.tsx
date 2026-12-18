@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   DEFAULT_MAX_TURNS,
   createBotView,
@@ -23,6 +23,7 @@ import type { Bot, GameState, Order, TurnSnapshot } from '../core/types';
 import { useI18n } from '../utils/i18n';
 import { ALL_BOTS, getBotById, makeMap, newSeed, type Preset, type SpectateConfig } from './gameSetup';
 import { BotSelect, MapFields } from './Controls';
+import { loadCustomScriptOptions, resolveBotOrScript, type CustomScriptOption } from './customScripts';
 import { Modal } from './Modal';
 import { Replay, type Cosmetics, type ReplayTelemetry } from './Replay';
 
@@ -64,9 +65,12 @@ const toTuples = (list: readonly Order[]): [number, number, number][] =>
     .map((o) => [o.sourceId, o.destinationId, Math.floor(o.ships)] as [number, number, number])
     .filter(([src, dst, ships]) => src !== dst && Number.isFinite(ships) && ships > 0);
 
-function createLiveSetup(config: SpectateConfig, sessionId: number): { engine: LiveEngine; session: SpectateSession } {
-  const blueBot = getBotById(config.blueId);
-  const redBot = getBotById(config.redId);
+function createLiveSetup(
+  config: SpectateConfig,
+  sessionId: number,
+  blueBot: Bot = getBotById(config.blueId),
+  redBot: Bot = getBotById(config.redId)
+): { engine: LiveEngine; session: SpectateSession } {
   const state = createInitialState(makeMap(config.preset, config.seed), DEFAULT_MAX_TURNS);
   const initialSnapshot = createSnapshot(state);
 
@@ -211,6 +215,8 @@ export function SpectateView({
 }) {
   const { t } = useI18n();
   const [config, setConfig] = useState(initialConfig ?? defaults);
+  const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
+  const [scriptError, setScriptError] = useState<string | null>(null);
   const sessionCounterRef = useRef(1);
   const engineRef = useRef<LiveEngine | null>(null);
   const [session, setSession] = useState<SpectateSession | null>(() => {
@@ -225,12 +231,34 @@ export function SpectateView({
   const [pasteJson, setPasteJson] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
 
-  const startLive = useCallback((settings: SpectateConfig) => {
-    const setup = createLiveSetup(settings, sessionCounterRef.current++);
-    engineRef.current = setup.engine;
-    setSession(setup.session);
-    setSavedMsg(false);
+  useEffect(() => {
+    let ignore = false;
+    void loadCustomScriptOptions().then((opts) => {
+      if (!ignore) setCustomScripts(opts);
+    });
+    return () => {
+      ignore = true;
+    };
   }, []);
+
+  const startLive = useCallback(
+    async (settings: SpectateConfig) => {
+      try {
+        setScriptError(null);
+        const [blueBot, redBot] = await Promise.all([
+          resolveBotOrScript(settings.blueId, customScripts),
+          resolveBotOrScript(settings.redId, customScripts),
+        ]);
+        const setup = createLiveSetup(settings, sessionCounterRef.current++, blueBot, redBot);
+        engineRef.current = setup.engine;
+        setSession(setup.session);
+        setSavedMsg(false);
+      } catch (err) {
+        setScriptError(err instanceof Error ? err.message : t('脚本编译失败。', 'Script compilation failed.'));
+      }
+    },
+    [customScripts, t]
+  );
 
   function startRandomClash() {
     const bots = ALL_BOTS;
@@ -246,7 +274,7 @@ export function SpectateView({
       seed: newSeed(),
     };
     setConfig(nextConfig);
-    startLive(nextConfig);
+    void startLive(nextConfig);
   }
 
   const handleStepForward = useCallback(() => {
@@ -396,16 +424,26 @@ export function SpectateView({
   return (
     <>
       <section className="panel setup controls">
-        <BotSelect label={t('蓝方指挥官', 'Blue Commander')} value={config.blueId} onChange={(blueId) => setConfig((c) => ({ ...c, blueId }))} />
-        <BotSelect label={t('红方指挥官', 'Red Commander')} value={config.redId} onChange={(redId) => setConfig((c) => ({ ...c, redId }))} />
+        <BotSelect
+          label={t('蓝方指挥官', 'Blue Commander')}
+          value={config.blueId}
+          onChange={(blueId) => setConfig((c) => ({ ...c, blueId }))}
+          customScripts={customScripts}
+        />
+        <BotSelect
+          label={t('红方指挥官', 'Red Commander')}
+          value={config.redId}
+          onChange={(redId) => setConfig((c) => ({ ...c, redId }))}
+          customScripts={customScripts}
+        />
         <MapFields
           preset={config.preset}
           seed={config.seed}
           setPreset={(preset) => setConfig((c) => ({ ...c, preset }))}
           setSeed={(seed) => setConfig((c) => ({ ...c, seed }))}
-          onRandom={(seed) => startLive({ ...config, seed, preset: 'random' })}
+          onRandom={(seed) => void startLive({ ...config, seed, preset: 'random' })}
         />
-        <button className="primary" onClick={() => startLive(config)}>
+        <button className="primary" onClick={() => void startLive(config)}>
           {t('▶ 开始实时对战', '▶ Start Live Match')}
         </button>
         <button onClick={startRandomClash}>{t('🎲 随机神仙打架', '🎲 Random AI Clash')}</button>
@@ -426,6 +464,7 @@ export function SpectateView({
         >
           {t(`📼 录像库 / 导入 (${replays.length})`, `📼 Replays / Import (${replays.length})`)}
         </button>
+        {scriptError && <span className="red">{scriptError}</span>}
       </section>
 
       {session ? (

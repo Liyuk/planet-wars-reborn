@@ -36,9 +36,11 @@ import {
   type SpireRunState,
   type SpireStageDef,
 } from '../core/roguelike';
-import type { Order } from '../core/types';
+import type { Bot, Order } from '../core/types';
 import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
+import { BotSelect } from './Controls';
+import { loadCustomScriptOptions, resolveBotOrScript, type CustomScriptOption } from './customScripts';
 import { Modal } from './Modal';
 import { SpaceCanvas } from './SpaceCanvas';
 import { WinRateBar } from './WinRateBar';
@@ -144,6 +146,8 @@ function wonderBadgeText(w: PlanetWonder): string {
 export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor, backdropId, onAchievements, onProgress }: RoguelikeViewProps) {
   const { t } = useI18n();
   const [mode, setMode] = useState<RoguelikeMode>('spire');
+  const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
+  const [pilotId, setPilotId] = useState('manual');
   const [run, setRun] = useState<SpireRunState>(() => loadSpireRun() ?? createNewSpireRun());
   const daily = useMemo(() => getDailyChallenge(), []);
 
@@ -163,6 +167,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   const battleRef = useRef(battle);
   battleRef.current = battle;
   const queuedRef = useRef<Order[]>([]);
+  const pilotBotRef = useRef<Bot | null>(null);
   const logIdRef = useRef(0);
   const bannerTimerRef = useRef<number | undefined>(undefined);
 
@@ -192,6 +197,39 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
       return [...added.reverse(), ...prev].slice(0, 24);
     });
   }, []);
+
+  useEffect(() => {
+    let ignore = false;
+    void loadCustomScriptOptions().then((opts) => {
+      if (!ignore) setCustomScripts(opts);
+    });
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (pilotId === 'manual') {
+      pilotBotRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    pilotBotRef.current = null;
+    void resolveBotOrScript(pilotId, customScripts)
+      .then((bot) => {
+        if (!cancelled) pilotBotRef.current = bot;
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          pilotBotRef.current = null;
+          setAuto(false);
+          appendLogs([err instanceof Error ? err.message : t('自动发兵脚本编译失败', 'Auto-pilot script compile error')]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [appendLogs, customScripts, pilotId, t]);
 
   const resetBattleUi = useCallback((nextBattle: RoguelikeBattleState) => {
     battleRef.current = nextBattle;
@@ -273,6 +311,16 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     if (current.game.winner !== null) return;
 
     const bot = getBotById(current.botId);
+    let p1Orders: Order[] = queuedRef.current;
+    if (pilotId !== 'manual' && pilotBotRef.current) {
+      try {
+        p1Orders = pilotBotRef.current.decideOrders(createBotView(current.game, 1));
+      } catch (err) {
+        appendLogs([err instanceof Error ? err.message : t('自动发兵脚本执行异常', 'Auto-pilot script execution error')]);
+        p1Orders = queuedRef.current;
+      }
+    }
+
     let p2Orders: Order[] = [];
     try {
       p2Orders = bot.decideOrders(createBotView(current.game, 2));
@@ -282,10 +330,10 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
       return;
     }
 
-    const next = stepRoguelikeTurn(current, queuedRef.current, p2Orders);
+    const next = stepRoguelikeTurn(current, p1Orders, p2Orders);
     const turnLogs: string[] = [];
-    if (queuedRef.current.length > 0) {
-      turnLogs.push(t(`T${next.game.turn} · 蓝方下达 ${queuedRef.current.length} 条指令`, `T${next.game.turn} · Blue issued ${queuedRef.current.length} order(s)`));
+    if (p1Orders.length > 0) {
+      turnLogs.push(t(`T${next.game.turn} · 蓝方下达 ${p1Orders.length} 条指令`, `T${next.game.turn} · Blue issued ${p1Orders.length} order(s)`));
     }
     for (const p of next.game.planets) {
       if (p.owner !== current.game.planets[p.id]?.owner) {
@@ -354,7 +402,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
         }
       }
     }
-  }, [appendLogs, mode, onAchievements, onProgress, run, showBanner]);
+  }, [appendLogs, mode, onAchievements, onProgress, pilotId, run, showBanner, t]);
 
   useEffect(() => {
     if (!auto) return;
@@ -483,12 +531,22 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               {t('📅 每日挑战 (Daily Seed)', '📅 Daily Challenge')}
             </button>
           </div>
-          {mode === 'spire' && (
-            <div className="controls">
-              <span className="mono hint">Seed #{run.seed}</span>
-              <button onClick={startNewRun}>{t('↻ 重开爬塔', '↻ New Spire Run')}</button>
-            </div>
-          )}
+          <div className="controls">
+            <BotSelect
+              label={t('自动发兵脚本', 'Auto-Pilot Script')}
+              value={pilotId}
+              onChange={setPilotId}
+              customScripts={customScripts}
+              manualOptionLabel={t('🖐️ 手动发兵', '🖐️ Manual Control')}
+              includeBuiltins={false}
+            />
+            {mode === 'spire' && (
+              <>
+                <span className="mono hint">Seed #{run.seed}</span>
+                <button onClick={startNewRun}>{t('↻ 重开爬塔', '↻ New Spire Run')}</button>
+              </>
+            )}
+          </div>
         </div>
 
         {mode === 'spire' ? (

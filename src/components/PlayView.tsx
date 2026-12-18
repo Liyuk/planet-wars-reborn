@@ -16,6 +16,7 @@ import { submitPvEScore } from '../utils/workerApi';
 import { soundEngine } from '../utils/sound';
 import { ALL_BOTS, getBotById, makeMap, type Preset } from './gameSetup';
 import { BotSelect, MapFields } from './Controls';
+import { loadCustomScriptOptions, resolveBotOrScript, type CustomScriptOption } from './customScripts';
 import { Replay, type Cosmetics } from './Replay';
 import { SpaceCanvas } from './SpaceCanvas';
 import { WinRateBar } from './WinRateBar';
@@ -51,6 +52,8 @@ function downloadReplayJson(replayData: CompactReplay) {
 
 export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProps) {
   const { t } = useI18n();
+  const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
+  const [pilotId, setPilotId] = useState('manual');
   const [botId, setBotId] = useState(ALL_BOTS[0].info.id);
   const [preset, setPreset] = useState<Preset>('random');
   const [seed, setSeed] = useState(2010);
@@ -70,9 +73,37 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
   const [savedMsg, setSavedMsg] = useState(false);
   const [round, setRound] = useState(0);
   const state = useRef(initial), queued = useRef<Order[]>([]), history = useRef<TurnSnapshot[]>([snapshot]);
+  const pilotBotRef = useRef<Bot | null>(null);
   const ordersLog = useRef<CompactReplay['orders']>([]);
   const logId = useRef(0), fleetMax = useRef(0), behind = useRef(false);
-  const append = (message: string) => { const id = logId.current++; setLog(lines => [{ id, text: message }, ...lines].slice(0, 18)); };
+  const append = useCallback((message: string) => { const id = logId.current++; setLog(lines => [{ id, text: message }, ...lines].slice(0, 18)); }, []);
+  useEffect(() => {
+    let ignore = false;
+    void loadCustomScriptOptions().then(opts => {
+      if (!ignore) setCustomScripts(opts);
+    });
+    return () => { ignore = true; };
+  }, []);
+  useEffect(() => {
+    if (pilotId === 'manual') {
+      pilotBotRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    pilotBotRef.current = null;
+    void resolveBotOrScript(pilotId, customScripts)
+      .then(bot => {
+        if (!cancelled) pilotBotRef.current = bot;
+      })
+      .catch(err => {
+        if (!cancelled) {
+          pilotBotRef.current = null;
+          setAuto(false);
+          append(err instanceof Error ? err.message : t('蓝方脚本编译失败。', 'Blue pilot script compilation failed.'));
+        }
+      });
+    return () => { cancelled = true; };
+  }, [append, customScripts, pilotId, t]);
   function begin(next: MatchConfig) {
     state.current = init(next); const frame = createSnapshot(state.current); history.current = [frame];
     queued.current = []; ordersLog.current = []; fleetMax.current = 0; behind.current = false;
@@ -83,24 +114,33 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
     const previous = state.current;
     if (previous.winner !== null) return;
     let next: GameState;
+    let p1Orders: Order[] = queued.current;
     let p2Orders: Order[];
     try {
+      if (pilotId !== 'manual') {
+        if (!pilotBotRef.current) {
+          setAuto(false);
+          append(t('蓝方脚本正在加载或编译失败。', 'Blue pilot script is loading or failed to compile.'));
+          return;
+        }
+        p1Orders = pilotBotRef.current.decideOrders(createBotView(previous, 1));
+      }
       p2Orders = config.bot.decideOrders(createBotView(previous, 2));
-      next = stepTurn(previous, queued.current, p2Orders);
+      next = stepTurn(previous, p1Orders, p2Orders);
     }
     catch (err) {
       setAuto(false);
-      append(err instanceof Error ? err.message : t('对手脚本运行失败。', 'Opponent script execution failed.'));
+      append(err instanceof Error ? err.message : t('脚本运行失败。', 'Script execution failed.'));
       return;
     }
-    const p1Tuples = toTuples(queued.current);
+    const p1Tuples = toTuples(p1Orders);
     const p2Tuples = toTuples(p2Orders);
     if (p1Tuples.length || p2Tuples.length) {
       ordersLog.current.push({ t: previous.turn, p1: p1Tuples, p2: p2Tuples });
     }
     setSavedMsg(false);
-    for (const order of queued.current) fleetMax.current = Math.max(fleetMax.current, order.ships);
-    if (queued.current.length) append(t(`T${next.turn} · 蓝方发出 ${queued.current.length} 条舰队指令`, `T${next.turn} · Blue issued ${queued.current.length} fleet order(s)`));
+    for (const order of p1Orders) fleetMax.current = Math.max(fleetMax.current, order.ships);
+    if (p1Orders.length) append(t(`T${next.turn} · 蓝方发出 ${p1Orders.length} 条舰队指令`, `T${next.turn} · Blue issued ${p1Orders.length} fleet order(s)`));
     for (const p of next.planets) if (p.owner !== previous.planets[p.id].owner) append(t(`T${next.turn} · ${p.owner === 1 ? '蓝方' : '红方'}夺取星球 #${p.id}`, `T${next.turn} · ${p.owner === 1 ? 'Blue' : 'Red'} captured Planet #${p.id}`));
     state.current = next; queued.current = []; setOrders([]);
     const frame = createSnapshot(next);
@@ -128,7 +168,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
         }
       }
     }
-  }, [config, onFinish, onProgress, opponent, t]);
+  }, [append, config, onFinish, onProgress, opponent, pilotId, t]);
   useEffect(() => {
     if (!auto) return;
     const timer = window.setInterval(step, 1000 / speed);
@@ -182,7 +222,16 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
     onProgress?.(recordReplaySaved());
   };
   return <>
-    {!opponent && <section className="panel setup controls"><BotSelect label={t('红方对手', 'Red Opponent')} value={botId} onChange={setBotId} />
+    {!opponent && <section className="panel setup controls">
+      <BotSelect
+        label={t('蓝方操盘', 'Blue Pilot')}
+        value={pilotId}
+        onChange={setPilotId}
+        customScripts={customScripts}
+        manualOptionLabel={t('🖐️ 手动操作', '🖐️ Manual Play')}
+        includeBuiltins={false}
+      />
+      <BotSelect label={t('红方对手', 'Red Opponent')} value={botId} onChange={setBotId} />
       <MapFields preset={preset} seed={seed} setPreset={setPreset} setSeed={setSeed}
         onRandom={s => begin({ bot: getBotById(botId), preset: 'random', seed: s })} />
       <button className="primary" onClick={() => begin({ bot: getBotById(botId), preset, seed })}>{t('部署新对局', 'Deploy Match')}</button></section>}

@@ -19,10 +19,11 @@ import {
   type ProgressionUpdateResult,
   type ThemeId,
 } from '../core/progression';
-import type { Order } from '../core/types';
+import type { Bot, Order } from '../core/types';
 import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
 import { BotSelect } from './Controls';
+import { loadCustomScriptOptions, resolveBotOrScript, type CustomScriptOption } from './customScripts';
 import { ALL_BOTS, getBotById, newSeed } from './gameSetup';
 import { SpaceCanvas } from './SpaceCanvas';
 import { WinRateBar } from './WinRateBar';
@@ -68,6 +69,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
   const [allyId, setAllyId] = useState(defaultAlly);
   const [enemyAId, setEnemyAId] = useState(defaultEnemyA);
   const [enemyBId, setEnemyBId] = useState(defaultEnemyB);
+  const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
   const [seed, setSeed] = useState(() => 202502);
   const [config, setConfig] = useState<CoopConfig>(() => ({
     allyId: defaultAlly,
@@ -75,6 +77,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
     enemyBId: defaultEnemyB,
     seed: 202502,
   }));
+  const [allyBot, setAllyBot] = useState<Bot>(() => getBotById(defaultAlly));
 
   const [coopState, setCoopState] = useState<CoopState>(() => initCoopState(config.seed));
   const [ratio, setRatio] = useState(0.5);
@@ -89,6 +92,8 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
 
   const stateRef = useRef<CoopState>(coopState);
   stateRef.current = coopState;
+  const allyBotRef = useRef<Bot>(allyBot);
+  allyBotRef.current = allyBot;
   const queuedRef = useRef<Order[]>([]);
   const logIdRef = useRef(0);
 
@@ -97,7 +102,45 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
     setLog((lines) => [{ id, text }, ...lines].slice(0, 20));
   }, []);
 
-  const begin = useCallback((next: CoopConfig, keepWatchMode?: boolean) => {
+  useEffect(() => {
+    let ignore = false;
+    void loadCustomScriptOptions().then((opts) => {
+      if (!ignore) setCustomScripts(opts);
+    });
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void resolveBotOrScript(config.allyId, customScripts)
+      .then((bot) => {
+        if (!cancelled) {
+          allyBotRef.current = bot;
+          setAllyBot(bot);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setAuto(false);
+          append(err instanceof Error ? err.message : t('友军脚本编译失败。', 'Ally script compilation failed.'));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [append, config.allyId, customScripts, t]);
+
+  const begin = useCallback(async (next: CoopConfig, keepWatchMode?: boolean) => {
+    try {
+      const resolvedAlly = await resolveBotOrScript(next.allyId, customScripts);
+      allyBotRef.current = resolvedAlly;
+      setAllyBot(resolvedAlly);
+    } catch (err) {
+      append(err instanceof Error ? err.message : t('友军脚本编译失败。', 'Ally script compilation failed.'));
+      return;
+    }
     const fresh = initCoopState(next.seed);
     stateRef.current = fresh;
     queuedRef.current = [];
@@ -109,7 +152,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
     setShowResult(true);
     setLog([]);
     setRound((r) => r + 1);
-  }, []);
+  }, [append, customScripts, t]);
 
   const randomizeTeams = () => {
     const nextAlly = pickRandomBotId();
@@ -118,14 +161,14 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
     setAllyId(nextAlly);
     setEnemyAId(nextEnemyA);
     setEnemyBId(nextEnemyB);
-    begin({ allyId: nextAlly, enemyAId: nextEnemyA, enemyBId: nextEnemyB, seed }, watchAllAi);
+    void begin({ allyId: nextAlly, enemyAId: nextEnemyA, enemyBId: nextEnemyB, seed }, watchAllAi);
     soundEngine.playClick();
   };
 
   const deployNewMap = () => {
     const nextSeed = newSeed();
     setSeed(nextSeed);
-    begin({ allyId, enemyAId, enemyBId, seed: nextSeed }, watchAllAi);
+    void begin({ allyId, enemyAId, enemyBId, seed: nextSeed }, watchAllAi);
     soundEngine.playClick();
   };
 
@@ -133,7 +176,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
     const prev = stateRef.current;
     if (prev.winnerTeam !== null) return;
 
-    const allyBot = getBotById(config.allyId);
+    const currentAllyBot = allyBotRef.current;
     const enemyABot = getBotById(config.enemyAId);
     const enemyBBot = getBotById(config.enemyBId);
 
@@ -144,9 +187,9 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
 
     try {
       if (watchAllAi) {
-        slot1Orders = allyBot.decideOrders(createCoopBotView(prev, 1));
+        slot1Orders = currentAllyBot.decideOrders(createCoopBotView(prev, 1));
       }
-      slot2Orders = allyBot.decideOrders(createCoopBotView(prev, 2));
+      slot2Orders = currentAllyBot.decideOrders(createCoopBotView(prev, 2));
       slot3Orders = enemyABot.decideOrders(createCoopBotView(prev, 3));
       slot4Orders = enemyBBot.decideOrders(createCoopBotView(prev, 4));
     } catch (err) {
@@ -206,7 +249,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
         soundEngine.playDefeat();
       }
     }
-  }, [append, config.allyId, config.enemyAId, config.enemyBId, onProgress, t, watchAllAi]);
+  }, [append, config.enemyAId, config.enemyBId, onProgress, t, watchAllAi]);
 
   useEffect(() => {
     if (!auto) return;
@@ -285,7 +328,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
   const stats = useMemo(() => computeCoopStats(coopState), [coopState]);
   const winnerTeam = coopState.winnerTeam;
 
-  const allyInfo = getBotById(config.allyId).info;
+  const allyInfo = allyBot.info;
   const enemyAInfo = getBotById(config.enemyAId).info;
   const enemyBInfo = getBotById(config.enemyBId).info;
 
@@ -306,7 +349,12 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
   return (
     <>
       <section className="panel setup controls">
-        <BotSelect label={t('友军 AI (翡翠)', 'Ally AI (Emerald)')} value={allyId} onChange={setAllyId} />
+        <BotSelect
+          label={t('友军 AI (翡翠)', 'Ally AI (Emerald)')}
+          value={allyId}
+          onChange={setAllyId}
+          customScripts={customScripts}
+        />
         <BotSelect label={t('敌将 A (珊瑚)', 'Enemy A (Coral)')} value={enemyAId} onChange={setEnemyAId} />
         <BotSelect label={t('敌将 B (琥珀)', 'Enemy B (Amber)')} value={enemyBId} onChange={setEnemyBId} />
         <button type="button" onClick={randomizeTeams}>
@@ -333,7 +381,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
         <button
           type="button"
           className="primary"
-          onClick={() => begin({ allyId, enemyAId, enemyBId, seed }, watchAllAi)}
+          onClick={() => void begin({ allyId, enemyAId, enemyBId, seed }, watchAllAi)}
         >
           {t('部署 2v2 对局', 'Deploy 2v2')}
         </button>
@@ -388,7 +436,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
                     </span>
                   </p>
                   <div className="controls">
-                    <button className="primary" onClick={() => begin(config, watchAllAi)}>
+                    <button className="primary" onClick={() => void begin(config, watchAllAi)}>
                       {t('再战', 'Rematch')}
                     </button>
                     <button onClick={deployNewMap}>{t('🗺️ 新地图', '🗺️ New Map')}</button>
