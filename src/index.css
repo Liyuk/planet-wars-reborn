@@ -664,6 +664,22 @@ footer {
   font-size: 0.875rem;
 }
 
+.coop-slot-row {
+  gap: 0.5rem;
+}
+
+.coop-slot-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coop-slot-stats {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* Go-style Win Probability Split Bar */
 .winrate-bar {
   display: grid;

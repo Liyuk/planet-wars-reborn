@@ -4,6 +4,7 @@ import { planetDistance } from '../core/engine';
 import { THEMES, type FleetSkinId, type PlanetSkinId, type ThemeId } from '../core/progression';
 import { SUPERNOVA_COUNTDOWN, type PlanetWonder } from '../core/roguelike';
 import type { Fleet, Order, Planet, TurnSnapshot } from '../core/types';
+import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
 import type { Preset } from './gameSetup';
 
@@ -47,6 +48,7 @@ const TAU = Math.PI * 2;
 const formationX = [0, -0.46, -0.46, -0.91, -0.91];
 const formationY = [0, -0.31, 0.31, -0.58, 0.58];
 const actionLabels = ['占领中立', '增援己星', '进攻敌星'];
+const actionLabelsEn = ['Capture Neutral', 'Reinforce', 'Attack Enemy'];
 const actionColors = [0xfbd681, 0x8ceeff, 0xff819c];
 const uiFont = 'system-ui, sans-serif';
 const NEUTRAL_COLOR = 0x94a3b8;
@@ -506,10 +508,17 @@ function bakeSectorBackdrop(vista: ResolvedBackdropId, preset: Preset | undefine
 }
 
 export function SpaceCanvas(props: Props) {
+  const { lang, t } = useI18n();
+  const langRef = useRef(lang);
   const latest = useRef(props);
   const host = useRef<HTMLDivElement>(null);
   const sync = useRef<() => void>(() => {});
-  useLayoutEffect(() => { latest.current = props; sync.current(); }, [props]);
+  useLayoutEffect(() => {
+    latest.current = props;
+    langRef.current = lang;
+    host.current?.querySelector('canvas')?.setAttribute('aria-label', lang === 'en' ? 'Tactical Star Map' : '星图战术视图');
+    sync.current();
+  }, [props, lang]);
   const [error, setError] = useState(false);
   const [tooltip, setTooltip] = useState<{ x: number; y: number; planet: Planet } | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -581,7 +590,7 @@ export function SpaceCanvas(props: Props) {
       if (disposed) { app.destroy(true); return; }
       const canvas = app.canvas;
       node.prepend(canvas);
-      canvas.setAttribute('aria-label', '星图战术视图');
+      canvas.setAttribute('aria-label', langRef.current === 'en' ? 'Tactical Star Map' : '星图战术视图');
       canvas.tabIndex = -1;
       const world = new Container(), stars = new Container(), nebula = new Container(), planets = new Container(), fleets = new Container(), particles = new Container();
       const ring = new Graphics(), orders = new Graphics(), gesture = new Graphics();
@@ -961,9 +970,10 @@ export function SpaceCanvas(props: Props) {
         routeCount = 0;
         let total = 0, soon = Infinity, late = 0;
         if (target && p.onSend && p.snapshot.winner === null && (selected.size || only !== undefined)) {
+          const isEn = langRef.current === 'en';
           const targetSlot = p.slotOwners?.[target.id];
           const isAlly = targetSlot === 2;
-          const actionLabel = isAlly ? '增援友军' : actionLabels[target.owner];
+          const actionLabel = isAlly ? (isEn ? 'Reinforce Ally' : '增援友军') : (isEn ? actionLabelsEn[target.owner] : actionLabels[target.owner]);
           const color = isAlly ? 0x4ade80 : actionColors[target.owner];
           for (const source of p.snapshot.planets) {
             if (source.owner !== 1 || source.id === target.id || (only === undefined ? !selected.has(source.id) : source.id !== only)) continue;
@@ -997,7 +1007,9 @@ export function SpaceCanvas(props: Props) {
           if (total > 0) {
             const eta = soon === late ? String(late) : `${soon}–${late}`;
             // Relics and daily mutators aren't part of the canvas props.
-            badgeText.text = `+${total} 舰  ·  ${p.wonders ? '≈' : ''}${eta} 回合  ·  ${actionLabel}`;
+            badgeText.text = isEn
+              ? `+${total} Ships  ·  ${p.wonders ? '≈' : ''}${eta}T  ·  ${actionLabel}`
+              : `+${total} 舰  ·  ${p.wonders ? '≈' : ''}${eta} 回合  ·  ${actionLabel}`;
             badgeBg.tint = color;
           }
         }
@@ -1298,11 +1310,11 @@ export function SpaceCanvas(props: Props) {
 
   const hovered = tooltip && props.snapshot.planets[tooltip.planet.id];
   const hoveredSlot = hovered && props.slotOwners?.[hovered.id];
-  const hoveredOwner = hoveredSlot === 2 ? '友军' : hoveredSlot === 3 ? '红方' : hoveredSlot === 4 ? '橙方' : hovered ? ['中立', '蓝方', '红方'][hovered.owner] : '';
+  const hoveredOwner = hoveredSlot === 2 ? t('友军', 'Ally') : hoveredSlot === 3 ? t('红方', 'Red') : hoveredSlot === 4 ? t('橙方', 'Amber') : hovered ? [t('中立', 'Neutral'), t('蓝方', 'Blue'), t('红方', 'Red')][hovered.owner] : '';
   const p1Hex = props.playerColor !== undefined ? `#${props.playerColor.toString(16).padStart(6, '0')}` : THEMES[props.themeId].accent;
   return <div className="space-canvas" ref={host}>
-    {error && <p className="canvas-error" role="alert">无法启动 WebGL 星图。请检查浏览器的硬件加速设置。</p>}
-    <div className="canvas-tag"><span className="status-dot" /> 星图战术视图</div>
+    {error && <p className="canvas-error" role="alert">{t('无法启动 WebGL 星图。请检查浏览器的硬件加速设置。', 'Unable to initialize WebGL star map. Please check your browser hardware acceleration settings.')}</p>}
+    <div className="canvas-tag"><span className="status-dot" /> {t('星图战术视图', 'Tactical Star Map')}</div>
     <div style={{
       position: 'absolute', top: 10, right: 10, zIndex: 2,
       display: 'flex', alignItems: 'center', gap: 4, padding: '3px 6px',
@@ -1311,7 +1323,7 @@ export function SpaceCanvas(props: Props) {
       boxShadow: '0 4px 12px rgba(2, 6, 23, 0.45)',
       font: '12px/1 system-ui, sans-serif', color: '#cbd5e1',
     }}>
-      <button type="button" aria-label="缩小星图" title="缩小 (-0.25x)" disabled={zoom <= 1.001}
+      <button type="button" aria-label={t('缩小星图', 'Zoom out')} title={t('缩小 (-0.25x)', 'Zoom out (-0.25x)')} disabled={zoom <= 1.001}
         onClick={handleZoomOut}
         style={{
           minWidth: 26, height: 24, padding: '0 6px', borderRadius: 999, border: 'none',
@@ -1321,14 +1333,14 @@ export function SpaceCanvas(props: Props) {
       <span style={{ minWidth: 34, textAlign: 'center', fontVariantNumeric: 'tabular-nums', fontSize: 11, color: '#94a3b8' }}>
         {Math.round(zoom * 100)}%
       </span>
-      <button type="button" aria-label="放大星图" title="放大 (+0.25x)" disabled={zoom >= 2.399}
+      <button type="button" aria-label={t('放大星图', 'Zoom in')} title={t('放大 (+0.25x)', 'Zoom in (+0.25x)')} disabled={zoom >= 2.399}
         onClick={handleZoomIn}
         style={{
           minWidth: 26, height: 24, padding: '0 6px', borderRadius: 999, border: 'none',
           background: 'transparent', color: zoom >= 2.399 ? '#475569' : '#e2e8f0',
           cursor: zoom >= 2.399 ? 'default' : 'pointer', fontSize: 15, fontWeight: 700,
         }}>+</button>
-      {(zoom > 1.001 || isPanned) && <button type="button" aria-label="重置视角" title="重置缩放与位置"
+      {(zoom > 1.001 || isPanned) && <button type="button" aria-label={t('重置视角', 'Reset camera')} title={t('重置缩放与位置', 'Reset zoom & pan')}
         onClick={handleResetCamera}
         style={{
           minWidth: 24, height: 24, padding: '0 5px', borderRadius: 999,
@@ -1336,7 +1348,7 @@ export function SpaceCanvas(props: Props) {
           color: '#38bdf8', cursor: 'pointer', fontSize: 13, lineHeight: 1,
         }}>⌖</button>}
       <button type="button" aria-pressed={panMode}
-        title={panMode ? '当前：拖拽空白处平移星图（点击切换为框选）' : '当前：拖拽空白处框选星球（点击切换为拖图）'}
+        title={panMode ? t('当前：拖拽空白处平移星图（点击切换为框选）', 'Current: Drag empty space to pan (click to switch to Box Select)') : t('当前：拖拽空白处框选星球（点击切换为拖图）', 'Current: Drag empty space to box-select (click to switch to Pan Map)')}
         onClick={handleTogglePanMode}
         style={{
           height: 24, padding: '0 8px', borderRadius: 999,
@@ -1344,16 +1356,16 @@ export function SpaceCanvas(props: Props) {
           background: panMode ? 'rgba(14, 116, 144, 0.35)' : 'rgba(30, 41, 59, 0.55)',
           color: panMode ? '#7dd3fc' : '#cbd5e1',
           cursor: 'pointer', fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap',
-        }}>{panMode ? '✋ 拖图' : '🖱️ 框选'}</button>
+        }}>{panMode ? t('✋ 拖图', '✋ Pan Map') : t('🖱️ 框选', '🖱️ Box Select')}</button>
     </div>
     {props.onSend && <div style={{ position: 'absolute', left: 8, bottom: 8, maxWidth: 'calc(100% - 16px)',
       boxSizing: 'border-box', padding: '4px 8px', background: '#091323e8', border: '1px solid #55718a88',
       borderRadius: 6, color: '#c6d9eb', font: '11px/1.45 system-ui, sans-serif', pointerEvents: 'none' }}>
-      左键/框选己方星球 · 点击/右键/拖向目标发兵 · 1-4 改比例{' '}
+      {t('左键/框选己方星球 · 点击/右键/拖向目标发兵 · 1-4 改比例', 'Click/box-select owned planets · Click/right-click/drag to target · 1–4 ratio')}{' '}
       <b style={{ color: p1Hex }}>· {Math.round((props.sendRatio ?? 0.5) * 100)}%</b>
     </div>}
     {tooltip && hovered && <div className="planet-tooltip" style={{ left: tooltip.x, top: tooltip.y }}>
-      星球 #{hovered.id} · {hoveredOwner}<br />{hovered.ships} 舰 · 产能 +{hovered.growthRate}
+      {t(`星球 #${hovered.id}`, `Planet #${hovered.id}`)} · {hoveredOwner}<br />{hovered.ships} {t('舰', 'Ships')} · {t('产能', 'Growth')} +{hovered.growthRate}
     </div>}
   </div>;
 }

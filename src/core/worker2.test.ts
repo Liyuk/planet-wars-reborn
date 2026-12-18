@@ -389,10 +389,6 @@ describe('soundEngine & workerApi offline fallback', () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new Error('offline'));
-    const prevFetch = globalThis.fetch;
-    globalThis.fetch = (async () => {
-      throw new Error('offline in test');
-    }) as typeof fetch;
 
     try {
       expect(isWorkerConfigured()).toBe(false);
@@ -445,11 +441,6 @@ describe('soundEngine & workerApi offline fallback', () => {
       }
       return new Response('{}', { status: 404 });
     });
-
-    const prevFetch = globalThis.fetch;
-    globalThis.fetch = (async () => {
-      throw new Error('offline in test');
-    }) as typeof fetch;
 
     try {
       const lb = await fetchLeaderboard();

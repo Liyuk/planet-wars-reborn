@@ -464,11 +464,12 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
             {([1, 2, 3, 4] as CoopSlot[]).map((slot) => (
               <div
                 key={slot}
-                className="mono"
+                className="mono coop-slot-row"
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  gap: '0.5rem',
                   padding: '0.25rem 0.5rem',
                   borderLeft: `3px solid ${COOP_SLOTS[slot].color}`,
                   background: 'rgba(15, 23, 42, 0.45)',
@@ -476,8 +477,8 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
                   fontSize: '0.82rem',
                 }}
               >
-                <span style={{ color: COOP_SLOTS[slot].color }}>{slotLabels[slot]}</span>
-                <span>
+                <span className="coop-slot-label" style={{ color: COOP_SLOTS[slot].color }}>{slotLabels[slot]}</span>
+                <span className="coop-slot-stats" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                   {stats.slotShips[slot]} {t('舰', 'S')} · {stats.slotPlanets[slot]} {t('星', 'P')}
                 </span>
               </div>

@@ -68,6 +68,7 @@ export interface AchievementDef {
 export interface RankDef {
   level: number;
   title: string;
+  titleEn: string;
   minXp: number;
   color: string;
 }
@@ -605,13 +606,17 @@ export const ACHIEVEMENTS: AchievementDef[] = [
 ];
 
 export const RANKS: RankDef[] = [
-  { level: 1, title: '星际见习生', minXp: 0, color: '#94a3b8' },
-  { level: 2, title: '轨道领航员', minXp: 200, color: '#38bdf8' },
-  { level: 3, title: '舰队指挥官', minXp: 500, color: '#34d399' },
-  { level: 4, title: '星区总督', minXp: 1000, color: '#a78bfa' },
-  { level: 5, title: '银河元帅', minXp: 1800, color: '#fbbf24' },
-  { level: 6, title: '传说执政官', minXp: 3000, color: '#f43f5e' },
+  { level: 1, title: '星际见习生', titleEn: 'Star Cadet', minXp: 0, color: '#94a3b8' },
+  { level: 2, title: '轨道领航员', titleEn: 'Orbital Navigator', minXp: 200, color: '#38bdf8' },
+  { level: 3, title: '舰队指挥官', titleEn: 'Fleet Commander', minXp: 500, color: '#34d399' },
+  { level: 4, title: '星区总督', titleEn: 'Sector Governor', minXp: 1000, color: '#a78bfa' },
+  { level: 5, title: '银河元帅', titleEn: 'Galactic Marshal', minXp: 1800, color: '#fbbf24' },
+  { level: 6, title: '传说执政官', titleEn: 'Legendary Archon', minXp: 3000, color: '#f43f5e' },
 ];
+
+export function getRankTitle(rank: RankDef, lang: 'zh' | 'en'): string {
+  return lang === 'en' ? rank.titleEn : rank.title;
+}
 
 export function createDefaultProgression(): ProgressionState {
   return {

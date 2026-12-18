@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadUserProfile } from '../core/auth';
-import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, PLANET_SKINS, PLAYER_COLORS, RANKS, setPlayerColor, setSpaceBackdrop, SPACE_BACKDROPS, THEMES, type AchievementCategory, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
+import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, getRankTitle, PLANET_SKINS, PLAYER_COLORS, RANKS, setPlayerColor, setSpaceBackdrop, SPACE_BACKDROPS, THEMES, type AchievementCategory, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
 import { useI18n } from '../utils/i18n';
 import { fetchLeaderboard, fetchScripts, isWorkerConfigured, type LeaderboardEntry, type UploadedScript } from '../utils/workerApi';
 import { ALL_BOTS } from './gameSetup';
@@ -100,7 +100,7 @@ function PlanetSkinPreview({ skinId, color }: { skinId: PlanetSkinId; color: str
 }
 
 export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { state: ProgressionState; onEquip: (state: ProgressionState) => void; onClose?: () => void; asPage?: boolean }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [tab, setTab] = useState<'progress' | 'pve' | 'pvp'>('progress');
   const [achCategory, setAchCategory] = useState<'all' | AchievementCategory>('all');
   const [pveList, setPveList] = useState<LeaderboardEntryWithMeta[] | null>(null);
@@ -218,7 +218,7 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
   const content = (
     <>
       <div className="rank-line">
-        <b style={{ color: rank.color }}>Lv.{rank.level} · {rank.title}</b>
+        <b style={{ color: rank.color }}>Lv.{rank.level} · {getRankTitle(rank, lang)}</b>
         <div className="power-badges">
           <span className="power-badge mono" title={t('PVE 累计/最高战力值', 'PvE Combat Power')}>
             {t('PVE 战力值', 'PvE Power')} <b className="blue">{pvePower}</b>
