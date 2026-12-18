@@ -15,7 +15,23 @@ import { RoguelikeView } from './components/RoguelikeView';
 import { SpectateView } from './components/SpectateView';
 import type { SpectateConfig } from './components/gameSetup';
 
-const WorkshopView = lazy(() => import('./components/WorkshopView').then(module => ({ default: module.WorkshopView })));
+const WorkshopView = lazy(async () => {
+  try {
+    const module = await import('./components/WorkshopView');
+    try { sessionStorage.removeItem('pw_chunk_reloaded'); } catch { /* ignore */ }
+    return { default: module.WorkshopView };
+  } catch (err) {
+    try {
+      if (!sessionStorage.getItem('pw_chunk_reloaded')) {
+        sessionStorage.setItem('pw_chunk_reloaded', '1');
+        window.location.reload();
+      }
+    } catch {
+      window.location.reload();
+    }
+    throw err;
+  }
+});
 
 const tabs = [
   { id: 'play', icon: '◈', title: '人机对战', label: 'PLAYER VS AI', detail: '集结舰队、占领星球，在有限回合内扩张你的星际势力。' },
