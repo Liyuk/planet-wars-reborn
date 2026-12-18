@@ -53,9 +53,12 @@ body {
   min-width: 300px;
   min-height: 100vh;
   background:
-    radial-gradient(ellipse at 18% 0%, rgba(20, 38, 68, 0.72) 0%, transparent 48%),
-    radial-gradient(ellipse at 92% 20%, rgba(33, 25, 46, 0.58) 0%, transparent 42%),
+    linear-gradient(rgba(56, 189, 248, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.03) 1px, transparent 1px),
+    radial-gradient(ellipse at 18% 0%, rgba(20, 38, 68, 0.78) 0%, transparent 48%),
+    radial-gradient(ellipse at 92% 20%, rgba(33, 25, 46, 0.62) 0%, transparent 42%),
     var(--surface-0);
+  background-size: 40px 40px, 40px 40px, 100% 100%, 100% 100%, 100% 100%;
   color: var(--text);
 }
 
@@ -271,8 +274,9 @@ progress {
   position: sticky;
   top: 0;
   z-index: 10;
-  background: rgba(6, 10, 20, 0.84);
-  border-bottom: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, rgba(9, 15, 29, 0.94), rgba(6, 10, 20, 0.88));
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+  box-shadow: 0 1px 0 rgba(56, 189, 248, 0.14), 0 8px 24px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(16px);
 }
 
@@ -397,7 +401,12 @@ footer {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding-top: 14px;
+  padding: 12px 12px 10px;
+  margin-top: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.14);
+  border-radius: var(--radius-md);
+  background: rgba(10, 17, 32, 0.72);
+  box-shadow: inset 0 1px 0 rgba(98, 219, 255, 0.08);
 }
 
 .nav-tabs button {
@@ -409,16 +418,18 @@ footer {
   background: var(--surface-1);
   font-weight: 600;
   position: relative;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 
 .nav-tabs button:hover:not(:disabled) {
   background: var(--surface-2);
-  border-color: var(--border-strong);
+  border-color: rgba(56, 189, 248, 0.42);
 }
 
 .nav-tabs button[aria-current] {
-  background: color-mix(in srgb, var(--accent) 18%, var(--surface-2));
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--border-strong));
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent) 68%, var(--border-strong));
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .nav-tabs button[aria-current]::after {
@@ -482,10 +493,10 @@ footer {
 
 /* Surfaces & Panels */
 .panel {
-  border: 1px solid var(--border-subtle);
+  border: 1px solid rgba(56, 189, 248, 0.18);
   border-radius: var(--radius-md);
-  background: var(--surface-1);
-  box-shadow: var(--elev-2);
+  background: linear-gradient(180deg, rgba(14, 23, 41, 0.94), rgba(10, 17, 31, 0.96));
+  box-shadow: var(--elev-2), inset 0 1px 0 rgba(98, 219, 255, 0.10);
   min-width: 0;
 }
 
@@ -1547,6 +1558,16 @@ footer a:hover {
 
 .spire-lore-text {
   color: var(--muted);
+}
+
+.spire-algo-text {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(167, 139, 250, 0.42);
+  background: rgba(91, 33, 182, 0.24);
+  color: #ddd6fe;
+  font-family: var(--mono);
+  font-size: 0.72rem;
 }
 
 .spire-tip-text {

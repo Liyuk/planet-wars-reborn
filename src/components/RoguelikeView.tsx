@@ -521,7 +521,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   }, [run.ownedRelicIds]);
 
   const acts = useMemo(() => {
-    const groups: { act: 1 | 2 | 3 | 4; actTitle: string; stages: SpireStageDef[] }[] = [];
+    const groups: { act: 1 | 2 | 3 | 4 | 5; actTitle: string; stages: SpireStageDef[] }[] = [];
     for (const s of SPIRE_STAGES) {
       let g = groups.find((item) => item.act === s.act);
       if (!g) {
@@ -566,7 +566,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
 
         {mode === 'spire' ? (
           <div className="spire-bar">
-            <div className="spire-acts" aria-label={t('20层爬塔星图', '20-Floor Spire Map')}>
+            <div className="spire-acts" aria-label={t('25层爬塔星图', '25-Floor Spire Map')}>
               {acts.map((actGroup) => {
                 const actCleared = run.completed || actGroup.stages.every((s) => s.stage < run.currentStage);
                 const actActive = !run.completed && actGroup.stages.some((s) => s.stage === run.currentStage);
@@ -591,7 +591,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                           <div
                             key={s.stage}
                             className={`spire-node${active ? ' active' : ''}${cleared ? ' cleared' : ''}${locked ? ' locked' : ''}${s.isBoss ? ' boss' : ''}`}
-                            title={`${s.title} · ${stageBot.name} (T${stageBot.level})${startShips !== undefined ? ` · ${startShips} ${t('舰', 'ships')}` : ''}`}
+                            title={`${s.title} · ${stageBot.name} (T${stageBot.level})${startShips !== undefined ? ` · ${startShips} ${t('舰', 'ships')}` : ''} · ${lang === 'en' ? s.algoTagEn : s.algoTag}`}
                           >
                             <div className="spire-node-head">
                               <span className="spire-status-icon" aria-hidden="true">{statusIcon}</span>
@@ -662,6 +662,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
           {mode === 'spire' && (
             <div className="spire-lore-strip" aria-label={t('星图档案与战术提示', 'Sector Lore & Tactical Tip')}>
               <span className="spire-lore-text">📜 {lang === 'en' ? stageDef.loreEn : stageDef.lore}</span>
+              <span className="spire-algo-text">🧮 {t('算法考题：', 'Algo Exam: ')}{lang === 'en' ? stageDef.algoTagEn : stageDef.algoTag}</span>
               <span className="spire-tip-text">💡 {lang === 'en' ? stageDef.tipEn : stageDef.tip}</span>
             </div>
           )}
@@ -669,9 +670,36 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
           {(battle.wonders.length > 0 ||
             battle.topology?.asteroidBelt ||
             battle.topology?.blackHole ||
+            battle.topology?.fogOfWar ||
+            battle.topology?.fuelRange ||
+            battle.topology?.wormholeShiftPeriod ||
             (battle.topology?.hyperspaceLanes.length ?? 0) > 0) && (
             <div className="wonder-banner" aria-label={t('星图奇观与地形', 'Star Wonders & Hazards')}>
               <span className="eyebrow">TOPOLOGY & WONDERS</span>
+              {battle.topology?.fogOfWar && (
+                <span
+                  className="wonder-pill hazard-hyperspace"
+                  title={t('仅显示己方星球/舰队雷达半径内的敌方舰队', 'Enemy fleets are only visible inside friendly sensor radius')}
+                >
+                  🌫️ {t(`战争迷雾 (视野 ${battle.topology.fogOfWar.sensorRadius})`, `Fog of War (R=${battle.topology.fogOfWar.sensorRadius})`)}
+                </span>
+              )}
+              {battle.topology?.fuelRange && (
+                <span
+                  className="wonder-pill hazard-asteroid"
+                  title={t('单次直飞不可超过航程上限（超空间航道不受限制）', 'Single-hop direct flights cannot exceed fuel range (hyperspace lanes bypass this)')}
+                >
+                  ⛽ {t(`单跳航程 ≤${battle.topology.fuelRange}`, `Fuel Range ≤${battle.topology.fuelRange}`)}
+                </span>
+              )}
+              {(battle.topology?.asteroidBelt?.orbit || battle.topology?.wormholeShiftPeriod) && (
+                <span
+                  className="wonder-pill hazard-blackhole"
+                  title={t('陨石风暴每 10 回合公转、虫洞航道每 20 回合重连', 'Asteroid storm orbits every 10T; wormholes re-pair every 20T')}
+                >
+                  🌀 {t('动态天体', 'Dynamic Graph')}
+                </span>
+              )}
               {battle.topology?.asteroidBelt && (
                 <span
                   className="wonder-pill hazard-asteroid"

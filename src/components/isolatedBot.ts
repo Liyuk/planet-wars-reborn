@@ -11,11 +11,14 @@ export async function createIsolatedBot(id: string, name: string, code: string):
   const userSource = `'use strict';\n${code}`;
   const runnerSource = `(() => {
     'use strict';
-    const view = JSON.parse(globalThis.__pw_raw);
+    const payload = JSON.parse(globalThis.__pw_raw);
     delete globalThis.__pw_raw;
+    const view = payload.view;
+    const distMatrix = payload.distMatrix;
     view.distance = (a, b) => {
-      const s = view.planets[a], d = view.planets[b];
-      return s && d ? Math.ceil(Math.hypot(s.x - d.x, s.y - d.y)) : Infinity;
+      const row = distMatrix && distMatrix[a];
+      const v = row ? row[b] : null;
+      return typeof v === 'number' ? v : Infinity;
     };
     const result = typeof decideOrders === 'function' ? decideOrders(view) : [];
     return JSON.stringify(result);
@@ -62,7 +65,17 @@ export async function createIsolatedBot(id: string, name: string, code: string):
   return {
     info: { id, name, level: 4, description: '隔离执行的 JS 策略', tagline: '自定义规则', color: '#38bdf8' },
     decideOrders(view: BotGameView): Order[] {
-      const data = JSON.stringify(view);
+      const n = view.planets.length;
+      const distMatrix: (number | null)[][] = [];
+      for (let i = 0; i < n; i++) {
+        const row: (number | null)[] = [];
+        for (let j = 0; j < n; j++) {
+          const d = view.distance(i, j);
+          row.push(Number.isFinite(d) ? d : null);
+        }
+        distMatrix.push(row);
+      }
+      const data = JSON.stringify({ view, distMatrix });
       const response = execute(data);
       if (response.length > 32_768) throw new Error(`${name}：指令输出过长。`);
       const raw: unknown = JSON.parse(response);

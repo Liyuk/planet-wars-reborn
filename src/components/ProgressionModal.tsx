@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { loadUserProfile } from '../core/auth';
 import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, getRankTitle, PLANET_SKINS, PLAYER_COLORS, RANKS, setPlayerColor, setSpaceBackdrop, SPACE_BACKDROPS, THEMES, type AchievementCategory, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
+import { MAX_SPIRE_STAGE } from '../core/roguelike';
 import { useI18n } from '../utils/i18n';
 import { fetchLeaderboard, fetchScripts, isWorkerConfigured, type LeaderboardEntry, type UploadedScript } from '../utils/workerApi';
 import { ALL_BOTS } from './gameSetup';
@@ -155,9 +156,21 @@ function PlanetSkinPreview({ skinId, color }: { skinId: PlanetSkinId; color: str
   );
 }
 
-export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { state: ProgressionState; onEquip: (state: ProgressionState) => void; onClose?: () => void; asPage?: boolean }) {
+export function ProgressionModal({
+  state,
+  onEquip,
+  onClose,
+  asPage = false,
+  mode = 'all',
+}: {
+  state: ProgressionState;
+  onEquip: (state: ProgressionState) => void;
+  onClose?: () => void;
+  asPage?: boolean;
+  mode?: 'all' | 'profile' | 'leaderboard';
+}) {
   const { lang, t } = useI18n();
-  const [tab, setTab] = useState<'progress' | 'pve' | 'pvp'>('progress');
+  const [tab, setTab] = useState<'progress' | 'pve' | 'pvp'>(mode === 'leaderboard' ? 'pve' : 'progress');
   const [achCategory, setAchCategory] = useState<'all' | AchievementCategory>('all');
   const [pveList, setPveList] = useState<LeaderboardEntryWithMeta[] | null>(null);
   const [pveError, setPveError] = useState(false);
@@ -180,8 +193,11 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
   const pvePower = extState.pvePower ?? 0;
   const pvpPower = extState.pvpPower ?? 0;
 
+  const activeTab: 'progress' | 'pve' | 'pvp' =
+    mode === 'profile' ? 'progress' : mode === 'leaderboard' && tab === 'progress' ? 'pve' : tab;
+
   useEffect(() => {
-    if (tab !== 'pve') return;
+    if (activeTab !== 'pve') return;
     let ignore = false;
     setPveError(false);
     void fetchLeaderboard()
@@ -195,10 +211,10 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
         }
       });
     return () => { ignore = true; };
-  }, [tab]);
+  }, [activeTab]);
 
   useEffect(() => {
-    if (tab !== 'pvp') return;
+    if (activeTab !== 'pvp') return;
     let ignore = false;
     setPvpError(false);
     void fetchScripts()
@@ -212,7 +228,7 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
         }
       });
     return () => { ignore = true; };
-  }, [tab]);
+  }, [activeTab]);
 
   function renderPvERows(entries: readonly (HallEntry | LeaderboardEntryWithMeta)[]) {
     if (!entries.length) {
@@ -285,7 +301,7 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
           <span className="power-badge mono" title={t('PVP 战力值', 'PvP Combat Power')}>
             {t('PVP 战力值', 'PvP Power')} <b className="red">{pvpBadgeValue}</b>
           </span>
-          <span className="power-pill mono">{t('⚔️ 爬塔最高', '⚔️ Spire Best')} F{state.highestSpireFloor}/20</span>
+          <span className="power-pill mono">{t('⚔️ 爬塔最高', '⚔️ Spire Best')} F{state.highestSpireFloor}/{MAX_SPIRE_STAGE}</span>
           <span className="mono">{state.xp} {next ? `/ ${next.minXp}` : ''} XP</span>
         </div>
       </div>
@@ -297,19 +313,23 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
         )}
       </p>
 
-      <div className="segmented controls">
-        <button aria-pressed={tab === 'progress'} onClick={() => setTab('progress')}>
-          {t('成就与外观', 'Achievements & Skins')}
-        </button>
-        <button aria-pressed={tab === 'pve'} onClick={() => setTab('pve')}>
-          {t('🏆 PVE 战力榜', '🏆 PvE Leaderboard')}
-        </button>
-        <button aria-pressed={tab === 'pvp'} onClick={() => setTab('pvp')}>
-          {t('⚔️ PVP 战力榜', '⚔️ PvP Scripts Elo')}
-        </button>
-      </div>
+      {mode !== 'profile' && (
+        <div className="segmented controls">
+          {mode === 'all' && (
+            <button aria-pressed={activeTab === 'progress'} onClick={() => setTab('progress')}>
+              {t('成就与外观', 'Achievements & Skins')}
+            </button>
+          )}
+          <button aria-pressed={activeTab === 'pve'} onClick={() => setTab('pve')}>
+            {t('🏆 PVE 战力榜', '🏆 PvE Leaderboard')}
+          </button>
+          <button aria-pressed={activeTab === 'pvp'} onClick={() => setTab('pvp')}>
+            {t('⚔️ PVP 战力榜', '⚔️ PvP Scripts Elo')}
+          </button>
+        </div>
+      )}
 
-      {tab === 'progress' && <>
+      {activeTab === 'progress' && <>
         <div className="rank-line">
           <h3>{t('成就', 'Achievements')} · {achDone} / {achTotal}</h3>
           <span className="mono blue">{achPct}%</span>
@@ -457,7 +477,7 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
         })}</div>
       </>}
 
-      {tab === 'pve' && <>
+      {activeTab === 'pve' && <>
         <div className="rank-line">
           <h3>{t('🏆 PVE 战力榜 (Top 100)', '🏆 PvE Combat Power (Top 100)')}</h3>
           {renderCloudStatus(pveError)}
@@ -475,7 +495,7 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
         </div>
       </>}
 
-      {tab === 'pvp' && <>
+      {activeTab === 'pvp' && <>
         <div className="rank-line">
           <h3>{t('⚔️ PVP 战力榜 (Top 100 · 脚本 Elo)', '⚔️ PvP Scripts Elo (Top 100)')}</h3>
           {renderCloudStatus(pvpError)}

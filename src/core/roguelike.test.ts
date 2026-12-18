@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { planetDistance } from './engine';
+import { shipsNeededToCapture, simulatePlanetFuture } from './future';
 import {
+  advanceTopologyForTurn,
   applyCommanderSkill,
   COMMANDER_SKILLS,
   createNewSpireRun,
@@ -25,7 +27,7 @@ import {
 } from './roguelike';
 
 describe('roguelike core', () => {
-  it('defines 16 relics (4 per archetype) and 20 spire stages across 4 acts and 5 daily mutators', () => {
+  it('defines 16 relics (4 per archetype) and 25 spire stages across 5 acts and 5 daily mutators', () => {
     expect(RELICS).toHaveLength(16);
     const archetypes: RelicArchetype[] = ['warp', 'economy', 'fortress', 'sniper'];
     for (const arch of archetypes) {
@@ -33,15 +35,16 @@ describe('roguelike core', () => {
     }
 
     expect(COMMANDER_SKILLS).toHaveLength(3);
-    expect(SPIRE_STAGES).toHaveLength(20);
-    expect(MAX_SPIRE_STAGE).toBe(20);
+    expect(SPIRE_STAGES).toHaveLength(25);
+    expect(MAX_SPIRE_STAGE).toBe(25);
     expect(DAILY_MUTATORS).toHaveLength(5);
 
-    const expectedActs: Array<{ act: 1 | 2 | 3 | 4; title: string; count: number }> = [
+    const expectedActs: Array<{ act: 1 | 2 | 3 | 4 | 5; title: string; count: number }> = [
       { act: 1, title: '星海边缘', count: 5 },
       { act: 2, title: '星云走廊', count: 5 },
       { act: 3, title: '深空要塞', count: 5 },
       { act: 4, title: '终极王座', count: 5 },
+      { act: 5, title: '视界迷雾', count: 5 },
     ];
     for (const expected of expectedActs) {
       const stages = SPIRE_STAGES.filter((s) => s.act === expected.act);
@@ -51,22 +54,26 @@ describe('roguelike core', () => {
       }
     }
 
-    const bossStage = SPIRE_STAGES[19];
-    expect(bossStage.stage).toBe(20);
+    const act4Boss = SPIRE_STAGES[19];
+    expect(act4Boss.stage).toBe(20);
+    expect(act4Boss.isBoss).toBe(true);
+
+    const bossStage = SPIRE_STAGES[24];
+    expect(bossStage.stage).toBe(25);
     expect(bossStage.isBoss).toBe(true);
     expect(bossStage.wonders).toBe(3);
     expect(bossStage.enemyStartingShips).toBe(130);
 
     const run = createNewSpireRun(12345);
-    expect(run.maxStage).toBe(20);
+    expect(run.maxStage).toBe(25);
     expect(run.currentStage).toBe(1);
 
     const stage1Battle = initStageBattle(1, [], 12345);
     const stage1P2 = stage1Battle.game.planets.find((p) => p.owner === 2)!;
     expect(stage1P2.ships).toBe(60);
 
-    const bossBattle = initStageBattle(20, [], 12345);
-    expect(bossBattle.stage).toBe(20);
+    const bossBattle = initStageBattle(25, [], 12345);
+    expect(bossBattle.stage).toBe(25);
     expect(FINAL_BOSS_BOT_IDS).toContain(bossBattle.botId);
     expect(bossBattle.wonders.length).toBeLessThanOrEqual(3);
     const bossP2 = bossBattle.game.planets.find((p) => p.owner === 2)!;
@@ -398,13 +405,15 @@ describe('roguelike core', () => {
     });
   });
 
-  describe('spire topology, hazards, and 20-floor lore', () => {
-    it('provides non-empty lore, loreEn, tip, and tipEn for all 20 stages', () => {
+  describe('spire topology, hazards, and 25-floor lore & algo tags', () => {
+    it('provides non-empty lore, loreEn, tip, tipEn, algoTag, and algoTagEn for all 25 stages', () => {
       for (const stage of SPIRE_STAGES) {
         expect(stage.lore.trim().length).toBeGreaterThan(0);
         expect(stage.loreEn.trim().length).toBeGreaterThan(0);
         expect(stage.tip.trim().length).toBeGreaterThan(0);
         expect(stage.tipEn.trim().length).toBeGreaterThan(0);
+        expect(stage.algoTag.trim().length).toBeGreaterThan(0);
+        expect(stage.algoTagEn.trim().length).toBeGreaterThan(0);
       }
     });
 
@@ -527,6 +536,83 @@ describe('roguelike core', () => {
       expect(afterAst.game.fleets).toHaveLength(1);
       expect(afterAst.game.fleets[0].totalTurns).toBe(astDist + 2);
       expect(afterAst.game.fleets[0].ships).toBe(27);
+    });
+
+    it('guards simulatePlanetFuture and shipsNeededToCapture against Infinity horizon from blocked black-hole routes', () => {
+      const battle = initStageBattle(16, [], 5004);
+      const target = battle.game.planets[0];
+
+      const timeline = simulatePlanetFuture(target, battle.game.fleets, Infinity);
+      expect(timeline).toHaveLength(1);
+      expect(timeline[0]).toEqual({ turnOffset: 0, owner: target.owner, ships: target.ships });
+
+      expect(shipsNeededToCapture(target, battle.game.fleets, Infinity)).toBeNull();
+      expect(shipsNeededToCapture(target, battle.game.fleets, Number.NaN)).toBeNull();
+    });
+
+    it('Act V Fog of War hides distant enemy fleets and reveals them when a scout approaches', () => {
+      const battle = initStageBattle(21, [], 6001);
+      const p1Home = battle.game.planets.find((p) => p.owner === 1)!;
+      const p2Home = battle.game.planets.find((p) => p.owner === 2)!;
+      const farNeutral = battle.game.planets.find((p) => p.owner === 0 && Math.hypot(p.x - p1Home.x, p.y - p1Home.y) > 9.5)!;
+      expect(battle.topology?.fogOfWar?.sensorRadius).toBe(9);
+
+      // Enemy fleet near farNeutral (> 9.5 units from P1 home) is hidden
+      battle.game.fleets = [
+        { id: 1, owner: 2, ships: 25, sourceId: p2Home.id, destinationId: farNeutral.id, totalTurns: 20, turnsRemaining: 1 },
+      ];
+      const hiddenView = createSpireBotView(battle, 1);
+      expect(hiddenView.enemyFleets).toHaveLength(0);
+
+      // A 1-ship P1 scout fleet near farNeutral reveals the enemy fleet
+      battle.game.fleets.push({
+        id: 2,
+        owner: 1,
+        ships: 1,
+        sourceId: p1Home.id,
+        destinationId: farNeutral.id,
+        totalTurns: 10,
+        turnsRemaining: 1,
+      });
+      const revealedView = createSpireBotView(battle, 1);
+      expect(revealedView.enemyFleets).toHaveLength(1);
+    });
+
+    it('Act V Fuel Range blocks long direct hops while allowing short hops and hyperspace lanes', () => {
+      const battle = initStageBattle(22, [], 6002);
+      const fuelRange = battle.topology!.fuelRange!;
+      expect(fuelRange).toBeGreaterThanOrEqual(9);
+      const lane = battle.topology!.hyperspaceLanes[0];
+
+      // Hyperspace lane bypasses fuelRange
+      const laneRoute = getSpireRouteInfo(battle, lane.fromId, lane.toId);
+      expect(laneRoute.outOfRange).toBe(false);
+      expect(laneRoute.blocked).toBe(false);
+
+      // Synthetic far planet exceeds fuelRange
+      const farBattle = initStageBattle(22, [], 6003);
+      farBattle.game.planets[0].x = 0;
+      farBattle.game.planets[0].y = 0;
+      farBattle.game.planets[1].x = fuelRange + 5;
+      farBattle.game.planets[1].y = 0;
+      farBattle.topology = { ...farBattle.topology!, hyperspaceLanes: [] };
+      const farRoute = getSpireRouteInfo(farBattle, 0, 1);
+      expect(farRoute.outOfRange).toBe(true);
+      expect(farRoute.blocked).toBe(true);
+      expect(createSpireBotView(farBattle, 1).distance(0, 1)).toBe(Infinity);
+    });
+
+    it('Act V Dynamic Graph rotates orbiting asteroid belt at turn 10 and re-pairs wormholes at turn 20', () => {
+      const battle = initStageBattle(25, [], 6004);
+      const initBelt = battle.topology!.asteroidBelt!;
+      expect(initBelt.orbit).toBeDefined();
+
+      const t10 = advanceTopologyForTurn(battle.topology, battle.game.planets, 10);
+      expect(t10.events.length).toBeGreaterThan(0);
+      expect(t10.topology!.asteroidBelt!.orbit!.angle).not.toBe(initBelt.orbit!.angle);
+
+      const t20 = advanceTopologyForTurn(t10.topology, battle.game.planets, 20);
+      expect(t20.events.length).toBe(2);
     });
   });
 });

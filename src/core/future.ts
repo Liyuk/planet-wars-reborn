@@ -16,9 +16,12 @@ export function simulatePlanetFuture(
   allFleets: readonly Fleet[],
   horizon: number
 ): FutureStep[] {
+  const safeHorizon = Number.isFinite(horizon)
+    ? Math.max(0, Math.min(200, Math.floor(horizon)))
+    : 0;
   const incoming = new Map<number, { p1: number; p2: number }>();
   for (const f of allFleets) {
-    if (f.destinationId !== planet.id || f.turnsRemaining <= 0 || f.turnsRemaining > horizon) {
+    if (f.destinationId !== planet.id || f.turnsRemaining <= 0 || f.turnsRemaining > safeHorizon) {
       continue;
     }
     const entry = incoming.get(f.turnsRemaining) ?? { p1: 0, p2: 0 };
@@ -31,7 +34,7 @@ export function simulatePlanetFuture(
   let ships = planet.ships;
   const timeline: FutureStep[] = [{ turnOffset: 0, owner, ships }];
 
-  for (let t = 1; t <= horizon; t++) {
+  for (let t = 1; t <= safeHorizon; t++) {
     if (owner !== 0) {
       ships += planet.growthRate;
     }
@@ -121,9 +124,10 @@ export function shipsNeededToCapture(
   allFleets: readonly Fleet[],
   arrivalTurn: number
 ): number | null {
-  if (arrivalTurn <= 0) return null;
-  const timeline = simulatePlanetFuture(planet, allFleets, arrivalTurn);
-  const atArrival = timeline[arrivalTurn];
+  if (!Number.isFinite(arrivalTurn) || arrivalTurn <= 0) return null;
+  const safeTurn = Math.min(200, Math.floor(arrivalTurn));
+  const timeline = simulatePlanetFuture(planet, allFleets, safeTurn);
+  const atArrival = timeline[safeTurn];
   if (!atArrival) return null;
 
   if (atArrival.owner === 1) {

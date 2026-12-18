@@ -41,7 +41,8 @@ const tabs = [
   { id: 'workshop', icon: '🛠️', title: '脚本工坊', label: 'SCRIPT WORKSHOP', detail: '调试可视化策略或编写无上限 JS 脚本，本地试跑并发布至云端。' },
   { id: 'star-arena', icon: '🏟️', title: '星海竞技场', label: 'STAR ARENA', detail: '用你的策略脚本匹配全服玩家与 AI Agent，争夺 PvP Elo 排位。' },
   { id: 'arena', icon: '▦', title: 'AI 评测室', label: 'AI BENCHMARK', detail: '在浏览器中运行循环赛，比较各位 AI 指挥官的 Elo 和对阵胜率。' },
-  { id: 'profile', icon: '🏆', title: '档案与榜单', titleEn: 'Profile & Ranks', label: 'PROFILE', detail: '查看军衔经验、30 项成就、星球与舰队皮肤，以及 Top 100 PVE/PVP 战力榜。' },
+  { id: 'profile', icon: '🎖️', title: '档案与皮肤', titleEn: 'Profile & Skins', label: 'PROFILE & SKINS', detail: '查看军衔经验、30 项成就与星球/舰队/星域外观皮肤。' },
+  { id: 'leaderboard', icon: '🏆', title: '战力榜', titleEn: 'Leaderboards', label: 'LEADERBOARDS', detail: '全服 Top 100 PVE 战力榜与 PVP 脚本 Elo 排位榜。' },
 ] as const;
 type Tab = typeof tabs[number]['id'];
 
@@ -109,7 +110,7 @@ export default function App() {
     },
     roguelike: {
       title: t('星海肉鸽', 'Roguelike Spire'),
-      detail: t('二十层星海爬塔与每日种子挑战，构筑遗物与指挥官技能。', '20-floor Cosmic Spire & Daily Seed challenge with relic builds and commander skills.'),
+      detail: t('二十五层星海爬塔（5 幕）与每日种子挑战，构筑遗物、技能与图论博弈。', '25-floor Cosmic Spire (5 Acts) & Daily Seed challenge with relics, skills, and graph warfare.'),
     },
     spectate: {
       title: t('赛博斗蛐蛐', 'AI vs AI Spectate'),
@@ -128,8 +129,12 @@ export default function App() {
       detail: t('在浏览器中运行循环赛，比较各位 AI 指挥官的 Elo 和对阵胜率。', 'Run round-robin tournaments in browser to compare AI Elo ratings and win matrices.'),
     },
     profile: {
-      title: t('档案与榜单', 'Profile & Ranks'),
-      detail: t('查看军衔经验、30 项成就、星球与舰队皮肤，以及 Top 100 PVE/PVP 战力榜。', 'Inspect rank XP, 30 achievements, planet & fleet skins, and Top 100 PvE/PvP leaderboards.'),
+      title: t('档案与皮肤', 'Profile & Skins'),
+      detail: t('查看军衔经验、30 项成就与星球/舰队/星域外观皮肤。', 'Inspect rank XP, 30 achievements, and planet/fleet/backdrop cosmetics.'),
+    },
+    leaderboard: {
+      title: t('战力榜', 'Leaderboards'),
+      detail: t('全服 Top 100 PVE 战力榜与 PVP 脚本 Elo 排位榜。', 'Global Top 100 PvE combat power and PvP script Elo leaderboards.'),
     },
   };
   const pageText = tabText[page.id];
@@ -351,7 +356,7 @@ export default function App() {
       </button>
       <button className="login-pill" onClick={login}><span className="status-dot" />{user ? <>{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></> : t('指挥官登录', 'Commander Login')}</button>
       <button aria-pressed={muted} onClick={() => { soundEngine.setMuted(!muted); setMuted(!muted); if (muted) soundEngine.playClick(); }}>{muted ? t('音效：关', 'SFX: Off') : t('音效：开', 'SFX: On')}</button>
-      <button aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => activate('profile')}>{t('成就 / 皮肤', 'Achievements / Skins')}</button><button onClick={() => setModal('onboarding')}>{t('新手引导', 'Guide')}</button><button onClick={() => setModal('rules')}>{t('规则', 'Rules')}</button></div>
+      <button onClick={() => setModal('onboarding')}>{t('新手引导', 'Guide')}</button><button onClick={() => setModal('rules')}>{t('规则', 'Rules')}</button></div>
   </div></header>
   <main className="shell"><nav className="nav-tabs" aria-label={t('游戏模式', 'Game Modes')}>{tabs.map(item => <button key={item.id} aria-current={item.id === tab ? 'page' : undefined} onClick={() => activate(item.id)}><span aria-hidden="true">{item.icon}</span> {tabText[item.id].title}</button>)}</nav>
     <section className="page-heading"><div><p className="eyebrow">COMMAND CONSOLE / {page.label}</p><div className="heading-inline"><h2>{pageText.title}</h2><p>{pageText.detail}</p></div></div>
@@ -363,7 +368,8 @@ export default function App() {
     {tab === 'workshop' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载脚本工坊…', 'Loading Script Workshop…')}</p>}><WorkshopView section="workshop" onNavigate={activate} user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
     {tab === 'star-arena' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载星海竞技场…', 'Loading Star Arena…')}</p>}><WorkshopView section="arena" onNavigate={activate} user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
     {tab === 'arena' && <ArenaView onProgress={onProgress} onSpectate={config => { onProgress(recordSpectateMatch()); setSpectate(config); setTab('spectate'); }} />}
-    {tab === 'profile' && <ProgressionModal asPage state={progress} onEquip={onEquip} />}
+    {tab === 'profile' && <ProgressionModal asPage mode="profile" state={progress} onEquip={onEquip} />}
+    {tab === 'leaderboard' && <ProgressionModal asPage mode="leaderboard" state={progress} onEquip={onEquip} />}
     <footer><span>© 2026 <a href="https://github.com/Liyuk/planet-wars-reborn" target="_blank" rel="noopener noreferrer">Liyuk</a> · PLANET WARS REBORN</span><span>2010 GOOGLE AI CHALLENGE: PLANET WARS</span></footer>
   </main>
   {modal === 'login' && <Modal title={user ? t('指挥官档案', 'Commander Profile') : t('指挥官登录', 'Commander Login')} onClose={() => setModal(null)}>

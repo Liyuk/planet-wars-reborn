@@ -45,4 +45,17 @@ describe('isolated workshop scripts', () => {
       await expect(createIsolatedBot('escape', 'Escape', payload)).rejects.toThrow();
     }
   });
+
+  it('preserves custom topology view.distance (Infinity blocked routes and hyperspace turns)', async () => {
+    const topoView = {
+      ...view,
+      distance: (a: number, b: number) => (a === 0 && b === 1 ? Infinity : 2),
+    };
+    const bot = await createIsolatedBot('topo', 'Topo', `function decideOrders(view) {
+      const blocked = !Number.isFinite(view.distance(0, 1));
+      const rev = view.distance(1, 0);
+      return blocked && rev === 2 ? [{ sourceId: 0, destinationId: 1, ships: 5 }] : [];
+    }`);
+    expect(bot.decideOrders(topoView)).toEqual([{ sourceId: 0, destinationId: 1, ships: 5 }]);
+  });
 });

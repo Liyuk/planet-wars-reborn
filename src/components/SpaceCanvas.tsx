@@ -2,7 +2,7 @@ import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { planetDistance } from '../core/engine';
 import { THEMES, type FleetSkinId, type PlanetSkinId, type ThemeId } from '../core/progression';
-import { getSpireRouteInfo, SUPERNOVA_COUNTDOWN, type PlanetWonder, type SpireTopology } from '../core/roguelike';
+import { getSpireRouteInfo, isFleetVisibleToPlayer, SUPERNOVA_COUNTDOWN, type PlanetWonder, type SpireTopology } from '../core/roguelike';
 import type { Fleet, GameState, Order, Planet, TurnSnapshot } from '../core/types';
 import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
@@ -1225,7 +1225,7 @@ export function SpaceCanvas(props: Props) {
         const previousCount = routeCount;
         routeCount = 0;
         let total = 0, soon = Infinity, late = 0;
-        let hasBlocked = false, hasHyperspace = false, hasAsteroid = false;
+        let hasBlocked = false, hasOutOfRange = false, hasHyperspace = false, hasAsteroid = false;
         if (target && p.onSend && p.snapshot.winner === null && (selected.size || only !== undefined)) {
           const isEn = langRef.current === 'en';
           const targetSlot = p.slotOwners?.[target.id];
@@ -1246,6 +1246,7 @@ export function SpaceCanvas(props: Props) {
             let routeColor = baseColor;
             if (routeInfo?.blocked) {
               hasBlocked = true;
+              if (routeInfo.outOfRange) hasOutOfRange = true;
               routeColor = 0xf43f5e;
             } else if (routeInfo?.hyperspace) {
               hasHyperspace = true;
@@ -1284,7 +1285,9 @@ export function SpaceCanvas(props: Props) {
           if (total > 0) {
             const eta = soon === Infinity ? '?' : soon === late ? String(late) : `${soon}–${late}`;
             if (hasBlocked) {
-              badgeText.text = isEn ? '🚫 Blocked' : '🚫 禁飞 / Blocked';
+              badgeText.text = hasOutOfRange
+                ? (isEn ? '⛽ Out of Range' : '⛽ 超出航程')
+                : (isEn ? '🚫 Black Hole' : '🚫 黑洞禁飞');
               badgeBg.tint = 0xf43f5e;
             } else if (hasHyperspace) {
               badgeText.text = isEn
@@ -1363,9 +1366,24 @@ export function SpaceCanvas(props: Props) {
           wonderById.clear();
           for (const w of wonders) wonderById.set(w.planetId, w);
         }
-        if (topology !== lastTopology || old !== snapshot) {
+        if (topology !== lastTopology || old !== snapshot || (topology?.fuelRange && selected !== lastSelection)) {
           topologyGfx.clear();
           if (topology) {
+            if (topology.fogOfWar) {
+              const sr = topology.fogOfWar.sensorRadius;
+              for (const pl of snapshot.planets) {
+                if (pl.owner !== 1) continue;
+                topologyGfx.circle(pl.x, pl.y, sr).fill({ color: 0x38bdf8, alpha: 0.025 });
+                topologyGfx.circle(pl.x, pl.y, sr).stroke({ color: 0x38bdf8, width: 0.045, alpha: 0.24 });
+              }
+            }
+            if (topology.fuelRange) {
+              const fr = topology.fuelRange;
+              for (const pl of snapshot.planets) {
+                if (pl.owner !== 1 || !selected.has(pl.id)) continue;
+                topologyGfx.circle(pl.x, pl.y, fr).stroke({ color: 0xf59e0b, width: 0.055, alpha: 0.36 });
+              }
+            }
             for (const lane of topology.hyperspaceLanes) {
               const a = getPlanet(lane.fromId);
               const b = getPlanet(lane.toId);
@@ -1468,9 +1486,13 @@ export function SpaceCanvas(props: Props) {
           next.clear();
           for (const f of snapshot.fleets) next.set(f.id, f);
           let impact = false, capture = false, launch = false;
+          const fogRadius = topology?.fogOfWar?.sensorRadius;
           if (forward) {
             for (const [id, f] of prior) {
               if (next.has(id) || f.turnsRemaining !== 1) continue;
+              if (fogRadius !== undefined && f.owner === 2 && old && !isFleetVisibleToPlayer(f, old.planets, old.fleets, 1, fogRadius)) {
+                continue;
+              }
               const dest = getPlanet(f.destinationId);
               if (!dest || old?.planets[dest.id]?.owner === f.owner) continue;
               impact = true;
@@ -1488,11 +1510,19 @@ export function SpaceCanvas(props: Props) {
           }
           activeFlights.length = 0;
           for (const f of next.values()) {
+            if (fogRadius !== undefined && f.owner === 2 && !isFleetVisibleToPlayer(f, snapshot.planets, snapshot.fleets, 1, fogRadius)) {
+              continue;
+            }
             if (forward && !prior.has(f.id)) launch = true;
             stageFlight(f, false, forward);
           }
           if (forward) for (const f of prior.values()) {
-            if (!next.has(f.id) && f.turnsRemaining === 1) stageFlight(f, true, true);
+            if (!next.has(f.id) && f.turnsRemaining === 1) {
+              if (fogRadius !== undefined && f.owner === 2 && old && !isFleetVisibleToPlayer(f, old.planets, old.fleets, 1, fogRadius)) {
+                continue;
+              }
+              stageFlight(f, true, true);
+            }
           }
           if (launch) soundEngine.playLaunch();
           if (impact) soundEngine.playImpact();

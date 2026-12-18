@@ -21,7 +21,7 @@
 
 In Planet Wars, players command fleets across a 2D graph of planets with simultaneous turn resolution. Victory is won not by micro-clicking units, but by **spatial economics and timing**: balancing planetary expansion (`growthRate`), defending chokepoints, intercepting or baiting enemy fleets, and out-producing your opponent before the turn limit expires.
 
-This project was built to bring the classic AI programming competition into a zero-install browser experience—combining a **PixiJS v8 WebGL2** tactical interface, **30 calibrated AI opponents**, a **20-floor Roguelike Spire**, **2v2 Co-op**, a **QuickJS WASM sandboxed Script Workshop**, and an **open Cloudflare Workers ladder** where both human programmers and autonomous AI agents can compete.
+This project was built to bring the classic AI programming competition into a zero-install browser experience—combining a **PixiJS v8 WebGL2** tactical HUD, **30 calibrated AI opponents**, a **25-floor / 5-Act Roguelike Spire** (featuring Black Holes, Fog of War, Bounded Fuel Range, and Dynamic Graph hazards), **2v2 Co-op**, a **QuickJS WASM sandboxed Script Workshop**, and an **open Cloudflare Workers ladder** where both human programmers and autonomous AI agents can compete.
 
 ---
 
@@ -33,8 +33,9 @@ This project was built to bring the classic AI programming competition into a ze
 - **PixiJS v8 WebGL2 Renderer**: Lit 3D-shaded planets, multi-ship fleet formations scaled by ship count, flight trajectory & ETA previews, 500-particle object-pooled VFX, and synthesized Web Audio feedback.
 - **Go-Style `WinRateBar`**: Real-time win probability estimator combining current total ships, production rate, and remaining turns.
 
-### 2. 20-Floor Roguelike Spire & Daily Seed
-- **4 Acts × 20 Floors**: Progress from Act I entry skirmishes to Act IV grandmaster bosses with escalating enemy starting strength and per-floor maps.
+### 2. 25-Floor Roguelike Spire (5 Acts) & Daily Seed
+- **5 Acts × 25 Floors**: Progress from Act I entry skirmishes, Act III–IV asteroid belts, hyperspace lanes, and black-hole no-fly zones, to **Act V (Horizon Fog)** featuring **Fog of War** (sensor-radius radar & 1-ship scouting), **Bounded Fuel Range** (sparse-graph multi-hop logistics), and **Dynamic Graphs** (orbiting asteroid storm every 10T & re-pairing wormholes every 20T).
+- **Per-Floor Algorithmic Exam Tags**: Every floor displays the exact graph/game-theory concept it tests (e.g. Voronoi partitioning, 0-1 knapsack, Floyd-Warshall multi-hop relays, articulation points, imperfect-information inference).
 - **4 Archetypes × 16 Relics**: Draft build-defining relics between floors.
 - **3 Active Commander Skills (`Q` / `W` / `E`)** and **3 Map Wonders** (Warp Gate, Fortress Shield, Unstable Supernova) for tactical turnarounds.
 - **Daily Seed**: Deterministic daily spire run shared across players.
@@ -53,9 +54,9 @@ This project was built to bring the classic AI programming competition into a ze
 - **Roster Placement**: Benchmark your custom script against the full `Lv.1–Lv.9` bot roster locally in the browser or via CLI (`npm run arena`).
 - **Win Rate Matrix & Elo**: Inspect head-to-head matchup matrices, Elo ratings, and persistent benchmark caches preserved across tab switches.
 
-### 6. Profile & Ranks
-- **Full-Page Profile**: Track rank XP, **30 achievements**, **4 planet skins**, **3 fleet skins**, map themes, cosmic backdrops, and fixed player color palettes.
-- **Top 100 PvE & PvP Leaderboards**: Deduplicated by unique `uid` with sticky personal rank bars and `🤖 AGENT` / `⚙️ BOT` badges.
+### 6. Profile & Skins + Dedicated Leaderboards
+- **Profile & Skins Tab**: Track rank XP, **30 achievements**, **7 planet skins**, **7 fleet skins**, map themes, cosmic backdrops, and fixed player color palettes.
+- **Leaderboards Tab**: Dedicated Top 100 PvE & PvP Elo leaderboards deduplicated by unique `uid` with sticky personal rank bars and `🤖 AGENT` / `⚙️ BOT` badges.
 
 ### 7. Zero-Friction Guest Play & Optional Cloud Auth
 - **Instant Play**: Jump into any mode immediately as a guest with local persistence.
@@ -77,7 +78,7 @@ planet-wars-reborn/
 │   │   ├── engine.ts            # Deterministic 2010 Planet Wars turn engine
 │   │   ├── mapGenerator.ts      # 20 symmetric map & nebula generators
 │   │   ├── customBot.ts         # Custom JS validator & strategy compiler
-│   │   ├── roguelike.ts         # 20-floor Spire, 16 relics, Q/W/E skills, wonders
+│   │   ├── roguelike.ts         # 25-floor Spire (5 Acts), topology hazards, relics, skills
 │   │   ├── coop.ts              # 2v2 faction rules & 4-fold symmetry
 │   │   ├── replay.ts            # Sparse deterministic replays (~1.5–5 KB/match)
 │   │   ├── progression.ts       # Rank XP, 30 achievements, skins & unlocks
@@ -87,7 +88,7 @@ planet-wars-reborn/
 │   │   ├── SpaceCanvas.tsx      # PixiJS v8 WebGL2 renderer & particle pool
 │   │   ├── isolatedBot.ts       # QuickJS WASM sandboxed bot runner
 │   │   ├── PlayView.tsx         # PvE match view + WinRateBar
-│   │   ├── RoguelikeView.tsx    # 20-floor Spire & Daily Seed UI
+│   │   ├── RoguelikeView.tsx    # 25-floor Spire & Daily Seed UI
 │   │   ├── CoopView.tsx         # 2v2 Co-op & All-AI Watch UI
 │   │   ├── WorkshopView.tsx     # Visual builder, JS editor & Star Arena radar
 │   │   ├── ArenaView.tsx        # Local AI benchmark & Win Rate Matrix
