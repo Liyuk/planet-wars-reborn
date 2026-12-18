@@ -53,6 +53,73 @@ type Tab = typeof tabs[number]['id'];
 const shortUid = (userId: string) => `#${userId.replace(/^usr_/, '').slice(0, 6)}`;
 const ONBOARDED_KEY = 'pw_onboarded_v1';
 
+const CHANGELOG_ENTRIES = [
+  {
+    version: 'v1.3.0',
+    date: '2026-12-18',
+    titleZh: '竞技场赛季地形 · 思考热力图 · 战报分享 · 迷雾情报',
+    titleEn: 'Arena Seasonal Terrain · Decision Heatmap · Replay Sharing · Fog Intel',
+    itemsZh: [
+      '星海竞技场支持每周自动轮换赛季地形（经典 / 陨石带 / 黑洞 / 战争迷雾），人机与斗蛐蛐模式同步新增「战争迷雾」地形。',
+      '脚本工坊与竞技场回放新增「🔥 思考热力图」开关，直观可视化每回合 AI 选点兵力分布。',
+      '回放工具栏新增「🔗 复制战报链接（#replay=）」与「📥 导出录像 JSON」，打开分享链接即可直接弹窗复盘。',
+      '战争迷雾对局新增实时「FOG INTEL」情报辅助条，监测雷达覆盖数、敌方产能与疑似迷雾出兵预警。',
+    ],
+    itemsEn: [
+      'Added weekly rotating seasonal terrain (Classic / Asteroid Belt / Black Hole / Fog of War) in Star Arena, plus Fog of War terrain in PvE & AI Spectate.',
+      'Added toggleable Decision Heatmap (🔥) in Workshop & Arena replays to visualize per-turn target allocation.',
+      'Added one-click Share Link (#replay=...) and Export JSON buttons to Replay, with automatic shared-replay modal playback.',
+      'Added live FOG INTEL strip in Fog of War battles tracking radar coverage, enemy growth, and suspected hidden launches.',
+    ],
+  },
+  {
+    version: 'v1.2.0',
+    date: '2026-12-18',
+    titleZh: '星海爬塔 Act V（视界迷雾）· 25 层算法考题 · 游戏化 HUD',
+    titleEn: 'Spire Act V (Horizon Fog) · 25-Floor Algo Tags · Game HUD',
+    itemsZh: [
+      '新增第五幕「视界迷雾」（F21–F25）：实装战争迷雾（雷达半径 9）、单跳航程上限（稀疏图多跳接力）与动态漂移天体（风暴每 10 回合公转、虫洞每 20 回合重连）。',
+      '全部 25 层爬塔新增算法考题标签（Voronoi、0-1 背包、Floyd-Warshall、图割点、不完全信息推理等）。',
+      '将「档案与皮肤」与「战力榜」拆分为独立顶级 Tab，升级深空战术网格与指挥官 HUD 视觉。',
+      '修复黑洞/超航程 Infinity 距离导致的未来模拟死循环，以及 QuickJS 沙箱 view.distance 矩阵同步问题。',
+    ],
+    itemsEn: [
+      'Added Act V: Horizon Fog (Floors 21–25) with Fog of War (R=9), Bounded Fuel Range relays, and Dynamic Graph hazards (10T orbiting storm, 20T shifting wormholes).',
+      'Added per-floor Algorithmic Exam tags across all 25 Spire stages.',
+      'Split Profile & Skins and Leaderboards into dedicated top-level tabs with an upgraded Sci-Fi Command HUD.',
+      'Fixed Infinity horizon loop in future.ts and QuickJS view.distance topology matrix sync in isolatedBot.ts.',
+    ],
+  },
+  {
+    version: 'v1.1.0',
+    date: '2026-12-17',
+    titleZh: '星域地形模式 · 独立脚本工坊 · 7 套星球与舰队皮肤',
+    titleEn: 'Sector Terrain Modes · Dedicated Workshop · 7 Planet & Fleet Skins',
+    itemsZh: [
+      '人机与观战模式新增「经典 / 陨石带 / 黑洞」星域地形选择，爬塔 Act III–IV 接入陨石带、超空间航道与黑洞禁飞区。',
+      '将「脚本工坊」与「星海竞技场」拆分为独立 Tab，新增 7 款星球皮肤、7 款舰队皮肤与 5 套星域背景。',
+    ],
+    itemsEn: [
+      'Added Classic / Asteroid Belt / Black Hole terrain modes in PvE & Spectate, plus Act III–IV topology hazards in Cosmic Spire.',
+      'Separated Script Workshop and Star Arena tabs, and expanded to 7 planet skins, 7 fleet skins, and 5 cosmic backdrops.',
+    ],
+  },
+  {
+    version: 'v1.0.0',
+    date: '2026-12-16',
+    titleZh: 'Planet Wars Reborn 正式上线',
+    titleEn: 'Initial Release of Planet Wars Reborn',
+    itemsZh: [
+      '基于 TypeScript + PixiJS v8 WebGL2 重构 2010 Google AI Challenge: Planet Wars。',
+      '内置 30 个分级 AI（Lv.1–Lv.9）、20 张对称星图、2v2 合作、QuickJS WASM 沙箱与 Cloudflare Workers 云端天梯。',
+    ],
+    itemsEn: [
+      'Clean-room TypeScript + PixiJS v8 WebGL2 remake of the 2010 Google AI Challenge: Planet Wars.',
+      'Includes 30 calibrated AI opponents (Lv.1–Lv.9), 20 symmetric maps, 2v2 Co-op, QuickJS WASM sandbox, and Cloudflare Workers ladder.',
+    ],
+  },
+] as const;
+
 export default function App() {
   const { lang, toggleLang, t } = useI18n();
   useEffect(() => {
@@ -61,7 +128,7 @@ export default function App() {
       : 'Planet Wars Reborn — 2010 Google AI Challenge 重构版';
   }, [lang]);
   const [tab, setTab] = useState<Tab>('play');
-  const [modal, setModal] = useState<'login' | 'rules' | 'onboarding' | null>(() => {
+  const [modal, setModal] = useState<'login' | 'rules' | 'onboarding' | 'changelog' | null>(() => {
     try {
       return localStorage.getItem(ONBOARDED_KEY) ? null : 'onboarding';
     } catch {
@@ -377,7 +444,7 @@ export default function App() {
       </button>
       <button className="login-pill" onClick={login}><span className="status-dot" />{user ? <>{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></> : t('指挥官登录', 'Commander Login')}</button>
       <button aria-pressed={muted} onClick={() => { soundEngine.setMuted(!muted); setMuted(!muted); if (muted) soundEngine.playClick(); }}>{muted ? t('音效：关', 'SFX: Off') : t('音效：开', 'SFX: On')}</button>
-      <button onClick={() => setModal('onboarding')}>{t('新手引导', 'Guide')}</button><button onClick={() => setModal('rules')}>{t('规则', 'Rules')}</button></div>
+      <button onClick={() => setModal('onboarding')}>{t('新手引导', 'Guide')}</button><button onClick={() => setModal('rules')}>{t('规则', 'Rules')}</button><button onClick={() => setModal('changelog')}>{t('更新日志', 'Changelog')}</button></div>
   </div></header>
   <main className="shell"><nav className="nav-tabs" aria-label={t('游戏模式', 'Game Modes')}>{tabs.map(item => <button key={item.id} aria-current={item.id === tab ? 'page' : undefined} onClick={() => activate(item.id)}><span aria-hidden="true">{item.icon}</span> {tabText[item.id].title}</button>)}</nav>
     <section className="page-heading"><div><p className="eyebrow">COMMAND CONSOLE / {page.label}</p><div className="heading-inline"><h2>{pageText.title}</h2><p>{pageText.detail}</p></div></div>
@@ -517,6 +584,31 @@ export default function App() {
     <li>{t('点击己方星球选择，Shift 追加或取消单选；拖动空白处框选。点击非己方星球、右击目标或从己方星球拖到目标可排队下令。', 'Click owned planets to select, Shift-click to toggle, or drag empty space to box-select. Click a non-owned planet, right-click any target, or drag from owned planets to queue orders.')}</li>
     <li>{t('1–4 调整出兵比例，Space 推进一回合，Esc 清除选择与待发指令。滚轮缩放，中键拖动或在空白处右键拖动可平移。', 'Press 1–4 for send ratio, Space to advance 1 turn, Esc to clear selection/orders. Scroll to zoom, middle-drag or right-drag empty space to pan.')}</li>
   </ul></Modal>}
+  {modal === 'changelog' && (
+    <Modal title={t('更新日志 / Changelog', 'Changelog')} onClose={() => setModal(null)}>
+      <div style={{ display: 'grid', gap: 14 }}>
+        {CHANGELOG_ENTRIES.map((entry) => (
+          <section key={entry.version} className="opponent-card">
+            <div className="opponent-card-head">
+              <b>{lang === 'en' ? entry.titleEn : entry.titleZh}</b>
+              <span className="badge-agent mono">{entry.version} · {entry.date}</span>
+            </div>
+            <ul className="rules" style={{ marginTop: 8 }}>
+              {(lang === 'en' ? entry.itemsEn : entry.itemsZh).map((item, idx) => (
+                <li key={idx}>{item}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        <p className="hint">
+          {t('完整版本记录：', 'Full release history: ')}
+          <a href="https://github.com/Liyuk/planet-wars-reborn/releases" target="_blank" rel="noopener noreferrer">
+            GitHub Releases
+          </a>
+        </p>
+      </div>
+    </Modal>
+  )}
   <AchievementToast achievement={toasts[0]} onDismiss={dismiss} />
   </div>;
 }
