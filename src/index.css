@@ -654,6 +654,37 @@ footer {
   align-items: start;
 }
 
+.controls.battle-controls {
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.controls.battle-controls .segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.controls.battle-controls button,
+.controls.battle-controls select {
+  height: 36px;
+  box-sizing: border-box;
+}
+
+.controls.battle-controls label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.controls.battle-controls select {
+  width: auto;
+}
+
 .transport .scrubber {
   margin-bottom: 12px;
 }

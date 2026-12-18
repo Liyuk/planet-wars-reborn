@@ -399,7 +399,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
             )}
           </div>
 
-          <div className="transport controls">
+          <div className="transport controls battle-controls">
             <span className="ratio-label">{t('出兵比例', 'Send')}</span>
             <div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>
               {RATIOS.map((r, i) => (

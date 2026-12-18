@@ -200,7 +200,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
           <button onClick={() => downloadReplayJson(currentReplay)}>{t('📤 导出 .json', '📤 Export .json')}</button>
         </div>}
       </div></div>}</div>
-      <div className="transport controls"><span className="ratio-label">{t('出兵比例', 'Send')}</span><div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>{ratios.map((r, i) => <button key={r} aria-pressed={ratio === r} onClick={() => setRatio(r)}>{r * 100}% <kbd>{i + 1}</kbd></button>)}</div>
+      <div className="transport controls battle-controls"><span className="ratio-label">{t('出兵比例', 'Send')}</span><div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>{ratios.map((r, i) => <button key={r} aria-pressed={ratio === r} onClick={() => setRatio(r)}>{r * 100}% <kbd>{i + 1}</kbd></button>)}</div>
         <button className="primary" disabled={winner !== null} onClick={step}>{t('下一回合', 'Next Turn')} <kbd>Space</kbd></button>
         <button aria-pressed={auto} disabled={winner !== null} onClick={() => setAuto(a => !a)}>{auto ? t('Ⅱ 停止实时', 'Ⅱ Pause') : t('▶ 实时推进', '▶ Auto Play')}</button>
         <label>{t('回合/秒', 'Turns/s')}<select value={speed} onChange={e => setSpeed(Number(e.target.value))}>{[0.8, 1.2, 2].map(v => <option key={v} value={v}>{v.toFixed(1)}</option>)}</select></label></div>

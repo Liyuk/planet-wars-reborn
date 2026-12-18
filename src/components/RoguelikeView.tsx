@@ -660,7 +660,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
           </div>
 
           {/* Transport + Commander Skill Bar */}
-          <div className="transport controls">
+          <div className="transport controls battle-controls">
             <span className="ratio-label">{t('出兵比例', 'Send')}</span>
             <div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>
               {RATIOS.map((r, i) => (

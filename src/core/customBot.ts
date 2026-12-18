@@ -137,13 +137,29 @@ export function rollRandomStrategy(): {
   const rand = (min: number, max: number) =>
     Math.round((min + Math.random() * (max - min)) * 100) / 100;
 
+  let aggression = rand(0.2, 0.72);
+  let expansion = rand(0.2, 0.72);
+  let defense = rand(0.2, 0.72);
+  let sniping = rand(0.2, 0.72);
+  let frontline = rand(0.2, 0.72);
+
+  const sum = aggression + expansion + defense + sniping + frontline;
+  if (sum > 2.4) {
+    const scale = 2.4 / sum;
+    aggression = Math.round(aggression * scale * 100) / 100;
+    expansion = Math.round(expansion * scale * 100) / 100;
+    defense = Math.round(defense * scale * 100) / 100;
+    sniping = Math.round(sniping * scale * 100) / 100;
+    frontline = Math.round(frontline * scale * 100) / 100;
+  }
+
   const config: StrategyConfig = {
-    aggression: rand(0.25, 0.95),
-    expansion: rand(0.25, 0.95),
-    defense: rand(0.15, 0.9),
-    sniping: rand(0.2, 0.95),
-    frontline: rand(0.2, 0.95),
-    sendRatio: rand(0.35, 0.9),
+    aggression,
+    expansion,
+    defense,
+    sniping,
+    frontline,
+    sendRatio: rand(0.38, 0.72),
   };
 
   const traits: string[] = [];
@@ -198,9 +214,9 @@ export function createStrategyBot(
       }
 
       // 1. Basic allied defense: reinforce only if direct incoming enemy ships > p.ships + p.growthRate * 2
-      if (cfg.defense >= 0.3 && view.myPlanets.length > 1) {
+      if (cfg.defense >= 0.5 && orders.length < 2 && view.myPlanets.length > 1) {
         for (const p of view.myPlanets) {
-          if (orders.length >= 6) break;
+          if (orders.length >= 2) break;
           const incomingEnemy = incomingEnemyByPlanet.get(p.id) ?? 0;
           if (incomingEnemy <= p.ships + p.growthRate * 2) continue;
 
@@ -216,6 +232,7 @@ export function createStrategyBot(
             if (send >= 3) {
               orders.push({ sourceId: helper.id, destinationId: p.id, ships: send });
               availableByPlanet.set(helper.id, avail - send);
+              break;
             }
           }
         }
@@ -242,11 +259,8 @@ export function createStrategyBot(
           score *= 0.5 + cfg.expansion * 1.5;
         }
 
-        const incomingToTarget = view.fleets.some(
-          (f) => f.destinationId === target.id && f.owner === 2
-        );
-        if (incomingToTarget || target.ships <= 12) {
-          score *= 1 + cfg.sniping * 0.8;
+        if (target.ships <= 10) {
+          score *= 1 + cfg.sniping * 0.35;
         }
 
         targets.push({ planet: target, score });
@@ -254,9 +268,9 @@ export function createStrategyBot(
 
       targets.sort((a, b) => b.score - a.score);
 
-      // 3. Dispatch cap: top 3 scored targets, at most 1 closest source planet per target
-      for (const { planet: target } of targets.slice(0, 3)) {
-        if (orders.length >= 6) break;
+      // 3. Dispatch cap: top 2 scored targets, at most 1 closest source planet per target
+      for (const { planet: target } of targets.slice(0, 2)) {
+        if (orders.length >= 3) break;
 
         const src = view.myPlanets
           .filter((p) => (availableByPlanet.get(p.id) ?? 0) >= 4)
@@ -268,7 +282,7 @@ export function createStrategyBot(
         const dist = view.distance(src.id, target.id);
         const isEnemy = target.owner === 2;
         const needed =
-          target.ships + 3 + (isEnemy ? Math.floor(dist * target.growthRate * 0.55) : 0);
+          target.ships + 5 + (isEnemy ? Math.floor(dist * target.growthRate * 0.75) : 0);
 
         const cap = Math.floor(avail * cfg.sendRatio);
         if (cap >= needed) {
@@ -280,8 +294,13 @@ export function createStrategyBot(
         }
       }
 
-      // 4. At most 1 light rear-to-frontline hop per turn when a rear planet has surplus >= 28
-      if (cfg.frontline >= 0.35 && view.myPlanets.length > 1 && view.enemyPlanets.length > 0) {
+      // 4. At most 1 light rear-to-frontline hop per turn when a rear planet has surplus >= 36
+      if (
+        cfg.frontline >= 0.55 &&
+        orders.length < 3 &&
+        view.myPlanets.length > 1 &&
+        view.enemyPlanets.length > 0
+      ) {
         const distToNearestEnemy = (p: Planet) => {
           let best = Infinity;
           for (const e of view.enemyPlanets) {
@@ -293,7 +312,7 @@ export function createStrategyBot(
 
         for (const rear of view.myPlanets) {
           const avail = availableByPlanet.get(rear.id) ?? 0;
-          if (avail < 28) continue;
+          if (avail < 36) continue;
 
           const rearDist = distToNearestEnemy(rear);
           let bestForward: Planet | null = null;
