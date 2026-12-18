@@ -25,6 +25,7 @@ interface Props {
   orders?: readonly Order[];
   wonders?: readonly PlanetWonder[];
   topology?: SpireTopology;
+  planetHeatmap?: Readonly<Record<number, number>>;
   sendRatio?: number;
   onSelect?: (ids: number[], additive: boolean) => void;
   onSend?: (sources: readonly number[], target: number, ratio: number) => void;
@@ -928,7 +929,7 @@ export function SpaceCanvas(props: Props) {
       const reservedById = new Map<number, number>();
       let lastSelection: ReadonlySet<number>, lastOrders: readonly Order[], lastTheme: ThemeId, lastSkin: FleetSkinId, lastPlanetSkin: PlanetSkinId | undefined, lastPreset: Preset | undefined, lastSeed: number | undefined;
       let lastPlayerColor: number | undefined, lastBackdropId: string | undefined;
-      let lastWonders: readonly PlanetWonder[], lastTopology: SpireTopology | undefined, lastRatio: number, lastCanSend: boolean;
+      let lastWonders: readonly PlanetWonder[], lastTopology: SpireTopology | undefined, lastHeatmap: Props['planetHeatmap'], lastRatio: number, lastCanSend: boolean;
       let lastSlotOwners: Props['slotOwners'], lastFleetSlots: Props['fleetSlots'];
       let hoverId: number | undefined, previewTarget: Planet | undefined;
       const badge = new Container();
@@ -1340,12 +1341,12 @@ export function SpaceCanvas(props: Props) {
 
       function rebuild(p: Props) {
         const { snapshot, themeId, fleetSkinId, planetSkinId = 'terrestrial', preset, seed, playerColor, backdropId, slotOwners, fleetSlots,
-          selected = emptySelection, orders: queued = emptyOrders, wonders = emptyWonders, topology, sendRatio = 0.5 } = p;
+          selected = emptySelection, orders: queued = emptyOrders, wonders = emptyWonders, topology, planetHeatmap, sendRatio = 0.5 } = p;
         const canSend = !!p.onSend;
         if (old === snapshot && themeId === lastTheme && fleetSkinId === lastSkin && planetSkinId === lastPlanetSkin &&
             preset === lastPreset && seed === lastSeed && playerColor === lastPlayerColor && backdropId === lastBackdropId &&
             slotOwners === lastSlotOwners && fleetSlots === lastFleetSlots &&
-            selected === lastSelection && queued === lastOrders && wonders === lastWonders && topology === lastTopology && sendRatio === lastRatio && canSend === lastCanSend) return;
+            selected === lastSelection && queued === lastOrders && wonders === lastWonders && topology === lastTopology && planetHeatmap === lastHeatmap && sendRatio === lastRatio && canSend === lastCanSend) return;
         const theme = THEMES[themeId];
         const p1Color = playerColor ?? theme.p1;
         const ownerColor = (owner: number) => owner === 1 ? p1Color : owner === 2 ? theme.p2 : NEUTRAL_COLOR;
@@ -1366,8 +1367,19 @@ export function SpaceCanvas(props: Props) {
           wonderById.clear();
           for (const w of wonders) wonderById.set(w.planetId, w);
         }
-        if (topology !== lastTopology || old !== snapshot || (topology?.fuelRange && selected !== lastSelection)) {
+        if (topology !== lastTopology || planetHeatmap !== lastHeatmap || old !== snapshot || (topology?.fuelRange && selected !== lastSelection)) {
           topologyGfx.clear();
+          if (planetHeatmap) {
+            for (const pl of snapshot.planets) {
+              const score = planetHeatmap[pl.id];
+              if (typeof score !== 'number' || score <= 0.05) continue;
+              const clamped = Math.min(1, Math.max(0, score));
+              const heatColor = clamped >= 0.72 ? 0xf43f5e : clamped >= 0.4 ? 0xfbbf24 : 0x38bdf8;
+              const hr = radius(pl) + 0.34 + clamped * 0.38;
+              topologyGfx.circle(pl.x, pl.y, hr).fill({ color: heatColor, alpha: 0.08 + clamped * 0.14 });
+              topologyGfx.circle(pl.x, pl.y, hr).stroke({ color: heatColor, width: 0.05, alpha: 0.42 + clamped * 0.4 });
+            }
+          }
           if (topology) {
             if (topology.fogOfWar) {
               const sr = topology.fogOfWar.sensorRadius;
@@ -1553,7 +1565,7 @@ export function SpaceCanvas(props: Props) {
         old = snapshot; lastSkin = fleetSkinId; lastPlanetSkin = planetSkinId; lastTheme = themeId; lastPreset = preset; lastSeed = seed;
         lastPlayerColor = playerColor; lastBackdropId = backdropId;
         lastSlotOwners = slotOwners; lastFleetSlots = fleetSlots; lastSelection = selected; lastOrders = queued;
-        lastWonders = wonders; lastTopology = topology; lastRatio = sendRatio; lastCanSend = canSend;
+        lastWonders = wonders; lastTopology = topology; lastHeatmap = planetHeatmap; lastRatio = sendRatio; lastCanSend = canSend;
         updatePreview(p);
       }
 

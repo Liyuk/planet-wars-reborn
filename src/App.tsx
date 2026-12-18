@@ -1,6 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { exportUserToken, importUserToken, loadUserProfile, loginOrRegister, logoutUser, saveAuthProfile, type UserProfile } from './core/auth';
 import { getRankForXp, getRankTitle, loadProgression, mergeProgressionState, PLAYER_COLORS, recordSpectateMatch, THEMES, type AchievementDef, type ProgressionState, type ProgressionUpdateResult } from './core/progression';
+import { decodeShareReplayHash, reconstructShareReplaySnapshots, type ShareReplayPayload } from './core/replay';
+import type { SpireTopology } from './core/roguelike';
+import type { TurnSnapshot } from './core/types';
 import { soundEngine } from './utils/sound';
 import { useI18n } from './utils/i18n';
 import { loginAccount, registerAccount, restoreCloudProfile, saveCloudProfile } from './utils/workerApi';
@@ -11,6 +14,7 @@ import { Modal } from './components/Modal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PlayView } from './components/PlayView';
 import { ProgressionModal } from './components/ProgressionModal';
+import { Replay } from './components/Replay';
 import { RoguelikeView } from './components/RoguelikeView';
 import { SpectateView } from './components/SpectateView';
 import type { SpectateConfig } from './components/gameSetup';
@@ -78,7 +82,24 @@ export default function App() {
   const [authUsername, setAuthUsername] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authNickname, setAuthNickname] = useState('');
+  const [sharedReplay, setSharedReplay] = useState<{
+    payload: ShareReplayPayload;
+    snapshots: TurnSnapshot[];
+    topology?: SpireTopology;
+  } | null>(null);
   const lastCloudSyncRef = useRef(0);
+
+  useEffect(() => {
+    const loadFromHash = () => {
+      const payload = decodeShareReplayHash(window.location.hash);
+      if (!payload) return;
+      const reconstructed = reconstructShareReplaySnapshots(payload);
+      setSharedReplay({ payload, ...reconstructed });
+    };
+    loadFromHash();
+    window.addEventListener('hashchange', loadFromHash);
+    return () => window.removeEventListener('hashchange', loadFromHash);
+  }, []);
   const dismiss = useCallback(() => setToasts(queue => queue.slice(1)), []);
   const syncCloudSilent = useCallback((profile: UserProfile | null, nextState: ProgressionState) => {
     if (!profile) return;
@@ -458,6 +479,37 @@ export default function App() {
     </details>
   </Modal>}
   {modal === 'onboarding' && <OnboardingModal onClose={closeOnboarding} onStartMode={startFromOnboarding} />}
+  {sharedReplay && (
+    <Modal
+      title={t(`🔗 战报分享 · ${sharedReplay.payload.blue} vs ${sharedReplay.payload.red}`, `🔗 Shared Replay · ${sharedReplay.payload.blue} vs ${sharedReplay.payload.red}`)}
+      onClose={() => {
+        setSharedReplay(null);
+        if (window.location.hash.startsWith('#replay=')) {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+      }}
+    >
+      <p className="hint" style={{ marginBottom: 10 }}>
+        {t(
+          `星图：${sharedReplay.payload.preset} · Seed #${sharedReplay.payload.seed}${sharedReplay.payload.hazardMode && sharedReplay.payload.hazardMode !== 'none' ? ` · 地形：${sharedReplay.payload.hazardMode}` : ''}`,
+          `Map: ${sharedReplay.payload.preset} · Seed #${sharedReplay.payload.seed}${sharedReplay.payload.hazardMode && sharedReplay.payload.hazardMode !== 'none' ? ` · Terrain: ${sharedReplay.payload.hazardMode}` : ''}`
+        )}
+      </p>
+      <Replay
+        snapshots={sharedReplay.snapshots}
+        maxTurns={sharedReplay.payload.totalTurns ?? sharedReplay.payload.maxTurns}
+        blue={sharedReplay.payload.blue}
+        red={sharedReplay.payload.red}
+        preset={sharedReplay.payload.preset}
+        cosmetics={cosmetics}
+        topology={sharedReplay.topology}
+        replaySeed={sharedReplay.payload.seed}
+        hazardMode={sharedReplay.payload.hazardMode}
+        turnOrders={sharedReplay.payload.orders}
+        autoStart
+      />
+    </Modal>
+  )}
   {modal === 'rules' && <Modal title={t('星际交战规则', 'Galactic Engagement Rules')} onClose={() => setModal(null)}><ul className="rules">
     <li>{t('蓝方与红方同时下达舰队指令。舰队飞行时间是星球距离向上取整的回合数。', 'Blue and Red issue fleet orders simultaneously. Flight time equals the ceiling of Euclidean distance between planets.')}</li>
     <li>{t('己方星球每回合补充等于产能的舰船，中立星球不产舰。舰队抵达时，各阵营合计兵力，最高者扣除第二名的兵力后占领星球；最高兵力平手则原主保留星球，守军归零。', 'Owned planets produce ships equal to growth rate each turn; neutral planets do not. On arrival, the strongest faction wins with ships minus the runner-up; ties leave ownership unchanged at 0 ships.')}</li>

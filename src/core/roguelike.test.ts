@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { planetDistance } from './engine';
+import { createSnapshot, planetDistance } from './engine';
 import { shipsNeededToCapture, simulatePlanetFuture } from './future';
+import {
+  decodeShareReplayHash,
+  encodeShareReplayHash,
+  reconstructShareReplaySnapshots,
+} from './replay';
 import {
   advanceTopologyForTurn,
   applyCommanderSkill,
   COMMANDER_SKILLS,
+  computeFogIntel,
   createNewSpireRun,
   createSpireBotView,
+  createTopologyForMode,
   DAILY_MUTATORS,
   ENERGY_PER_TURN,
   FINAL_BOSS_BOT_IDS,
+  getArenaSeasonInfo,
   getDailyChallenge,
   getSpireRouteInfo,
   INITIAL_ENERGY,
@@ -613,6 +621,53 @@ describe('roguelike core', () => {
 
       const t20 = advanceTopologyForTurn(t10.topology, battle.game.planets, 20);
       expect(t20.events.length).toBe(2);
+    });
+
+    it('getArenaSeasonInfo rotates across all 4 hazard modes weekly and createTopologyForMode supports fog', () => {
+      const baseMs = Date.UTC(2026, 0, 1);
+      const weekMs = 7 * 86400 * 1000;
+      const modes = new Set([0, 1, 2, 3].map((w) => getArenaSeasonInfo(new Date(baseMs + w * weekMs)).hazardMode));
+      expect(modes).toEqual(new Set(['none', 'asteroid', 'blackhole', 'fog']));
+
+      const battle = initStageBattle(1, [], 7001);
+      const fogTopo = createTopologyForMode(battle.game.planets, 'fog', 7001);
+      expect(fogTopo?.fogOfWar?.sensorRadius).toBe(9);
+      expect(fogTopo?.hyperspaceLanes.length).toBe(1);
+    });
+
+    it('computeFogIntel detects suspected hidden launches when enemy garrison drops outside radar', () => {
+      const battle = initStageBattle(21, [], 7002);
+      const prevSnap = createSnapshot(battle.game);
+      const nextBattle = initStageBattle(21, [], 7002);
+      const enemyHome = nextBattle.game.planets.find((p) => p.owner === 2)!;
+      enemyHome.ships = Math.max(0, enemyHome.ships - 25);
+      const currSnap = createSnapshot(nextBattle.game);
+
+      const intel = computeFogIntel(currSnap, prevSnap, 1, 9);
+      expect(intel.enemyGrowth).toBeGreaterThan(0);
+      expect(intel.suspectedHiddenLaunches.some((h) => h.planetId === enemyHome.id && h.shipDrop >= 25)).toBe(true);
+    });
+
+    it('encodeShareReplayHash / decodeShareReplayHash round-trips and reconstructs topology replay', () => {
+      const hash = encodeShareReplayHash({
+        v: 1,
+        blue: '玩家脚本',
+        red: 'Sol-Champion',
+        preset: 'random',
+        seed: 4242,
+        hazardMode: 'blackhole',
+        totalTurns: 2,
+        orders: [{ t: 0, p1: [], p2: [] }],
+      });
+      expect(hash.startsWith('#replay=')).toBe(true);
+      const decoded = decodeShareReplayHash(hash);
+      expect(decoded).not.toBeNull();
+      expect(decoded!.blue).toBe('玩家脚本');
+      expect(decoded!.hazardMode).toBe('blackhole');
+
+      const reconstructed = reconstructShareReplaySnapshots(decoded!);
+      expect(reconstructed.topology?.blackHole).toBeDefined();
+      expect(reconstructed.snapshots.length).toBeGreaterThanOrEqual(2);
     });
   });
 });

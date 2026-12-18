@@ -19,6 +19,7 @@ import type {
   Planet,
   PlayerId,
   MapPresetId,
+  TurnSnapshot,
 } from './types';
 
 // ============================================================================
@@ -872,7 +873,130 @@ export function rollRelicDraft(ownedRelicIds: readonly string[], seed: number): 
 // Battle State & Turn Engine (Roguelike wrapper around core types)
 // ============================================================================
 
-export type HazardMode = 'none' | 'asteroid' | 'blackhole';
+export type HazardMode = 'none' | 'asteroid' | 'blackhole' | 'fog';
+
+export interface ArenaSeasonInfo {
+  seasonId: string;
+  weekIndex: number;
+  hazardMode: HazardMode;
+  labelZh: string;
+  labelEn: string;
+  summaryZh: string;
+  summaryEn: string;
+}
+
+export function getArenaSeasonInfo(date: Date = new Date()): ArenaSeasonInfo {
+  const weekIndex = Math.floor(date.getTime() / (7 * 86400 * 1000));
+  const rotation: HazardMode[] = ['none', 'asteroid', 'blackhole', 'fog'];
+  const hazardMode = rotation[((weekIndex % 4) + 4) % 4];
+  const seasonId = `S${weekIndex}`;
+  switch (hazardMode) {
+    case 'asteroid':
+      return {
+        seasonId,
+        weekIndex,
+        hazardMode,
+        labelZh: '陨石带赛季',
+        labelEn: 'Asteroid Belt Season',
+        summaryZh: '穿过中央陨石带的舰队 +2 回合且损兵 10%，考验绕行与最小费用流权衡。',
+        summaryEn: 'Fleets crossing the central asteroid belt suffer +2T delay and 10% attrition.',
+      };
+    case 'blackhole':
+      return {
+        seasonId,
+        weekIndex,
+        hazardMode,
+        labelZh: '黑洞奇点赛季',
+        labelEn: 'Black Hole Singularity Season',
+        summaryZh: '中央黑洞禁飞区切断直航，必须争夺咽喉割点与超空间跳板。',
+        summaryEn: 'Central black hole severs direct routes; control chokepoints & hyperspace relays.',
+      };
+    case 'fog':
+      return {
+        seasonId,
+        weekIndex,
+        hazardMode,
+        labelZh: '战争迷雾赛季',
+        labelEn: 'Fog of War Season',
+        summaryZh: '仅探测己方星球/舰队半径 9 格内的敌方舰队，考验侦察与产能反推。',
+        summaryEn: 'Only enemy fleets within sensor radius 9 of friendly forces are visible.',
+      };
+    default:
+      return {
+        seasonId,
+        weekIndex,
+        hazardMode,
+        labelZh: '经典星海赛季',
+        labelEn: 'Classic Sector Season',
+        summaryZh: '无地形障碍的标准全图博弈，纯粹比拼扩张节奏与时间线计算。',
+        summaryEn: 'Standard open-map warfare focused purely on expansion tempo & timeline math.',
+      };
+  }
+}
+
+export interface FogIntelSummary {
+  visibleEnemyFleetsCount: number;
+  visibleEnemyFleetShips: number;
+  enemyGrowth: number;
+  radarPlanetsCount: number;
+  totalEnemyPlanets: number;
+  suspectedHiddenLaunches: Array<{ planetId: number; shipDrop: number }>;
+}
+
+export function computeFogIntel(
+  current: TurnSnapshot,
+  previous: TurnSnapshot | null,
+  player: PlayerId,
+  sensorRadius: number
+): FogIntelSummary {
+  const enemyOwner: Owner = player === 1 ? 2 : 1;
+  const visibleEnemyFleets = current.fleets.filter(
+    (f) => f.owner === enemyOwner && isFleetVisibleToPlayer(f, current.planets, current.fleets, player, sensorRadius)
+  );
+  const visibleEnemyFleetShips = visibleEnemyFleets.reduce((sum, f) => sum + f.ships, 0);
+
+  let enemyGrowth = 0;
+  let totalEnemyPlanets = 0;
+  let radarPlanetsCount = 0;
+  const myPlanets = current.planets.filter((p) => p.owner === player);
+
+  for (const p of current.planets) {
+    if (p.owner !== enemyOwner) continue;
+    totalEnemyPlanets++;
+    enemyGrowth += p.growthRate;
+    if (myPlanets.some((mp) => Math.hypot(mp.x - p.x, mp.y - p.y) <= sensorRadius)) {
+      radarPlanetsCount++;
+    }
+  }
+
+  const suspectedHiddenLaunches: Array<{ planetId: number; shipDrop: number }> = [];
+  if (previous) {
+    const prevFleetIds = new Set(previous.fleets.map((f) => f.id));
+    const newlyVisibleFrom = new Set<number>();
+    for (const f of visibleEnemyFleets) {
+      if (!prevFleetIds.has(f.id)) newlyVisibleFrom.add(f.sourceId);
+    }
+    for (const p of current.planets) {
+      if (p.owner !== enemyOwner) continue;
+      const prev = previous.planets[p.id];
+      if (!prev || prev.owner !== enemyOwner) continue;
+      const expectedShips = prev.ships + prev.growthRate;
+      const drop = expectedShips - p.ships;
+      if (drop >= 5 && !newlyVisibleFrom.has(p.id)) {
+        suspectedHiddenLaunches.push({ planetId: p.id, shipDrop: drop });
+      }
+    }
+  }
+
+  return {
+    visibleEnemyFleetsCount: visibleEnemyFleets.length,
+    visibleEnemyFleetShips,
+    enemyGrowth,
+    radarPlanetsCount,
+    totalEnemyPlanets,
+    suspectedHiddenLaunches,
+  };
+}
 
 export interface SpireTopology {
   blackHole?: { cx: number; cy: number; radius: number };
@@ -1148,6 +1272,14 @@ export function createTopologyForMode(
   };
 
   const minDistToPlanet = minDistFrom(cx, cy);
+
+  if (mode === 'fog') {
+    const hyperspaceLanes = pickHyperspaceLanes(planets, 1, cx, cy, seed);
+    return {
+      fogOfWar: { sensorRadius: 9 },
+      hyperspaceLanes,
+    };
+  }
 
   if (mode === 'asteroid') {
     const radius = Math.min(

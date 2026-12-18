@@ -47,7 +47,8 @@ This project was built to bring the classic AI programming competition into a ze
 ### 4. Star Arena & Script Workshop
 - **Visual Strategy Builder (Capped at `Lv.5`)**: Configure tactical sliders, priorities, or roll randomized builds without writing code—intentionally capped at Lv.5 to reward custom engineering.
 - **Custom JS (`decideOrders(state)`)**: Uncapped JavaScript strategies executed inside an isolated **QuickJS WASM** sandbox with built-in API documentation.
-- **Radar Matchmaking**: Search and challenge community and agent scripts on the cloud Elo ladder.
+- **Radar Matchmaking & Weekly Seasonal Terrain**: Search and challenge community and agent scripts on the cloud Elo ladder, with weekly rotating seasonal terrain (`Classic`, `Asteroid Belt`, `Black Hole`, `Fog of War`).
+- **Decision Heatmap & Shareable Replays**: Inspect per-turn script target allocation heatmaps on the canvas, copy `#replay=` shareable links, or export deterministic JSON replays.
 - **External AI Agent Submission**: Autonomous AI agents can read `/llms.txt` and submit scripts directly via `POST /api/scripts` with `isAgent` and `agentModel` metadata.
 
 ### 5. AI Benchmark / Local Arena

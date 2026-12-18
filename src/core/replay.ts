@@ -4,7 +4,13 @@ import {
   createSnapshot,
   stepTurn,
 } from './engine';
-import { getMapByPreset } from './mapGenerator';
+import { getMapByPreset, MAP_PRESETS } from './mapGenerator';
+import {
+  createTopologyForMode,
+  stepTurnWithTopology,
+  type HazardMode,
+  type SpireTopology,
+} from './roguelike';
 import type { MapPresetId, MatchWinner, Order, TurnSnapshot } from './types';
 
 export interface CompactReplay {
@@ -33,17 +39,9 @@ const MAX_ORDERS_PER_TURN = 200;
 const MAX_PLANET_ID = 100;
 const MAX_SHIPS_PER_ORDER = 1_000_000;
 
-const VALID_PRESETS: ReadonlySet<MapPresetId> = new Set<MapPresetId>([
-  'random',
-  'spiral-galaxy',
-  'nebula-ring',
-  'twin-archipelago',
-  'singularity-void',
-  'classic-ring',
-  'twin-bridges',
-  'central-fortress',
-  'cluster-clash',
-]);
+const VALID_PRESETS: ReadonlySet<MapPresetId> = new Set<MapPresetId>(
+  MAP_PRESETS.map((p) => p.id)
+);
 
 function generateReplayId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -290,4 +288,116 @@ export function importReplayJson(json: string): CompactReplay | null {
   } catch {
     return null;
   }
+}
+
+export interface ShareReplayPayload {
+  v: 1;
+  blue: string;
+  red: string;
+  preset: MapPresetId;
+  seed: number;
+  hazardMode?: HazardMode;
+  maxTurns?: number;
+  winner?: Exclude<MatchWinner, null>;
+  totalTurns?: number;
+  orders?: CompactReplay['orders'];
+}
+
+function toBase64Url(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function fromBase64Url(b64: string): string {
+  const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+  const bin = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+export function encodeShareReplayHash(payload: ShareReplayPayload): string {
+  const full = `#replay=${toBase64Url(JSON.stringify(payload))}`;
+  if (full.length <= 6000 || !payload.orders) return full;
+  const slim: ShareReplayPayload = { ...payload, orders: undefined };
+  return `#replay=${toBase64Url(JSON.stringify(slim))}`;
+}
+
+export function decodeShareReplayHash(hash: string): ShareReplayPayload | null {
+  if (typeof hash !== 'string' || !hash.startsWith('#replay=')) return null;
+  const raw = hash.slice('#replay='.length).trim();
+  if (!raw || raw.length > 16000) return null;
+  try {
+    const parsed = JSON.parse(fromBase64Url(raw)) as Partial<ShareReplayPayload>;
+    if (
+      !parsed ||
+      parsed.v !== 1 ||
+      typeof parsed.blue !== 'string' ||
+      typeof parsed.red !== 'string' ||
+      typeof parsed.preset !== 'string' ||
+      !VALID_PRESETS.has(parsed.preset as MapPresetId) ||
+      typeof parsed.seed !== 'number' ||
+      !Number.isFinite(parsed.seed)
+    ) {
+      return null;
+    }
+    const hazard: HazardMode =
+      parsed.hazardMode === 'asteroid' || parsed.hazardMode === 'blackhole' || parsed.hazardMode === 'fog'
+        ? parsed.hazardMode
+        : 'none';
+    return {
+      v: 1,
+      blue: parsed.blue.slice(0, 48),
+      red: parsed.red.slice(0, 48),
+      preset: parsed.preset as MapPresetId,
+      seed: parsed.seed,
+      hazardMode: hazard,
+      maxTurns: typeof parsed.maxTurns === 'number' && parsed.maxTurns > 0 ? Math.min(MAX_TURNS_BOUND, parsed.maxTurns) : DEFAULT_MAX_TURNS,
+      winner: parsed.winner === 1 || parsed.winner === 2 || parsed.winner === 'draw' ? parsed.winner : undefined,
+      totalTurns: typeof parsed.totalTurns === 'number' && parsed.totalTurns >= 0 ? Math.min(MAX_TURNS_BOUND, parsed.totalTurns) : undefined,
+      orders: Array.isArray(parsed.orders) ? parsed.orders : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function reconstructShareReplaySnapshots(payload: ShareReplayPayload): {
+  snapshots: TurnSnapshot[];
+  topology?: SpireTopology;
+} {
+  const planets = getMapByPreset(payload.preset, payload.seed);
+  const topology = createTopologyForMode(planets, payload.hazardMode ?? 'none', payload.seed);
+  let state = createInitialState(planets, payload.maxTurns ?? DEFAULT_MAX_TURNS);
+  const snapshots: TurnSnapshot[] = [createSnapshot(state)];
+  if (!payload.orders || payload.orders.length === 0) {
+    return { snapshots, topology };
+  }
+
+  const ordersByTurn = new Map<
+    number,
+    { p1: [number, number, number][]; p2: [number, number, number][] }
+  >();
+  for (const entry of payload.orders) {
+    ordersByTurn.set(entry.t, { p1: entry.p1, p2: entry.p2 });
+  }
+  const limit = payload.totalTurns ?? state.maxTurns;
+  while (state.winner === null && state.turn < limit) {
+    const turnOrders = ordersByTurn.get(state.turn);
+    const p1Orders: Order[] = turnOrders
+      ? turnOrders.p1.map(([sourceId, destinationId, ships]) => ({ sourceId, destinationId, ships }))
+      : [];
+    const p2Orders: Order[] = turnOrders
+      ? turnOrders.p2.map(([sourceId, destinationId, ships]) => ({ sourceId, destinationId, ships }))
+      : [];
+    state = stepTurnWithTopology(state, p1Orders, p2Orders, topology);
+    snapshots.push(createSnapshot(state));
+  }
+  return { snapshots, topology };
 }

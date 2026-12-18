@@ -462,6 +462,7 @@ export function SpectateView({
             <option value="none">{t('经典 2010', 'Classic 2010')}</option>
             <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
             <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
+            <option value="fog">{t('🌫️ 战争迷雾 + ⚡ 航道', '🌫️ Fog of War + ⚡ Lanes')}</option>
           </select>
         </label>
         <button className="primary" onClick={() => void startLive(config, hazardMode)}>
@@ -499,6 +500,9 @@ export function SpectateView({
             preset={session.preset}
             cosmetics={cosmetics}
             topology={session.topology}
+            replaySeed={session.replay?.seed ?? config.seed}
+            hazardMode={hazardMode}
+            turnOrders={session.replay?.orders}
             isLive
             isComplete={session.isComplete}
             autoStart
@@ -514,6 +518,9 @@ export function SpectateView({
             red={session.redName}
             preset={session.preset}
             cosmetics={cosmetics}
+            replaySeed={session.replay?.seed ?? config.seed}
+            hazardMode={hazardMode}
+            turnOrders={session.replay?.orders}
           />
         )
       ) : (

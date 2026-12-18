@@ -20,6 +20,7 @@ import {
   SPIRE_STAGES,
   SUPERNOVA_COUNTDOWN,
   applyCommanderSkill,
+  computeFogIntel,
   createNewSpireRun,
   createSpireBotView,
   getDailyChallenge,
@@ -731,6 +732,23 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               ))}
             </div>
           )}
+
+          {battle.topology?.fogOfWar && (() => {
+            const intel = computeFogIntel(
+              snapshot,
+              battle.game.turn > 0 ? createSnapshot(battle.game) : null,
+              1,
+              battle.topology.fogOfWar.sensorRadius
+            );
+            return (
+              <div className="wonder-banner" aria-label={t('迷雾情报辅助', 'Fog of War Intel')}>
+                <span className="eyebrow">FOG INTEL</span>
+                <span className="wonder-pill">🛰️ {t(`雷达覆盖敌星 ${intel.radarPlanetsCount}/${intel.totalEnemyPlanets}`, `Radar ${intel.radarPlanetsCount}/${intel.totalEnemyPlanets}`)}</span>
+                <span className="wonder-pill">👁️ {t(`可见敌舰 ${intel.visibleEnemyFleetsCount} 支 (${intel.visibleEnemyFleetShips} 舰)`, `Visible ${intel.visibleEnemyFleetsCount} (${intel.visibleEnemyFleetShips})`)}</span>
+                <span className="wonder-pill">📈 {t(`敌方产能 +${intel.enemyGrowth}/T`, `Enemy Growth +${intel.enemyGrowth}/T`)}</span>
+              </div>
+            );
+          })()}
 
           <div className="battle-stage">
             <SpaceCanvas

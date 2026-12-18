@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createInitialState, createSnapshot } from '../core/engine';
 import {
+  computeFogIntel,
   createTopologyBotView,
   createTopologyForMode,
   getSpireRouteInfo,
@@ -90,6 +91,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
   const [savedMsg, setSavedMsg] = useState(false);
   const [round, setRound] = useState(0);
   const state = useRef(initial), queued = useRef<Order[]>([]), history = useRef<TurnSnapshot[]>([snapshot]);
+  const prevSnapshotRef = useRef<TurnSnapshot | null>(null);
   const pilotBotRef = useRef<Bot | null>(null);
   const ordersLog = useRef<CompactReplay['orders']>([]);
   const logId = useRef(0), fleetMax = useRef(0), behind = useRef(false);
@@ -132,6 +134,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
   }
   function begin(next: MatchConfig) {
     state.current = init(next); const frame = createSnapshot(state.current); history.current = [frame];
+    prevSnapshotRef.current = null;
     queued.current = []; ordersLog.current = []; fleetMax.current = 0; behind.current = false;
     setOrders([]); setSelected(new Set()); setAuto(false); setReward(undefined); setEarnedPower(null); setReplay(false); setShowResult(true); setSavedMsg(false);
     setConfig(next); setSnapshot(frame); setLog([]); setRound(x => x + 1);
@@ -164,6 +167,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
     if (p1Tuples.length || p2Tuples.length) {
       ordersLog.current.push({ t: previous.turn, p1: p1Tuples, p2: p2Tuples });
     }
+    prevSnapshotRef.current = history.current[history.current.length - 1] ?? null;
     setSavedMsg(false);
     for (const order of p1Orders) fleetMax.current = Math.max(fleetMax.current, order.ships);
     if (p1Orders.length) append(t(`T${next.turn} · 蓝方发出 ${p1Orders.length} 条舰队指令`, `T${next.turn} · Blue issued ${p1Orders.length} fleet order(s)`));
@@ -272,13 +276,30 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
           <option value="none">{t('经典 2010', 'Classic 2010')}</option>
           <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
           <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
+          <option value="fog">{t('🌫️ 战争迷雾 + ⚡ 航道', '🌫️ Fog of War + ⚡ Lanes')}</option>
         </select>
       </label>
       <button className="primary" onClick={() => begin(makeConfig(getBotById(botId), preset, seed, hazardMode))}>{t('部署新对局', 'Deploy Match')}</button></section>}
     {replay && winner !== null ? <><button onClick={() => setReplay(false)}>{t('‹ 返回战果', '‹ Back to Report')}</button>
-      <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} topology={config.topology} /></> :
+      <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} topology={config.topology} replaySeed={config.seed} hazardMode={hazardMode} turnOrders={ordersLog.current} /></> :
     <div className="game-layout"><section className="panel battle-panel">
       <div className="battle-title"><span className="blue">{t('玩家指挥部', 'Player Command')}</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>
+      {config.topology?.fogOfWar && (() => {
+        const intel = computeFogIntel(snapshot, prevSnapshotRef.current, 1, config.topology.fogOfWar.sensorRadius);
+        return (
+          <div className="wonder-banner" aria-label={t('迷雾情报辅助', 'Fog of War Intel')}>
+            <span className="eyebrow">FOG INTEL</span>
+            <span className="wonder-pill">🛰️ {t(`雷达覆盖敌星 ${intel.radarPlanetsCount}/${intel.totalEnemyPlanets}`, `Radar ${intel.radarPlanetsCount}/${intel.totalEnemyPlanets}`)}</span>
+            <span className="wonder-pill">👁️ {t(`可见敌舰 ${intel.visibleEnemyFleetsCount} 支 (${intel.visibleEnemyFleetShips} 舰)`, `Visible ${intel.visibleEnemyFleetsCount} (${intel.visibleEnemyFleetShips})`)}</span>
+            <span className="wonder-pill">📈 {t(`敌方产能 +${intel.enemyGrowth}/T`, `Enemy Growth +${intel.enemyGrowth}/T`)}</span>
+            {intel.suspectedHiddenLaunches.map((h) => (
+              <span key={h.planetId} className="wonder-pill hazard-asteroid">
+                ⚠️ {t(`疑似迷雾出兵 #${h.planetId} (-${h.shipDrop})`, `Hidden Launch #${h.planetId} (-${h.shipDrop})`)}
+              </span>
+            ))}
+          </div>
+        );
+      })()}
       <div className="battle-stage"><SpaceCanvas key={round} {...cosmetics} snapshot={snapshot} preset={config.preset} topology={config.topology} turnMs={auto ? 1000 / speed : 300}
         selected={selected} orders={orders} sendRatio={ratio} onSelect={winner === null ? select : undefined} onSend={send} />
       {winner !== null && showResult && <div className="result-overlay"><div className="panel"><p className="eyebrow">MISSION REPORT / T{snapshot.turn}</p><h2>{resultName(winner)}</h2>

@@ -2,8 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import type { UserProfile } from '../core/auth';
 import { loadUserProfile } from '../core/auth';
 import { createStrategyBot, normalizeStrategyConfig, rollRandomStrategy, STARTER_SCRIPT_TEMPLATES, STRATEGY_PRESETS, validateCustomScript, type StrategyConfig } from '../core/customBot';
-import { createBotView, createInitialState, createSnapshot, stepTurn, type MatchResult } from '../core/engine';
+import { createInitialState, createSnapshot, type MatchResult } from '../core/engine';
 import { recordScriptUpload, type ProgressionUpdateResult } from '../core/progression';
+import type { CompactReplay } from '../core/replay';
+import {
+  createTopologyBotView,
+  createTopologyForMode,
+  getArenaSeasonInfo,
+  stepTurnWithTopology,
+  type HazardMode,
+  type SpireTopology,
+} from '../core/roguelike';
 import type { Bot } from '../core/types';
 import { useI18n } from '../utils/i18n';
 import { fetchScripts, isWorkerConfigured, reportScriptMatch, rollRandomOpponentScript, uploadScript, type UploadedScript } from '../utils/workerApi';
@@ -81,7 +90,18 @@ export function WorkshopView({
   const [busy, setBusy] = useState(false);
   const [session, setSession] = useState(0);
   const [live, setLive] = useState<{ bot: Bot; script: ScriptWithMeta }>();
-  const [replay, setReplay] = useState<{ result: MatchResult; blue: string; red: string }>();
+  const [replay, setReplay] = useState<{
+    result: MatchResult;
+    blue: string;
+    red: string;
+    topology?: SpireTopology;
+    seed: number;
+    hazardMode: HazardMode;
+    turnOrders: CompactReplay['orders'];
+    heatmaps: Readonly<Record<number, number>>[];
+  }>();
+  const [season] = useState(() => getArenaSeasonInfo());
+  const [arenaHazard, setArenaHazard] = useState<HazardMode>(() => season.hazardMode);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -176,16 +196,59 @@ export function WorkshopView({
     if (mounted.current) setNotice(t(`对战已记录 · 对手${({ win: '胜', loss: '负', draw: '平' })[toOutcome(winner, 2)]}`, `Match recorded · Opponent ${toOutcome(winner, 2)}`));
     await refresh();
   }
-  async function simulate(blue: Bot, red: Bot): Promise<MatchResult | undefined> {
-    let state = createInitialState(makeMap('random', newSeed()));
+  async function simulate(blue: Bot, red: Bot, hazardMode: HazardMode): Promise<{
+    result: MatchResult;
+    topology?: SpireTopology;
+    seed: number;
+    hazardMode: HazardMode;
+    turnOrders: CompactReplay['orders'];
+    heatmaps: Readonly<Record<number, number>>[];
+  } | undefined> {
+    const seed = newSeed();
+    const planets = makeMap('random', seed);
+    const topology = createTopologyForMode(planets, hazardMode, seed);
+    let state = createInitialState(planets);
     const history = [createSnapshot(state)];
+    const turnOrders: CompactReplay['orders'] = [];
+    const heatmaps: Readonly<Record<number, number>>[] = [];
     while (state.winner === null) {
       await new Promise<void>(resolve => window.setTimeout(resolve, 0));
       if (!mounted.current) return;
-      state = stepTurn(state, blue.decideOrders(createBotView(state, 1)), red.decideOrders(createBotView(state, 2)));
+      const o1 = blue.decideOrders(createTopologyBotView(state, 1, topology));
+      const o2 = red.decideOrders(createTopologyBotView(state, 2, topology));
+      const scores: Record<number, number> = {};
+      let maxShips = 0;
+      for (const o of o1) {
+        if (o.ships > 0) {
+          scores[o.destinationId] = (scores[o.destinationId] ?? 0) + o.ships;
+          if (scores[o.destinationId] > maxShips) maxShips = scores[o.destinationId];
+          if (scores[o.sourceId] === undefined) scores[o.sourceId] = 0.25;
+        }
+      }
+      if (maxShips > 0) {
+        for (const id of Object.keys(scores)) {
+          const numId = Number(id);
+          if (scores[numId] !== 0.25) scores[numId] = Math.min(1, scores[numId] / maxShips);
+        }
+      }
+      heatmaps.push(scores);
+      turnOrders.push({
+        t: state.turn,
+        p1: o1.map(o => [o.sourceId, o.destinationId, o.ships]),
+        p2: o2.map(o => [o.sourceId, o.destinationId, o.ships]),
+      });
+      state = stepTurnWithTopology(state, o1, o2, topology);
       history.push(createSnapshot(state));
     }
-    return { winner: state.winner, turns: state.turn, history, finalStats: history[history.length - 1].stats };
+    heatmaps.push({});
+    return {
+      result: { winner: state.winner, turns: state.turn, history, finalStats: history[history.length - 1].stats },
+      topology,
+      seed,
+      hazardMode,
+      turnOrders,
+      heatmaps,
+    };
   }
   async function start(script?: UploadedScript) {
     const red = script ? await opponentBot(script) : ALL_BOTS[0];
@@ -193,10 +256,12 @@ export function WorkshopView({
     if (script && manual) { setReplay(undefined); setLive({ bot: red, script }); setSession(n => n + 1); return; }
     const blue = await myBot();
     if (!mounted.current) return;
-    const result = await simulate(blue, red);
-    if (!result || !mounted.current) return;
-    setLive(undefined); setReplay({ result, blue: blue.info.name, red: red.info.name }); setSession(n => n + 1);
-    if (script) await report(script, result.winner, published?.fingerprint === fingerprint && published.userId === loadUserProfile()?.userId ? published.id : undefined);
+    const sim = await simulate(blue, red, arenaHazard);
+    if (!sim || !mounted.current) return;
+    setLive(undefined);
+    setReplay({ ...sim, blue: blue.info.name, red: red.info.name });
+    setSession(n => n + 1);
+    if (script) await report(script, sim.result.winner, published?.fingerprint === fingerprint && published.userId === loadUserProfile()?.userId ? published.id : undefined);
   }
   async function publish() {
     if (!user) { onLogin(); return; }
@@ -257,8 +322,26 @@ export function WorkshopView({
             </button>
           </div>
 
-          <label>{t('对战方式', 'Match Mode')}<select value={manual ? 'manual' : 'script'} onChange={e => setManual(e.target.value === 'manual')}>
-            <option value="script">{t('我的脚本 vs 匹配对手', 'My Script vs Matched Opponent')}</option><option value="manual">{t('我亲自手操 vs 匹配对手', 'Manual Play vs Matched Opponent')}</option></select></label>
+          <div className="opponent-card" style={{ marginBottom: 12 }}>
+            <div className="opponent-card-head">
+              <b>🪐 {t(`本周赛季地形 (${season.seasonId})：${season.labelZh}`, `Weekly Season (${season.seasonId}): ${season.labelEn}`)}</b>
+              <span className="badge-agent">{arenaHazard.toUpperCase()}</span>
+            </div>
+            <p className="hint">{t(season.summaryZh, season.summaryEn)}</p>
+          </div>
+          <div className="controls">
+            <label>{t('对战方式', 'Match Mode')}<select value={manual ? 'manual' : 'script'} onChange={e => setManual(e.target.value === 'manual')}>
+              <option value="script">{t('我的脚本 vs 匹配对手', 'My Script vs Matched Opponent')}</option><option value="manual">{t('我亲自手操 vs 匹配对手', 'Manual Play vs Matched Opponent')}</option></select></label>
+            <label>{t('赛季地形', 'Season Terrain')}
+              <select value={arenaHazard} onChange={e => setArenaHazard(e.target.value as HazardMode)}>
+                <option value={season.hazardMode}>{t(`本周赛季 (${season.labelZh})`, `Season (${season.labelEn})`)}</option>
+                <option value="none">{t('经典 2010', 'Classic 2010')}</option>
+                <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
+                <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
+                <option value="fog">{t('🌫️ 战争迷雾 + ⚡ 航道', '🌫️ Fog of War + ⚡ Lanes')}</option>
+              </select>
+            </label>
+          </div>
           <div className="controls">
             <button disabled={busy || matching} onClick={() => void findMatch()}>{matching ? t('📡 正在扫描星海…', '📡 Scanning…') : t('⚔️ 开始匹配对手', '⚔️ Find Match')}</button>
             <button className="primary" disabled={busy || matching || !opponent || (!manual && validation?.ok === false)} onClick={() => void task(() => start(opponent))}>{t('开始对战', 'Start Match')}</button>
@@ -287,7 +370,21 @@ export function WorkshopView({
           <p role="status">{busy ? t('处理中…', 'Processing…') : notice}</p>
         </section>
 
-        {replay && <Replay key={session} match={replay.result} blue={replay.blue} red={replay.red} preset="random" cosmetics={cosmetics} />}
+        {replay && (
+          <Replay
+            key={session}
+            match={replay.result}
+            blue={replay.blue}
+            red={replay.red}
+            preset="random"
+            cosmetics={cosmetics}
+            topology={replay.topology}
+            heatmaps={replay.heatmaps}
+            replaySeed={replay.seed}
+            hazardMode={replay.hazardMode}
+            turnOrders={replay.turnOrders}
+          />
+        )}
         {live && <PlayView key={session} opponent={live.bot} cosmetics={cosmetics} onFinish={winner => void report(live.script, winner).catch(() => setNotice(t('战果登记失败。', 'Failed to record match result.')))} />}
 
         <section className="panel readout">
@@ -403,6 +500,20 @@ export function WorkshopView({
         )}
       </div>
     </section>
-    {replay && <Replay key={session} match={replay.result} blue={replay.blue} red={replay.red} preset="random" cosmetics={cosmetics} />}
+    {replay && (
+      <Replay
+        key={session}
+        match={replay.result}
+        blue={replay.blue}
+        red={replay.red}
+        preset="random"
+        cosmetics={cosmetics}
+        topology={replay.topology}
+        heatmaps={replay.heatmaps}
+        replaySeed={replay.seed}
+        hazardMode={replay.hazardMode}
+        turnOrders={replay.turnOrders}
+      />
+    )}
   </div>;
 }

@@ -2,6 +2,14 @@
 
 All notable changes to **Planet Wars Reborn** are documented in this file.
 
+## [v1.3.0] - 2026-12-18
+
+### Added
+- **Star Arena Seasonal Terrain Rotation**: Weekly rotating terrain (`Classic` / `Asteroid Belt` / `Black Hole` / `Fog of War`) via `getArenaSeasonInfo()`, with manual terrain override in Star Arena, PvE, and Spectate modes.
+- **Visual Decision Heatmap**: `SpaceCanvas` and `Replay` now render toggleable per-turn target-allocation heatmaps (`🔥 思考热力图`) for Script Workshop and Star Arena simulations.
+- **Shareable Replay Links & JSON Export**: One-click `#replay=<base64url>` link copying (`encodeShareReplayHash` / `decodeShareReplayHash`) and `.json` replay export from any `Replay` toolbar, plus automatic `#replay=` modal playback in `App.tsx`.
+- **Fog of War Tactical Intel Strip**: Live radar coverage count, visible enemy fleet count, total enemy production (`+X/T`), and suspected hidden-launch alerts (`computeFogIntel`) in Fog of War battles.
+
 ## [v1.2.0] - 2026-12-18
 
 ### Added

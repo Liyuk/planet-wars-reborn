@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { MatchResult } from '../core/engine';
 import type { FleetSkinId, PlanetSkinId, ThemeId } from '../core/progression';
 import type { TurnSnapshot } from '../core/types';
-import type { SpireTopology } from '../core/roguelike';
+import { encodeShareReplayHash, type CompactReplay } from '../core/replay';
+import type { HazardMode, SpireTopology } from '../core/roguelike';
 import type { Preset } from './gameSetup';
 import { useI18n } from '../utils/i18n';
 import { outcomeLabel } from './Controls';
@@ -38,6 +39,10 @@ export interface ReplayProps {
   preset: Preset;
   cosmetics: Cosmetics;
   topology?: SpireTopology;
+  heatmaps?: readonly Readonly<Record<number, number>>[];
+  replaySeed?: number;
+  hazardMode?: HazardMode;
+  turnOrders?: CompactReplay['orders'];
   isLive?: boolean;
   isComplete?: boolean;
   autoStart?: boolean;
@@ -55,6 +60,10 @@ export function Replay({
   preset,
   cosmetics,
   topology,
+  heatmaps,
+  replaySeed,
+  hazardMode,
+  turnOrders,
   isLive = false,
   isComplete,
   autoStart = false,
@@ -73,6 +82,8 @@ export function Replay({
   const [animated, setAnimated] = useState(autoStart);
   const [speed, setSpeed] = useState(1);
   const [jumpToEnd, setJumpToEnd] = useState(false);
+  const [showHeatmap, setShowHeatmap] = useState(() => Boolean(heatmaps && heatmaps.length > 0));
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
 
   const safeCursor = Math.min(cursor, end);
   const snapshot = frames[safeCursor];
@@ -138,6 +149,52 @@ export function Replay({
     onFastForward();
   };
 
+  const handleCopyShareLink = async () => {
+    const seed = replaySeed ?? cosmetics.seed ?? 1;
+    const hash = encodeShareReplayHash({
+      v: 1,
+      blue,
+      red,
+      preset,
+      seed,
+      hazardMode,
+      maxTurns: totalTurns,
+      winner: frames[end]?.winner ?? undefined,
+      totalTurns: frames[end]?.turn,
+      orders: turnOrders,
+    });
+    const url = `${window.location.origin}${window.location.pathname}${hash}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareNotice(t('✓ 战报链接已复制！', '✓ Replay link copied!'));
+    } catch {
+      setShareNotice(t('复制受限，请复制地址栏链接', 'Clipboard unavailable'));
+    }
+    window.setTimeout(() => setShareNotice(null), 2600);
+  };
+
+  const handleExportJson = () => {
+    const seed = replaySeed ?? cosmetics.seed ?? 1;
+    const payload = {
+      version: 1,
+      blue,
+      red,
+      preset,
+      seed,
+      hazardMode: hazardMode ?? 'none',
+      totalTurns: frames[end]?.turn ?? 0,
+      winner: frames[end]?.winner ?? null,
+      orders: turnOrders ?? [],
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = `planet-wars-replay-${preset}-T${payload.totalTurns}.json`;
+    a.click();
+    URL.revokeObjectURL(href);
+  };
+
   return (
     <div className="game-layout">
       <section className="panel battle-panel">
@@ -146,7 +203,15 @@ export function Replay({
           <span className="eyebrow">{isLive ? (complete ? t('LIVE · 已终局', 'LIVE · Finished') : t('LIVE · 实时演算', 'LIVE · Simulating')) : 'VS'}</span>
           <span className="red">{red}</span>
         </div>
-        <SpaceCanvas {...cosmetics} snapshot={snapshot} preset={preset} topology={topology} animate={animated} turnMs={turnMs} />
+        <SpaceCanvas
+          {...cosmetics}
+          snapshot={snapshot}
+          preset={preset}
+          topology={topology}
+          planetHeatmap={showHeatmap && heatmaps ? heatmaps[safeCursor] : undefined}
+          animate={animated}
+          turnMs={turnMs}
+        />
         <div className="transport">
           <label className="scrubber">
             <span>
@@ -184,6 +249,18 @@ export function Replay({
             {isLive && !complete && onFastForward && (
               <button onClick={handleFastForward}>{t('⚡ 一键快进至终局', '⚡ Fast Forward to End')}</button>
             )}
+            {heatmaps && heatmaps.length > 0 && (
+              <button type="button" aria-pressed={showHeatmap} onClick={() => setShowHeatmap((v) => !v)}>
+                {t('🔥 思考热力图', '🔥 Decision Heatmap')}
+              </button>
+            )}
+            <button type="button" onClick={() => void handleCopyShareLink()}>
+              {t('🔗 复制战报链接', '🔗 Share Link')}
+            </button>
+            <button type="button" onClick={handleExportJson}>
+              {t('📥 导出录像 JSON', '📥 Export JSON')}
+            </button>
+            {shareNotice && <span className="hint blue">{shareNotice}</span>}
           </div>
         </div>
       </section>
