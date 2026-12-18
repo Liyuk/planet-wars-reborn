@@ -1178,4 +1178,157 @@ describe('worker hardening', () => {
     expect(merged.playerColorId).toBe('gold');
     expect(merged.backdropId).toBe('event-horizon');
   });
+
+  it('supports POST /api/auth/register and POST /api/auth/login with PBKDF2-SHA256 hashing and guest upgrade', async () => {
+    const kvStore = new Map<string, string>();
+    const env = {
+      PLANET_WARS_KV: {
+        async get(key: string, type?: string) {
+          const val = kvStore.get(key) ?? null;
+          if (val === null) return null;
+          return type === 'json' ? JSON.parse(val) : val;
+        },
+        async put(key: string, value: string) {
+          kvStore.set(key, value);
+        },
+      },
+    } as unknown as Parameters<typeof workerHandler.fetch>[1];
+
+    // 1. Register new account with progression (guest upgrade)
+    const guestProgression = {
+      ...createDefaultProgression(),
+      xp: 1200,
+      wins: 9,
+      highestSpireFloor: 11,
+    };
+
+    const regRes = await workerHandler.fetch(
+      new Request('https://example.com/api/auth/register', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.210',
+        },
+        body: JSON.stringify({
+          username: '  Star_Cmdr_01 ',
+          password: 'super-secret-password',
+          nickname: 'StarCmdr',
+          userId: 'usr_guest_upgrade_1',
+          token: 'tok_guest_upgrade_1',
+          progression: guestProgression,
+        }),
+      }),
+      env
+    );
+    expect(regRes.status).toBe(201);
+    const regData = (await regRes.json()) as {
+      ok: boolean;
+      userId: string;
+      token: string;
+      username: string;
+      nickname: string;
+    };
+    expect(regData.ok).toBe(true);
+    expect(regData.username).toBe('star_cmdr_01');
+    expect(regData.userId).toBe('usr_guest_upgrade_1');
+    expect(regData.token).toBe('tok_guest_upgrade_1');
+    expect(regData.nickname).toBe('StarCmdr');
+
+    // Verify KV stored PBKDF2 hash & salt, and NO plaintext password
+    const rawAuth = kvStore.get('auth_user_v1:star_cmdr_01');
+    expect(rawAuth).toBeDefined();
+    expect(rawAuth).not.toContain('super-secret-password');
+    const storedAuth = JSON.parse(rawAuth!) as {
+      salt: string;
+      passwordHash: string;
+      userId: string;
+    };
+    expect(storedAuth.salt).toMatch(/^[0-9a-f]{32}$/);
+    expect(storedAuth.passwordHash).toMatch(/^[0-9a-f]{64}$/);
+
+    // 2. Duplicate username -> 409
+    const dupRes = await workerHandler.fetch(
+      new Request('https://example.com/api/auth/register', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.210',
+        },
+        body: JSON.stringify({
+          username: 'STAR_CMDR_01',
+          password: 'another-password',
+        }),
+      }),
+      env
+    );
+    expect(dupRes.status).toBe(409);
+
+    // 3. Login with correct password -> 200 + restored progression
+    const loginRes = await workerHandler.fetch(
+      new Request('https://example.com/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.210',
+        },
+        body: JSON.stringify({
+          username: 'Star_Cmdr_01',
+          password: 'super-secret-password',
+        }),
+      }),
+      env
+    );
+    expect(loginRes.status).toBe(200);
+    const loginData = (await loginRes.json()) as {
+      ok: boolean;
+      userId: string;
+      token: string;
+      username: string;
+      nickname: string;
+      progression?: { xp?: number; highestSpireFloor?: number } | null;
+      updatedAt?: number | null;
+    };
+    expect(loginData.ok).toBe(true);
+    expect(loginData.userId).toBe('usr_guest_upgrade_1');
+    expect(loginData.token).toBe('tok_guest_upgrade_1');
+    expect(loginData.username).toBe('star_cmdr_01');
+    expect(loginData.nickname).toBe('StarCmdr');
+    expect(loginData.progression?.xp).toBe(1200);
+    expect(loginData.progression?.highestSpireFloor).toBe(11);
+    expect(typeof loginData.updatedAt).toBe('number');
+
+    // 4. Wrong password -> 401
+    const wrongPwRes = await workerHandler.fetch(
+      new Request('https://example.com/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.210',
+        },
+        body: JSON.stringify({
+          username: 'star_cmdr_01',
+          password: 'wrong-password',
+        }),
+      }),
+      env
+    );
+    expect(wrongPwRes.status).toBe(401);
+
+    // 5. Unknown user -> 401
+    const unknownRes = await workerHandler.fetch(
+      new Request('https://example.com/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.210',
+        },
+        body: JSON.stringify({
+          username: 'nonexistent_user',
+          password: 'super-secret-password',
+        }),
+      }),
+      env
+    );
+    expect(unknownRes.status).toBe(401);
+  });
 });

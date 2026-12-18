@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useRef, useState, type CSSProperties } from 'react';
-import { exportUserToken, importUserToken, loadUserProfile, loginOrRegister, logoutUser, type UserProfile } from './core/auth';
+import { exportUserToken, importUserToken, loadUserProfile, loginOrRegister, logoutUser, saveAuthProfile, type UserProfile } from './core/auth';
 import { getRankForXp, loadProgression, mergeProgressionState, PLAYER_COLORS, recordSpectateMatch, THEMES, type AchievementDef, type ProgressionState, type ProgressionUpdateResult } from './core/progression';
 import { soundEngine } from './utils/sound';
 import { useI18n } from './utils/i18n';
-import { restoreCloudProfile, saveCloudProfile } from './utils/workerApi';
+import { loginAccount, registerAccount, restoreCloudProfile, saveCloudProfile } from './utils/workerApi';
 import { AchievementToast } from './components/AchievementToast';
 import { ArenaView } from './components/ArenaView';
 import { CoopView } from './components/CoopView';
@@ -51,6 +51,10 @@ export default function App() {
   const [syncBusy, setSyncBusy] = useState(false);
   const [credFallback, setCredFallback] = useState<string | null>(null);
   const [importText, setImportText] = useState('');
+  const [authMode, setAuthMode] = useState<'guest' | 'account-login' | 'account-register'>('guest');
+  const [authUsername, setAuthUsername] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authNickname, setAuthNickname] = useState('');
   const lastCloudSyncRef = useRef(0);
   const dismiss = useCallback(() => setToasts(queue => queue.slice(1)), []);
   const syncCloudSilent = useCallback((profile: UserProfile | null, nextState: ProgressionState) => {
@@ -121,9 +125,88 @@ export default function App() {
   function login() {
     const profile = loadUserProfile() ?? user;
     setNickname(profile?.nickname ?? '');
+    setAuthNickname(profile?.nickname ?? '');
+    setAuthUsername('');
+    setAuthPassword('');
+    setAuthMode('guest');
     setSyncStatus(null);
     setCredFallback(null);
     setModal('login');
+  }
+  async function handleAccountLogin(ev: React.FormEvent) {
+    ev.preventDefault();
+    if (syncBusy) return;
+    setSyncBusy(true);
+    setSyncStatus(null);
+    try {
+      const res = await loginAccount(authUsername, authPassword);
+      if (!res.ok || !res.userId || !res.token || !res.username) {
+        setSyncStatus({ type: 'err', text: res.error ?? t('登录失败。', 'Login failed.') });
+        return;
+      }
+      const saved = saveAuthProfile({
+        userId: res.userId,
+        nickname: res.nickname || res.username,
+        token: res.token,
+        username: res.username,
+        createdAt: Date.now(),
+      });
+      setUser(saved);
+      setNickname(saved.nickname);
+      setAuthPassword('');
+      if (res.progression) {
+        const merged = mergeProgressionState(progress, res.progression);
+        setProgress(merged);
+        setSyncStatus({
+          type: 'ok',
+          text: t(`已登录 @${res.username} 并恢复云端存档！`, `Signed in as @${res.username} and restored cloud save!`),
+        });
+      } else {
+        setSyncStatus({
+          type: 'ok',
+          text: t(`已登录 @${res.username}！`, `Signed in as @${res.username}!`),
+        });
+      }
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+  async function handleAccountRegister(ev: React.FormEvent) {
+    ev.preventDefault();
+    if (syncBusy) return;
+    setSyncBusy(true);
+    setSyncStatus(null);
+    try {
+      const isGuestUpgrade = Boolean(user && !user.username);
+      const res = await registerAccount({
+        username: authUsername,
+        password: authPassword,
+        nickname: authNickname.trim() || nickname.trim() || undefined,
+        ...(isGuestUpgrade && user ? { userId: user.userId, token: user.token } : {}),
+        progression: progress,
+      });
+      if (!res.ok || !res.userId || !res.token || !res.username) {
+        setSyncStatus({ type: 'err', text: res.error ?? t('注册失败。', 'Registration failed.') });
+        return;
+      }
+      const saved = saveAuthProfile({
+        userId: res.userId,
+        nickname: res.nickname || res.username,
+        token: res.token,
+        username: res.username,
+        createdAt: Date.now(),
+      });
+      setUser(saved);
+      setNickname(saved.nickname);
+      setAuthPassword('');
+      lastCloudSyncRef.current = Date.now();
+      setSyncStatus({
+        type: 'ok',
+        text: t(`已注册并绑定 @${res.username}，当前进度已同步至云端！`, `Registered @${res.username} and synced your progress to the cloud!`),
+      });
+    } finally {
+      setSyncBusy(false);
+    }
   }
   async function handleSaveToCloud() {
     if (!user || syncBusy) return;
@@ -257,29 +340,79 @@ export default function App() {
     <footer><span>© 2026 <a href="https://github.com/Liyuk/planet-wars-reborn" target="_blank" rel="noopener noreferrer">Liyuk</a> · PLANET WARS REBORN</span><span>2010 GOOGLE AI CHALLENGE: PLANET WARS</span></footer>
   </main>
   {modal === 'login' && <Modal title={user ? t('指挥官档案', 'Commander Profile') : t('指挥官登录', 'Commander Login')} onClose={() => setModal(null)}>
-    {user && <div className="identity-strip"><span>{t('当前身份：', 'Signed in as: ')}<b>{user.nickname}</b></span><span className="uid-badge mono">{shortUid(user.userId)}</span></div>}
-    <div className="cloud-notice">
-      <p className="hint">{t('免邮箱/免密码轻量登录：昵称只是显示名，UID + 密钥（token）才是你的唯一身份；换新电脑直接输入相同昵称会生成新 UID（算新号）。', 'Passwordless lightweight login: Nickname is only a display name; UID + token is your unique identity. Entering the same nickname on a new device creates a brand new UID.')}</p>
-      <p className="hint">{t('换电脑如何继承账号：导出身份凭证（JSON）并在新电脑粘贴导入，即可认领同一云端身份，并自动同步恢复你的 XP、成就、皮肤与爬塔进度。', 'How to transfer your account: Export your Credentials (JSON) and paste them on your new device to claim the same cloud identity and automatically restore your XP, achievements, skins, and spire progress.')}</p>
-    </div>
-    <form onSubmit={ev => { ev.preventDefault(); setUser(loginOrRegister(nickname)); setModal(null); }}>
-      <label>{t('指挥官昵称', 'Commander Nickname')}<input autoFocus required maxLength={24} value={nickname} onChange={ev => setNickname(ev.target.value)} /></label>
-      <div className="controls form-fields"><button className="primary" type="submit">{user ? t('保存昵称', 'Save Nickname') : t('进入控制台', 'Enter Console')}</button>
-        {user && <button type="button" onClick={() => { logoutUser(); setUser(null); setModal(null); }}>{t('退出登录', 'Log Out')}</button>}</div>
-    </form>
-    {user && <div className="auth-sync-box">
-      <div className="controls">
-        <button type="button" disabled={syncBusy} onClick={handleSaveToCloud}>{t('☁️ 立即云端存档', '☁️ Save to Cloud')}</button>
-        <button type="button" disabled={syncBusy} onClick={handleCopyCredentials}>{t('📋 复制身份凭证', '📋 Copy Credentials')}</button>
-      </div>
-      {credFallback && <textarea className="mono" readOnly value={credFallback} onFocus={ev => ev.currentTarget.select()} />}
+    {user && <div className="identity-strip">
+      <span className="identity-chip">
+        <b>{user.nickname}</b>
+        {user.username
+          ? <span className="username-badge mono">@{user.username}</span>
+          : <span className="username-badge">{t('游客', 'Guest')}</span>}
+      </span>
+      <span className="uid-badge mono">{shortUid(user.userId)}</span>
     </div>}
+    <div className="auth-mode-tabs segmented" role="tablist" aria-label={t('登录方式', 'Auth Mode')}>
+      <button type="button" role="tab" aria-selected={authMode === 'guest'} className={authMode === 'guest' ? 'primary' : undefined} onClick={() => { setAuthMode('guest'); setSyncStatus(null); }}>
+        {t('游客 / 昵称', 'Guest / Nickname')}
+      </button>
+      <button type="button" role="tab" aria-selected={authMode === 'account-login'} className={authMode === 'account-login' ? 'primary' : undefined} onClick={() => { setAuthMode('account-login'); setSyncStatus(null); }}>
+        {t('正式账号登录', 'Account Login')}
+      </button>
+      <button type="button" role="tab" aria-selected={authMode === 'account-register'} className={authMode === 'account-register' ? 'primary' : undefined} onClick={() => { setAuthMode('account-register'); setSyncStatus(null); }}>
+        {t('绑定 / 注册唯一账号', 'Bind / Register')}
+      </button>
+    </div>
+
+    {authMode === 'guest' && <form onSubmit={ev => { ev.preventDefault(); setUser(loginOrRegister(nickname)); setModal(null); }}>
+      <p className="hint form-fields">{t('零门槛即时开玩：输入昵称即可自动生成本地 UID 与密钥。', 'Zero-barrier instant play: enter a nickname to auto-generate a local UID and token.')}</p>
+      <label>{t('指挥官昵称', 'Commander Nickname')}<input autoFocus required maxLength={24} value={nickname} onChange={ev => setNickname(ev.target.value)} /></label>
+      <div className="controls form-fields">
+        <button className="primary" type="submit">{user ? t('保存昵称', 'Save Nickname') : t('进入控制台', 'Enter Console')}</button>
+      </div>
+    </form>}
+
+    {authMode === 'account-login' && <form onSubmit={handleAccountLogin}>
+      <div className="form-fields" style={{ display: 'grid', gap: '10px' }}>
+        <label>{t('唯一用户名', 'Username')}<input autoFocus required minLength={3} maxLength={24} pattern="[a-zA-Z0-9_-]{3,24}" placeholder="commander_01" value={authUsername} onChange={ev => setAuthUsername(ev.target.value)} /></label>
+        <label>{t('密码', 'Password')}<input type="password" required minLength={6} maxLength={72} value={authPassword} onChange={ev => setAuthPassword(ev.target.value)} /></label>
+      </div>
+      <div className="controls form-fields">
+        <button className="primary" type="submit" disabled={syncBusy}>{t('登录并恢复云端存档', 'Sign In & Sync Cloud')}</button>
+      </div>
+    </form>}
+
+    {authMode === 'account-register' && <form onSubmit={handleAccountRegister}>
+      <div className="cloud-notice form-fields">
+        <p className="hint">{t('免邮箱轻量账号，密码经 PBKDF2 加盐哈希保存，忘记密码无法找回。', 'Email-free account (PBKDF2 salted hash). Forgotten passwords cannot be recovered.')}</p>
+        {user && !user.username && <p className="hint blue">{t('当前为游客身份，注册后将自动保留你的全部 XP、成就、皮肤与爬塔进度！', 'Currently signed in as Guest — registering will seamlessly preserve all your XP, achievements, skins & Spire progress!')}</p>}
+      </div>
+      <div className="form-fields" style={{ display: 'grid', gap: '10px' }}>
+        <label>{t('唯一用户名（3–24 位字母、数字、_ 或 -）', 'Unique Username (3–24 chars: a-z, 0-9, _, -)')}<input autoFocus required minLength={3} maxLength={24} pattern="[a-zA-Z0-9_-]{3,24}" placeholder="commander_01" value={authUsername} onChange={ev => setAuthUsername(ev.target.value)} /></label>
+        <label>{t('密码（至少 6 位）', 'Password (6+ chars)')}<input type="password" required minLength={6} maxLength={72} value={authPassword} onChange={ev => setAuthPassword(ev.target.value)} /></label>
+        <label>{t('显示昵称（可选）', 'Display Nickname (optional)')}<input maxLength={24} placeholder={t('留空则使用用户名', 'Defaults to username')} value={authNickname} onChange={ev => setAuthNickname(ev.target.value)} /></label>
+      </div>
+      <div className="controls form-fields">
+        <button className="primary" type="submit" disabled={syncBusy}>{user && !user.username ? t('绑定当前进度并注册', 'Bind Progress & Register') : t('注册唯一账号', 'Register Account')}</button>
+      </div>
+    </form>}
+
+    {user && <div className="controls">
+      <button type="button" disabled={syncBusy} onClick={handleSaveToCloud}>{t('☁️ 立即云端存档', '☁️ Save to Cloud')}</button>
+      <button type="button" onClick={() => { logoutUser(); setUser(null); setModal(null); }}>{t('退出登录', 'Log Out')}</button>
+    </div>}
+
+    {syncStatus && <p className={syncStatus.type === 'ok' ? 'hint blue' : 'hint red'} role="status">{syncStatus.text}</p>}
+
     <details className="auth-import-details">
-      <summary>{t('🔑 换设备导入凭证 / Import Credentials', '🔑 Import Credentials from Another Device')}</summary>
+      <summary>{t('🛠️ 高级：JSON 身份凭证（给 AI Agent / 命令行备份用）', '🛠️ Advanced: JSON Credentials (for AI Agents / CLI backup)')}</summary>
       <div className="auth-import-body">
+        {user && <div className="auth-sync-box">
+          <div className="controls">
+            <button type="button" disabled={syncBusy} onClick={handleCopyCredentials}>{t('📋 复制身份凭证', '📋 Copy Credentials')}</button>
+          </div>
+          {credFallback && <textarea className="mono" readOnly value={credFallback} onFocus={ev => ev.currentTarget.select()} />}
+        </div>}
         <textarea
           className="mono"
-          placeholder={t('在此粘贴从旧设备复制的身份凭证 JSON…', 'Paste exported credentials JSON here…')}
+          placeholder={t('在此粘贴身份凭证 JSON…', 'Paste exported credentials JSON here…')}
           value={importText}
           onChange={ev => setImportText(ev.target.value)}
         />
@@ -290,7 +423,6 @@ export default function App() {
         </div>
       </div>
     </details>
-    {syncStatus && <p className={syncStatus.type === 'ok' ? 'hint blue' : 'hint red'} role="status">{syncStatus.text}</p>}
   </Modal>}
   {modal === 'onboarding' && <OnboardingModal onClose={closeOnboarding} onStartMode={startFromOnboarding} />}
   {modal === 'rules' && <Modal title={t('星际交战规则', 'Galactic Engagement Rules')} onClose={() => setModal(null)}><ul className="rules">

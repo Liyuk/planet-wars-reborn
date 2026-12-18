@@ -3,6 +3,7 @@ export interface UserProfile {
   nickname: string;
   token: string;
   createdAt: number;
+  username?: string;
 }
 
 const STORAGE_KEY = 'planet_wars_user_profile_v1';
@@ -38,6 +39,12 @@ export function sanitizeText(str: string, maxLen: number): string {
   return cleaned.slice(0, maxLen);
 }
 
+function sanitizeUsername(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const clean = sanitizeText(raw, 24).toLowerCase();
+  return clean ? clean : undefined;
+}
+
 function saveProfile(profile: UserProfile): void {
   if (!hasStorage()) return;
   try {
@@ -45,6 +52,19 @@ function saveProfile(profile: UserProfile): void {
   } catch {
     // Ignore quota or storage errors
   }
+}
+
+export function saveAuthProfile(profile: UserProfile): UserProfile {
+  const username = sanitizeUsername(profile.username);
+  const clean: UserProfile = {
+    userId: sanitizeText(profile.userId, 64) || generateId('usr'),
+    nickname: sanitizeText(profile.nickname, 24) || username || 'Commander',
+    token: sanitizeText(profile.token, 128) || generateId('tok'),
+    createdAt: Number.isFinite(profile.createdAt) ? profile.createdAt : Date.now(),
+    ...(username ? { username } : {}),
+  };
+  saveProfile(clean);
+  return clean;
 }
 
 export function loadUserProfile(): UserProfile | null {
@@ -61,11 +81,13 @@ export function loadUserProfile(): UserProfile | null {
     ) {
       return null;
     }
+    const username = sanitizeUsername(parsed.username);
     return {
       userId: sanitizeText(parsed.userId, 64),
       nickname: sanitizeText(parsed.nickname, 24) || 'Commander',
       token: sanitizeText(parsed.token, 128),
       createdAt: parsed.createdAt,
+      ...(username ? { username } : {}),
     };
   } catch {
     return null;
@@ -140,6 +162,7 @@ export function exportUserToken(profile: UserProfile): string {
       nickname: profile.nickname,
       token: profile.token,
       createdAt: profile.createdAt,
+      ...(profile.username ? { username: profile.username } : {}),
     },
     null,
     2
@@ -164,11 +187,13 @@ export function importUserToken(json: string): UserProfile | null {
     if (!userId || !nickname || !token) {
       return null;
     }
+    const username = sanitizeUsername(parsed.username);
     const profile: UserProfile = {
       userId,
       nickname,
       token,
       createdAt: parsed.createdAt,
+      ...(username ? { username } : {}),
     };
     saveProfile(profile);
     return profile;

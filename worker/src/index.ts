@@ -80,6 +80,16 @@ interface CloudProfileRecord {
   updatedAt: number;
 }
 
+interface AuthUserRecord {
+  username: string;
+  userId: string;
+  token: string;
+  nickname: string;
+  salt: string;
+  passwordHash: string;
+  createdAt: number;
+}
+
 const SCRIPTS_KEY = 'scripts_v1';
 const LEADERBOARD_KEY = 'leaderboard_v1';
 const USERS_KEY = 'users_v1';
@@ -192,6 +202,56 @@ function validateScriptCode(code: unknown): { ok: boolean; error?: string } {
 function clamp(val: unknown, min: number, max: number, fallback: number): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
   return Math.max(min, Math.min(max, val));
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const len = Math.floor(hex.length / 2);
+  const bytes = new Uint8Array(new ArrayBuffer(len));
+  for (let i = 0; i < len; i++) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function hashPassword(password: string, saltHex: string): Promise<string> {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: hexToBytes(saltHex),
+      iterations: 100_000,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  return bytesToHex(new Uint8Array(bits));
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function normalizeUsername(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const normalized = raw.trim().toLowerCase();
+  return /^[a-z0-9_-]{3,24}$/.test(normalized) ? normalized : null;
 }
 
 function isAllowedOrigin(origin: string): boolean {
@@ -715,6 +775,154 @@ export default {
         const next = [replay, ...replays.filter((r) => r.id !== replay.id)].slice(0, 50);
         await env.PLANET_WARS_KV.put(REPLAYS_KEY, JSON.stringify(next));
         return jsonResponse({ ok: true, replay }, 201);
+      }
+
+      if (request.method === 'POST' && path === '/api/auth/register') {
+        const { data, error, status } = await readJsonBody<{
+          username?: unknown;
+          password?: unknown;
+          nickname?: unknown;
+          userId?: unknown;
+          token?: unknown;
+          progression?: unknown;
+        }>(request, MAX_PROFILE_BODY_BYTES);
+        if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
+          return jsonResponse({ ok: false, error: error ?? 'Invalid body.' }, status ?? 400);
+        }
+
+        const username = normalizeUsername(data.username);
+        if (!username) {
+          return jsonResponse(
+            { ok: false, error: 'Username must be 3–24 characters (a-z, 0-9, _, -).' },
+            400
+          );
+        }
+        if (typeof data.password !== 'string' || data.password.length < 6 || data.password.length > 72) {
+          return jsonResponse({ ok: false, error: 'Password must be 6–72 characters.' }, 400);
+        }
+
+        const hasProgression =
+          data.progression !== undefined &&
+          data.progression !== null &&
+          typeof data.progression === 'object' &&
+          !Array.isArray(data.progression);
+        if (hasProgression) {
+          const progressionJson = JSON.stringify(data.progression);
+          if (new TextEncoder().encode(progressionJson).length > MAX_PROGRESSION_BYTES) {
+            return jsonResponse({ ok: false, error: 'Progression exceeds 12KB limit.' }, 413);
+          }
+        }
+
+        const authKey = `auth_user_v1:${username}`;
+        const existingAuth = (await env.PLANET_WARS_KV.get(authKey, 'json')) as AuthUserRecord | null;
+        if (existingAuth && typeof existingAuth === 'object') {
+          return jsonResponse({ ok: false, error: 'Username is already taken.' }, 409);
+        }
+
+        const reqUserId = sanitizeText(data.userId, 64);
+        const reqToken = sanitizeText(data.token, 128);
+        let userId: string;
+        let token: string;
+
+        if (reqUserId && reqToken) {
+          const profileKey = `profile_v1:${reqUserId}`;
+          const existingProfile = (await env.PLANET_WARS_KV.get(
+            profileKey,
+            'json'
+          )) as CloudProfileRecord | null;
+          if (
+            existingProfile &&
+            typeof existingProfile === 'object' &&
+            existingProfile.token !== reqToken
+          ) {
+            return jsonResponse({ ok: false, error: 'Token mismatch.' }, 403);
+          }
+          userId = reqUserId;
+          token = reqToken;
+        } else {
+          userId = `usr_${crypto.randomUUID()}`;
+          token = `tok_${crypto.randomUUID()}`;
+        }
+
+        const nickname = sanitizeText(data.nickname, 24) || username;
+        const saltBytes = new Uint8Array(16);
+        crypto.getRandomValues(saltBytes);
+        const salt = bytesToHex(saltBytes);
+        const passwordHash = await hashPassword(data.password, salt);
+        const now = Date.now();
+
+        const authRecord: AuthUserRecord = {
+          username,
+          userId,
+          token,
+          nickname,
+          salt,
+          passwordHash,
+          createdAt: now,
+        };
+        await env.PLANET_WARS_KV.put(authKey, JSON.stringify(authRecord));
+
+        if (hasProgression) {
+          const profileRecord: CloudProfileRecord = {
+            userId,
+            token,
+            nickname,
+            progression: data.progression as Record<string, unknown>,
+            updatedAt: now,
+          };
+          await env.PLANET_WARS_KV.put(`profile_v1:${userId}`, JSON.stringify(profileRecord));
+        }
+
+        return jsonResponse({ ok: true, userId, token, username, nickname }, 201);
+      }
+
+      if (request.method === 'POST' && path === '/api/auth/login') {
+        const { data, error, status } = await readJsonBody<{
+          username?: unknown;
+          password?: unknown;
+        }>(request, MAX_PROFILE_BODY_BYTES);
+        if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
+          return jsonResponse({ ok: false, error: error ?? 'Invalid body.' }, status ?? 400);
+        }
+
+        const username = normalizeUsername(data.username);
+        if (
+          !username ||
+          typeof data.password !== 'string' ||
+          data.password.length < 6 ||
+          data.password.length > 72
+        ) {
+          return jsonResponse({ ok: false, error: 'Invalid username or password.' }, 401);
+        }
+
+        const authKey = `auth_user_v1:${username}`;
+        const record = (await env.PLANET_WARS_KV.get(authKey, 'json')) as AuthUserRecord | null;
+        if (!record || typeof record !== 'object' || !record.salt || !record.passwordHash) {
+          return jsonResponse({ ok: false, error: 'Invalid username or password.' }, 401);
+        }
+
+        const candidateHash = await hashPassword(data.password, record.salt);
+        if (!timingSafeEqual(candidateHash, record.passwordHash)) {
+          return jsonResponse({ ok: false, error: 'Invalid username or password.' }, 401);
+        }
+
+        const profile = (await env.PLANET_WARS_KV.get(
+          `profile_v1:${record.userId}`,
+          'json'
+        )) as CloudProfileRecord | null;
+
+        return jsonResponse(
+          {
+            ok: true,
+            userId: record.userId,
+            token: record.token,
+            username: record.username,
+            nickname: profile?.nickname || record.nickname,
+            progression: profile?.progression ?? null,
+            updatedAt: profile?.updatedAt ?? null,
+          },
+          200
+        );
       }
 
       if (request.method === 'POST' && path === '/api/profile') {

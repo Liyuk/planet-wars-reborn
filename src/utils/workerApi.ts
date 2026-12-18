@@ -679,3 +679,105 @@ export async function restoreCloudProfile(profile: UserProfile): Promise<{
     return { ok: false, error: err instanceof Error ? err.message : 'Network error.' };
   }
 }
+
+export async function registerAccount(input: {
+  username: string;
+  password: string;
+  nickname?: string;
+  userId?: string;
+  token?: string;
+  progression?: ProgressionState;
+}): Promise<{
+  ok: boolean;
+  userId?: string;
+  token?: string;
+  username?: string;
+  nickname?: string;
+  error?: string;
+}> {
+  const baseUrl = getWorkerBaseUrl();
+  if (!baseUrl) {
+    return { ok: false, error: 'Cloud worker not configured.' };
+  }
+  try {
+    const res = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(input),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      userId?: string;
+      token?: string;
+      username?: string;
+      nickname?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error ?? `Registration failed (${res.status})` };
+    }
+    return {
+      ok: true,
+      userId: data.userId,
+      token: data.token,
+      username: data.username,
+      nickname: data.nickname,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error.' };
+  }
+}
+
+export async function loginAccount(
+  username: string,
+  password: string
+): Promise<{
+  ok: boolean;
+  userId?: string;
+  token?: string;
+  username?: string;
+  nickname?: string;
+  progression?: Partial<ProgressionState> | null;
+  updatedAt?: number | null;
+  error?: string;
+}> {
+  const baseUrl = getWorkerBaseUrl();
+  if (!baseUrl) {
+    return { ok: false, error: 'Cloud worker not configured.' };
+  }
+  try {
+    const res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      userId?: string;
+      token?: string;
+      username?: string;
+      nickname?: string;
+      progression?: Partial<ProgressionState> | null;
+      updatedAt?: number | null;
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error ?? `Login failed (${res.status})` };
+    }
+    return {
+      ok: true,
+      userId: data.userId,
+      token: data.token,
+      username: data.username,
+      nickname: data.nickname,
+      progression: data.progression ?? null,
+      updatedAt: data.updatedAt ?? null,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error.' };
+  }
+}
