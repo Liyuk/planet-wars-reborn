@@ -188,7 +188,7 @@ export function createStrategyBot(
       id,
       name,
       level: 5,
-      tagline: '可视化策略 AI（上限 Lv.5）',
+      tagline: '可视化策略 AI（上限 T5）',
       description: `侵略 ${Math.round(cfg.aggression * 100)}% | 扩张 ${Math.round(cfg.expansion * 100)}% | 防御 ${Math.round(cfg.defense * 100)}%`,
       color: '#a78bfa',
     },

@@ -5,7 +5,7 @@ import { OrderBuilder, nearestEnemyDistance } from './utils';
 export const strategistBot: Bot = {
   info: {
     id: 'strategist',
-    name: 'Lv.5 Strategist · 运营调度',
+    name: 'Strategist · 运营调度',
     level: 5,
     tagline: '全局 ROI 评估、多星联合集火与后方兵力前送',
     description:

@@ -5,7 +5,7 @@ import { OrderBuilder, nearestEnemyDistance } from './utils';
 export const overlordBot: Bot = {
   info: {
     id: 'overlord',
-    name: 'Lv.6 Overlord · 星海统帅',
+    name: 'Overlord · 星海统帅',
     level: 6,
     tagline: '动态威胁缓冲、多星同步合击、反击抓弱与残局保全',
     description:

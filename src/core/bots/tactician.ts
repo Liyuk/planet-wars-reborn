@@ -5,7 +5,7 @@ import { OrderBuilder } from './utils';
 export const tacticianBot: Bot = {
   info: {
     id: 'tactician',
-    name: 'Lv.4 Tactician · 战术防反',
+    name: 'Tactician · 战术防反',
     level: 4,
     tagline: '精准预判未来战局，守得住也抓得住战机',
     description:

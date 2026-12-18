@@ -1863,22 +1863,26 @@ footer a:hover {
 }
 
 .arena-roster-items {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 8px;
 }
 
 .arena-roster-item {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: 8px;
+  padding: 8px 12px;
+  min-height: 38px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
+  box-sizing: border-box;
   background: var(--surface-1);
   color: var(--text);
   font-size: 0.8rem;
   cursor: pointer;
+  min-width: 0;
 }
 
 .arena-roster-item:hover {
@@ -1886,8 +1890,19 @@ footer a:hover {
 }
 
 .arena-roster-item input[type=checkbox] {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  flex: none;
   margin: 0;
   accent-color: var(--accent);
+}
+
+.arena-roster-item > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .arena-placement-card {

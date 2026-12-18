@@ -4,7 +4,7 @@ import { OrderBuilder, incomingFriendlyTo } from './utils';
 export const prospectorBot: Bot = {
   info: {
     id: 'prospector',
-    name: 'Lv.3 Prospector · 精明扩张',
+    name: 'Prospector · 精明扩张',
     level: 3,
     tagline: '精打细算抢占高性价比中立矿星',
     description:

@@ -518,7 +518,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                           <div
                             key={s.stage}
                             className={`spire-node${active ? ' active' : ''}${cleared ? ' cleared' : ''}${locked ? ' locked' : ''}${s.isBoss ? ' boss' : ''}`}
-                            title={`${s.title} · ${stageBot.name} (Lv.${stageBot.level})${startShips !== undefined ? ` · ${startShips} ${t('舰', 'ships')}` : ''}`}
+                            title={`${s.title} · ${stageBot.name} (T${stageBot.level})${startShips !== undefined ? ` · ${startShips} ${t('舰', 'ships')}` : ''}`}
                           >
                             <div className="spire-node-head">
                               <span className="spire-status-icon" aria-hidden="true">{statusIcon}</span>
@@ -526,7 +526,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                             </div>
                             <span className="spire-node-title">{s.isBoss ? `👑 ${stageBot.name}` : stageBot.name}</span>
                             <span className="spire-node-meta mono">
-                              Lv.{stageBot.level}{startShips !== undefined ? ` · 🚀${startShips}` : ''}
+                              T{stageBot.level}{startShips !== undefined ? ` · 🚀${startShips}` : ''}
                             </span>
                           </div>
                         );
@@ -567,7 +567,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               ⚡ {t('词缀：', 'Mutator: ')}{daily.mutator.name} — {daily.mutator.description}
             </span>
             <span className="relic-pill" style={{ borderColor: '#ff829a', color: '#ff829a' }}>
-              👑 Boss：{botInfo.name} (Lv.{botInfo.level})
+              👑 Boss：{botInfo.name} (T{botInfo.level})
             </span>
           </div>
         )}
@@ -582,7 +582,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               {mode === 'spire' ? `${stageDef.title} · ` : t('每日挑战 · ', 'Daily · ')}T{snapshot.turn} / {battle.game.maxTurns}
             </b>
             <span className="red">
-              {botInfo.name} (Lv.{botInfo.level})
+              {botInfo.name} (T{botInfo.level})
             </span>
           </div>
 

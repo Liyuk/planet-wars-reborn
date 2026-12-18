@@ -330,10 +330,10 @@ export function ArenaView({ onSpectate, onProgress }: { onSpectate: (config: Spe
 
         <div className="controls">
           <button type="button" disabled={running} onClick={() => applyPreset('placement')}>
-            {t('🎯 我的脚本定级赛 (Lv.1–Lv.9)', '🎯 Placement Match (Lv.1–Lv.9)')}
+            {t('🎯 我的脚本定级赛 (T1–T9)', '🎯 Placement Match (T1–T9)')}
           </button>
           <button type="button" disabled={running} onClick={() => applyPreset('top8')}>
-            {t('⚡ 高阶 8 强', '⚡ Top 8 (Lv.7–Lv.9)')}
+            {t('⚡ 高阶 8 强', '⚡ Top 8 (T7–T9)')}
           </button>
           <button type="button" disabled={running} onClick={() => applyPreset('all30')}>
             {t('🌐 全 30 内置 Bot', '🌐 All 30 Built-in Bots')}
@@ -388,7 +388,7 @@ export function ArenaView({ onSpectate, onProgress }: { onSpectate: (config: Spe
             )}
 
             <div className="arena-roster-group">
-              <p className="eyebrow">{t('内置 AI (Lv.1–Lv.9)', 'Built-in Bots (Lv.1–Lv.9)')}</p>
+              <p className="eyebrow">{t('内置 AI (T1–T9)', 'Built-in Bots (T1–T9)')}</p>
               <div className="arena-roster-items">
                 {ALL_BOTS.map(b => (
                   <label key={b.info.id} className="arena-roster-item">
@@ -398,7 +398,7 @@ export function ArenaView({ onSpectate, onProgress }: { onSpectate: (config: Spe
                       checked={selectedIds.includes(b.info.id)}
                       onChange={() => toggleParticipant(b.info.id)}
                     />
-                    <span><b className="mono">Lv.{b.info.level}</b> {b.info.name}</span>
+                    <span><b className="mono">T{b.info.level}</b> {b.info.name}</span>
                   </label>
                 ))}
               </div>
@@ -447,7 +447,7 @@ export function ArenaView({ onSpectate, onProgress }: { onSpectate: (config: Spe
                 <div className="arena-placement-title">
                   <b>{item.participant.name}</b>
                   <span className="arena-tier-badge mono">
-                    {t(`等效实力 ≈ Lv.${item.equivalentTier}`, `Est. Tier ≈ Lv.${item.equivalentTier}`)}
+                    {t(`等效实力 ≈ T${item.equivalentTier}`, `Est. Tier ≈ T${item.equivalentTier}`)}
                   </span>
                 </div>
                 <div className="arena-placement-stats mono">
@@ -482,7 +482,7 @@ export function ArenaView({ onSpectate, onProgress }: { onSpectate: (config: Spe
                   .map(({ p, elo }) => (
                     <tr key={p.id}>
                       <td>
-                        {p.isBuiltin && p.level ? <span className="mono hint">Lv.{p.level} </span> : null}
+                        {p.isBuiltin && p.level ? <span className="mono hint">T{p.level} </span> : null}
                         {p.name}
                       </td>
                       <td className="mono">{Math.round(elo)}</td>

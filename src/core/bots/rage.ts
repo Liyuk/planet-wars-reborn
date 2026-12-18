@@ -4,7 +4,7 @@ import { OrderBuilder } from './utils';
 export const rageBot: Bot = {
   info: {
     id: 'rage',
-    name: 'Lv.2 Rage · 激进莽夫',
+    name: 'Rage · 激进莽夫',
     level: 2,
     tagline: '眼里只有敌方星球的狂暴进攻狂',
     description:

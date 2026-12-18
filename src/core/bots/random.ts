@@ -4,7 +4,7 @@ import { OrderBuilder } from './utils';
 export const randomBot: Bot = {
   info: {
     id: 'random',
-    name: 'Lv.1 Random · 萌新乱打',
+    name: 'Random · 萌新乱打',
     level: 1,
     tagline: '凭直觉随机出兵，毫无章法的星海新手',
     description:

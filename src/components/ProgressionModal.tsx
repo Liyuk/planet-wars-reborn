@@ -211,20 +211,23 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
   }
 
   const pveDisplayEntries = (pveList && pveList.length > 0 ? pveList : localHall).slice(0, 100) as (HallEntry | LeaderboardEntryWithMeta)[];
-  const pvpDisplayEntries = (pvpList ?? []).slice(0, 100);
+  const pvpDisplayEntries = (pvpList ?? [])
+    .filter(s => (s.wins + s.losses + s.draws) >= 1)
+    .slice(0, 100);
   const myPveIdx = user ? pveDisplayEntries.findIndex(e => ('userId' in e && e.userId === user.userId) || (!('userId' in e && e.userId) && e.nickname === user.nickname)) : -1;
   const myPvpIdx = user ? pvpDisplayEntries.findIndex(s => s.userId === user.userId) : -1;
+  const pvpBadgeValue = myPvpIdx < 0 && (pvpPower <= 0 || pvpPower === 1200) ? t('未定级', 'Unranked') : pvpPower;
 
   const content = (
     <>
       <div className="rank-line">
-        <b style={{ color: rank.color }}>Lv.{rank.level} · {getRankTitle(rank, lang)}</b>
+        <b style={{ color: rank.color }}>🎖️ {getRankTitle(rank, lang)}</b>
         <div className="power-badges">
           <span className="power-badge mono" title={t('PVE 累计/最高战力值', 'PvE Combat Power')}>
             {t('PVE 战力值', 'PvE Power')} <b className="blue">{pvePower}</b>
           </span>
           <span className="power-badge mono" title={t('PVP 战力值', 'PvP Combat Power')}>
-            {t('PVP 战力值', 'PvP Power')} <b className="red">{pvpPower}</b>
+            {t('PVP 战力值', 'PvP Power')} <b className="red">{pvpBadgeValue}</b>
           </span>
           <span className="mono">{state.xp} {next ? `/ ${next.minXp}` : ''} XP</span>
         </div>
@@ -421,7 +424,7 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
         {pvpList === null ? (
           <p className="hint">{t('正在加载脚本天梯…', 'Loading PvP scripts…')}</p>
         ) : pvpDisplayEntries.length === 0 ? (
-          <p className="hint">{t('暂无脚本记录。前往星海竞技场发布你的策略吧！', 'No scripts yet. Publish one in Star Arena!')}</p>
+          <p className="hint">{t('暂无已定级脚本，前往「星海竞技场」完成首局对战即可上榜！', 'No ranked scripts yet. Play your first Star Arena match to get ranked!')}</p>
         ) : (
           <div className="table-scroll">
             <table>
@@ -461,8 +464,14 @@ export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { 
             <b>{user ? <>{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></> : t('未登录指挥官', 'Guest Commander')}</b>
           </div>
           <div className="rank-sticky-right mono">
-            <span className="rank-sticky-pos">{myPvpIdx >= 0 ? `#${myPvpIdx + 1}` : t('未上榜', 'Unranked')}</span>
-            <span className="red">{myPvpIdx >= 0 ? `${pvpDisplayEntries[myPvpIdx].elo} Elo` : `${pvpPower > 0 ? pvpPower : '—'} Elo`}</span>
+            {myPvpIdx >= 0 ? (
+              <>
+                <span className="rank-sticky-pos">#{myPvpIdx + 1}</span>
+                <span className="red">{pvpDisplayEntries[myPvpIdx].elo} Elo</span>
+              </>
+            ) : (
+              <span className="rank-sticky-pos">{t('未定级 · 完成 1 局竞技场对战后上榜', 'Unranked · Play 1 Star Arena match to rank')}</span>
+            )}
           </div>
         </div>
       </>}

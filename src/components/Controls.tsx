@@ -4,7 +4,7 @@ import { ALL_BOTS, newSeed, presets, type Preset } from './gameSetup';
 
 export function BotSelect({ label, value, onChange, bots = ALL_BOTS }: { label: string; value: string; onChange: (id: string) => void; bots?: Bot[] }) {
   return <label>{label}<select aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
-    {bots.map(b => <option key={b.info.id} value={b.info.id}>{b.info.name} · Lv.{b.info.level}</option>)}
+    {bots.map(b => <option key={b.info.id} value={b.info.id}>T{b.info.level} · {b.info.name}</option>)}
   </select></label>;
 }
 

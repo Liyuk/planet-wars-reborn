@@ -153,7 +153,7 @@ describe('customBot', () => {
       STRATEGY_PRESETS[0].config
     );
     expect(strategyBot.info.level).toBe(5);
-    expect(strategyBot.info.tagline).toBe('可视化策略 AI（上限 Lv.5）');
+    expect(strategyBot.info.tagline).toBe('可视化策略 AI（上限 T5）');
 
     const result = simulateMatch(SAMPLE_PLANETS, jsBot, strategyBot, {
       maxTurns: 60,
