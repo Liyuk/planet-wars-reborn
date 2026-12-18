@@ -20,6 +20,9 @@ export interface UploadedScript {
   draws: number;
   elo: number;
   updatedAt: number;
+  isBot?: boolean;
+  isAgent?: boolean;
+  agentModel?: string;
 }
 
 export interface LeaderboardEntry {
@@ -30,6 +33,8 @@ export interface LeaderboardEntry {
   turns: number;
   score: number;
   createdAt: number;
+  isBot?: boolean;
+  isAgent?: boolean;
 }
 
 export interface UploadScriptInput {
@@ -42,6 +47,9 @@ export interface UploadScriptInput {
   mode: 'config' | 'js';
   strategyConfig?: StrategyConfig;
   code?: string;
+  isBot?: boolean;
+  isAgent?: boolean;
+  agentModel?: string;
 }
 
 export interface SubmitScoreInput {
@@ -51,6 +59,8 @@ export interface SubmitScoreInput {
   botId: string;
   turns: number;
   score: number;
+  isBot?: boolean;
+  isAgent?: boolean;
 }
 
 interface LocalUserRecord {
@@ -67,7 +77,8 @@ const LOCAL_USERS_KEY = 'pw_local_users_v1';
 export const DEFAULT_PVE_LEADERBOARD: LeaderboardEntry[] = [
   {
     id: 'bench-lv9-archon',
-    userId: 'bench_user_1',
+    userId: 'bot_bench_archon_prime',
+    isBot: true,
     nickname: 'Archon_Prime',
     botId: 'hydrogen-minimax',
     turns: 140,
@@ -76,7 +87,8 @@ export const DEFAULT_PVE_LEADERBOARD: LeaderboardEntry[] = [
   },
   {
     id: 'bench-lv9-vortex',
-    userId: 'bench_user_2',
+    userId: 'bot_bench_vortex_ai',
+    isBot: true,
     nickname: 'Vortex_AI',
     botId: 'sol-voronoi',
     turns: 118,
@@ -85,7 +97,8 @@ export const DEFAULT_PVE_LEADERBOARD: LeaderboardEntry[] = [
   },
   {
     id: 'bench-lv8-blitz',
-    userId: 'bench_user_3',
+    userId: 'bot_bench_nova_tactician',
+    isBot: true,
     nickname: 'Nova_Tactician',
     botId: 'deepseek-blitz',
     turns: 96,
@@ -94,7 +107,8 @@ export const DEFAULT_PVE_LEADERBOARD: LeaderboardEntry[] = [
   },
   {
     id: 'bench-lv7-hawk',
-    userId: 'bench_user_4',
+    userId: 'bot_bench_cyberhawk',
+    isBot: true,
     nickname: 'CyberHawk',
     botId: 'hydrogen-champion',
     turns: 84,
@@ -103,7 +117,8 @@ export const DEFAULT_PVE_LEADERBOARD: LeaderboardEntry[] = [
   },
   {
     id: 'bench-lv6-bastion',
-    userId: 'bench_user_5',
+    userId: 'bot_bench_ironbastion',
+    isBot: true,
     nickname: 'IronBastion',
     botId: 'overlord',
     turns: 68,
@@ -112,7 +127,8 @@ export const DEFAULT_PVE_LEADERBOARD: LeaderboardEntry[] = [
   },
   {
     id: 'bench-lv5-weaver',
-    userId: 'bench_user_6',
+    userId: 'bot_bench_starweaver',
+    isBot: true,
     nickname: 'StarWeaver',
     botId: 'strategist',
     turns: 52,
@@ -121,7 +137,8 @@ export const DEFAULT_PVE_LEADERBOARD: LeaderboardEntry[] = [
   },
   {
     id: 'bench-lv3-scout',
-    userId: 'bench_user_7',
+    userId: 'bot_bench_nebulascout',
+    isBot: true,
     nickname: 'NebulaScout',
     botId: 'prospector',
     turns: 41,
@@ -130,7 +147,8 @@ export const DEFAULT_PVE_LEADERBOARD: LeaderboardEntry[] = [
   },
   {
     id: 'bench-lv1-cadet',
-    userId: 'bench_user_8',
+    userId: 'bot_bench_cadet_zero',
+    isBot: true,
     nickname: 'Cadet_Zero',
     botId: 'random',
     turns: 34,
@@ -191,22 +209,44 @@ function saveLocalScripts(scripts: UploadedScript[]): void {
   }
 }
 
+function deduplicateLeaderboard(entries: LeaderboardEntry[]): LeaderboardEntry[] {
+  const byUser = new Map<string, LeaderboardEntry>();
+  const anonymous: LeaderboardEntry[] = [];
+
+  for (const entry of entries) {
+    if (entry.userId) {
+      const existing = byUser.get(entry.userId);
+      if (!existing || entry.score > existing.score) {
+        byUser.set(entry.userId, entry);
+      }
+    } else {
+      anonymous.push(entry);
+    }
+  }
+
+  return [...byUser.values(), ...anonymous]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 100);
+}
+
 function loadLocalLeaderboard(): LeaderboardEntry[] {
-  if (!hasStorage()) return [...DEFAULT_PVE_LEADERBOARD];
+  if (!hasStorage()) return deduplicateLeaderboard([...DEFAULT_PVE_LEADERBOARD]);
   try {
     const raw = localStorage.getItem(LOCAL_LEADERBOARD_KEY);
-    if (!raw) return [...DEFAULT_PVE_LEADERBOARD];
+    if (!raw) return deduplicateLeaderboard([...DEFAULT_PVE_LEADERBOARD]);
     const parsed = JSON.parse(raw) as LeaderboardEntry[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : [...DEFAULT_PVE_LEADERBOARD];
+    return Array.isArray(parsed) && parsed.length > 0
+      ? deduplicateLeaderboard(parsed)
+      : deduplicateLeaderboard([...DEFAULT_PVE_LEADERBOARD]);
   } catch {
-    return [...DEFAULT_PVE_LEADERBOARD];
+    return deduplicateLeaderboard([...DEFAULT_PVE_LEADERBOARD]);
   }
 }
 
 function saveLocalLeaderboard(entries: LeaderboardEntry[]): void {
   if (!hasStorage()) return;
   try {
-    localStorage.setItem(LOCAL_LEADERBOARD_KEY, JSON.stringify(entries.slice(0, 50)));
+    localStorage.setItem(LOCAL_LEADERBOARD_KEY, JSON.stringify(deduplicateLeaderboard(entries)));
   } catch {
     // Ignore storage errors
   }
@@ -305,15 +345,17 @@ export async function fetchScripts(): Promise<UploadedScript[]> {
         const data = (await res.json()) as { scripts?: UploadedScript[] };
         if (Array.isArray(data.scripts)) {
           return data.scripts.length > 0
-            ? data.scripts
-            : [...COMMUNITY_DEMO_SCRIPTS].sort((a, b) => b.elo - a.elo);
+            ? data.scripts.slice(0, 100)
+            : [...COMMUNITY_DEMO_SCRIPTS].sort((a, b) => b.elo - a.elo).slice(0, 100);
         }
       }
     } catch {
       // Fallback to local
     }
   }
-  return loadLocalScripts().sort((a, b) => b.elo - a.elo);
+  return loadLocalScripts()
+    .sort((a, b) => b.elo - a.elo)
+    .slice(0, 100);
 }
 
 export async function uploadScript(input: UploadScriptInput): Promise<UploadedScript> {
@@ -352,6 +394,9 @@ export async function uploadScript(input: UploadScriptInput): Promise<UploadedSc
               ? normalizeStrategyConfig(input.strategyConfig ?? {})
               : undefined,
           code: input.mode === 'js' ? input.code : undefined,
+          ...(input.isBot ? { isBot: true } : {}),
+          ...(input.isAgent ? { isAgent: true } : {}),
+          ...(input.agentModel ? { agentModel: sanitizeText(input.agentModel, 32) } : {}),
         }),
       });
       if (!res.ok) {
@@ -393,6 +438,9 @@ export async function uploadScript(input: UploadScriptInput): Promise<UploadedSc
     draws: existingIdx >= 0 ? scripts[existingIdx].draws : 0,
     elo: existingIdx >= 0 ? scripts[existingIdx].elo : 1200,
     updatedAt: Date.now(),
+    ...(input.isBot ? { isBot: true } : {}),
+    ...(input.isAgent ? { isAgent: true } : {}),
+    ...(input.agentModel ? { agentModel: sanitizeText(input.agentModel, 32) } : {}),
   };
 
   if (existingIdx >= 0) {
@@ -474,19 +522,22 @@ export async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
         const data = (await res.json()) as { entries?: LeaderboardEntry[] };
         if (Array.isArray(data.entries)) {
           return data.entries.length > 0
-            ? data.entries
-            : [...DEFAULT_PVE_LEADERBOARD].sort((a, b) => b.score - a.score);
+            ? deduplicateLeaderboard(data.entries)
+            : deduplicateLeaderboard([...DEFAULT_PVE_LEADERBOARD]);
         }
       }
     } catch {
       // Fallback to local
     }
   }
-  return loadLocalLeaderboard().sort((a, b) => b.score - a.score);
+  return loadLocalLeaderboard();
 }
 
 export async function submitPvEScore(input: SubmitScoreInput): Promise<LeaderboardEntry[]> {
-  const cleanUserId = input.userId ? sanitizeText(input.userId, 64) : undefined;
+  const user = loadUserProfile();
+  const rawUserId = input.userId ?? user?.userId;
+  const rawToken = input.token ?? user?.token;
+  const cleanUserId = rawUserId ? sanitizeText(rawUserId, 64) : undefined;
   const cleanEntry: LeaderboardEntry = {
     id: `scr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     ...(cleanUserId ? { userId: cleanUserId } : {}),
@@ -495,6 +546,8 @@ export async function submitPvEScore(input: SubmitScoreInput): Promise<Leaderboa
     turns: Math.max(1, Math.floor(input.turns)),
     score: Math.max(0, Math.floor(input.score)),
     createdAt: Date.now(),
+    ...(input.isBot ? { isBot: true } : {}),
+    ...(input.isAgent ? { isAgent: true } : {}),
   };
 
   const baseUrl = getWorkerBaseUrl();
@@ -504,11 +557,11 @@ export async function submitPvEScore(input: SubmitScoreInput): Promise<Leaderboa
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(input.token ? { Authorization: `Bearer ${input.token}` } : {}),
+          ...(rawToken ? { Authorization: `Bearer ${rawToken}` } : {}),
         },
         body: JSON.stringify({
           ...cleanEntry,
-          ...(input.token ? { token: input.token } : {}),
+          ...(rawToken ? { token: rawToken } : {}),
         }),
       });
       if (res.ok) {
@@ -518,7 +571,7 @@ export async function submitPvEScore(input: SubmitScoreInput): Promise<Leaderboa
         };
         syncAssignedUserId(data.assignedUserId);
         if (Array.isArray(data.entries)) {
-          return data.entries;
+          return deduplicateLeaderboard(data.entries);
         }
       }
     } catch {
@@ -527,15 +580,14 @@ export async function submitPvEScore(input: SubmitScoreInput): Promise<Leaderboa
   }
 
   if (cleanUserId) {
-    const assignedUserId = resolveLocalUserId(cleanUserId, input.token, cleanEntry.nickname);
+    const assignedUserId = resolveLocalUserId(cleanUserId, rawToken, cleanEntry.nickname);
     syncAssignedUserId(assignedUserId);
     cleanEntry.userId = assignedUserId;
   }
 
   const entries = loadLocalLeaderboard();
   entries.push(cleanEntry);
-  entries.sort((a, b) => b.score - a.score);
-  const top = entries.slice(0, 50);
+  const top = deduplicateLeaderboard(entries);
   saveLocalLeaderboard(top);
   return top;
 }

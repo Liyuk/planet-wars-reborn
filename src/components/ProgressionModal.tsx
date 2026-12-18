@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
+import { loadUserProfile } from '../core/auth';
 import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, PLANET_SKINS, PLAYER_COLORS, RANKS, setPlayerColor, setSpaceBackdrop, SPACE_BACKDROPS, THEMES, type AchievementCategory, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
 import { useI18n } from '../utils/i18n';
 import { fetchLeaderboard, fetchScripts, isWorkerConfigured, type LeaderboardEntry, type UploadedScript } from '../utils/workerApi';
 import { ALL_BOTS } from './gameSetup';
 import { loadHall, type HallEntry } from './PlayView';
 import { Modal } from './Modal';
+
+type LeaderboardEntryWithMeta = LeaderboardEntry & { userId?: string; isBot?: boolean; isAgent?: boolean };
+type ScriptWithMeta = UploadedScript & { isBot?: boolean; isAgent?: boolean; agentModel?: string };
+const shortUid = (userId: string) => `#${userId.replace(/^usr_/, '').slice(0, 6)}`;
 
 const SKIN_POLYGONS: Record<FleetSkinId, string> = {
   chevron: '12,0 -9,7 -5,0 -9,-7',
@@ -94,15 +99,16 @@ function PlanetSkinPreview({ skinId, color }: { skinId: PlanetSkinId; color: str
   );
 }
 
-export function ProgressionModal({ state, onEquip, onClose }: { state: ProgressionState; onEquip: (state: ProgressionState) => void; onClose: () => void }) {
+export function ProgressionModal({ state, onEquip, onClose, asPage = false }: { state: ProgressionState; onEquip: (state: ProgressionState) => void; onClose?: () => void; asPage?: boolean }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<'progress' | 'pve' | 'pvp'>('progress');
   const [achCategory, setAchCategory] = useState<'all' | AchievementCategory>('all');
-  const [pveList, setPveList] = useState<LeaderboardEntry[] | null>(null);
+  const [pveList, setPveList] = useState<LeaderboardEntryWithMeta[] | null>(null);
   const [pveError, setPveError] = useState(false);
-  const [pvpList, setPvpList] = useState<UploadedScript[] | null>(null);
+  const [pvpList, setPvpList] = useState<ScriptWithMeta[] | null>(null);
   const [pvpError, setPvpError] = useState(false);
   const [localHall] = useState(loadHall);
+  const user = loadUserProfile();
 
   const workerReady = isWorkerConfigured();
   const rank = getRankForXp(state.xp);
@@ -124,7 +130,7 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
     setPveError(false);
     void fetchLeaderboard()
       .then(entries => {
-        if (!ignore) setPveList(entries);
+        if (!ignore) setPveList((entries as LeaderboardEntryWithMeta[]).slice(0, 100));
       })
       .catch(() => {
         if (!ignore) {
@@ -141,7 +147,7 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
     setPvpError(false);
     void fetchScripts()
       .then(entries => {
-        if (!ignore) setPvpList([...entries].sort((a, b) => b.elo - a.elo));
+        if (!ignore) setPvpList([...(entries as ScriptWithMeta[])].sort((a, b) => b.elo - a.elo).slice(0, 100));
       })
       .catch(() => {
         if (!ignore) {
@@ -152,7 +158,7 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
     return () => { ignore = true; };
   }, [tab]);
 
-  function renderPvERows(entries: readonly (HallEntry | LeaderboardEntry)[]) {
+  function renderPvERows(entries: readonly (HallEntry | LeaderboardEntryWithMeta)[]) {
     if (!entries.length) {
       return <p className="hint">{t('暂无胜场记录。完成一场人机胜利即可登榜。', 'No victories yet. Win a PvE match to claim a spot!')}</p>;
     }
@@ -169,15 +175,25 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
             </tr>
           </thead>
           <tbody>
-            {entries.map((e, i) => (
-              <tr key={'id' in e ? e.id : i}>
-                <td className="mono hint">{i + 1}</td>
-                <td>{e.nickname}</td>
-                <td>{ALL_BOTS.find(b => b.info.id === e.botId)?.info.name ?? e.botId}</td>
-                <td className="mono">T{e.turns}</td>
-                <td className="mono blue">{e.score}</td>
-              </tr>
-            ))}
+            {entries.map((e, i) => {
+              const uid = 'userId' in e ? e.userId : undefined;
+              const isAgent = 'isAgent' in e && e.isAgent;
+              const isBot = 'isBot' in e && e.isBot;
+              return (
+                <tr key={'id' in e ? e.id : i}>
+                  <td className="mono hint">{i + 1}</td>
+                  <td>
+                    <span>{e.nickname}</span>{' '}
+                    {uid && <span className="uid-badge mono">{shortUid(uid)}</span>}{' '}
+                    {isAgent && <span className="badge-agent">🤖 AGENT</span>}
+                    {!isAgent && isBot && <span className="badge-bot">⚙️ BOT</span>}
+                  </td>
+                  <td>{ALL_BOTS.find(b => b.info.id === e.botId)?.info.name ?? e.botId}</td>
+                  <td className="mono">T{e.turns}</td>
+                  <td className="mono blue">{e.score}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -194,10 +210,13 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
     return <p className="hint">{t('本地存储模式（未配置云端 API）', 'Local mode (Cloud Worker URL not configured)')}</p>;
   }
 
-  const pveDisplayEntries = pveList && pveList.length > 0 ? pveList : localHall;
+  const pveDisplayEntries = (pveList && pveList.length > 0 ? pveList : localHall).slice(0, 100) as (HallEntry | LeaderboardEntryWithMeta)[];
+  const pvpDisplayEntries = (pvpList ?? []).slice(0, 100);
+  const myPveIdx = user ? pveDisplayEntries.findIndex(e => ('userId' in e && e.userId === user.userId) || (!('userId' in e && e.userId) && e.nickname === user.nickname)) : -1;
+  const myPvpIdx = user ? pvpDisplayEntries.findIndex(s => s.userId === user.userId) : -1;
 
-  return (
-    <Modal title={t('成就、外观与战力榜', 'Achievements, Skins & Leaderboards')} onClose={onClose}>
+  const content = (
+    <>
       <div className="rank-line">
         <b style={{ color: rank.color }}>Lv.{rank.level} · {rank.title}</b>
         <div className="power-badges">
@@ -269,7 +288,7 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
             'Your faction color stays fixed across all themes and planet skins so you never lose track of your planets.'
           )}
         </p>
-        <div className="controls" role="group" aria-label={t('我方专属色系', 'My Faction Color')} style={{ flexWrap: 'wrap', marginBottom: '1rem' }}>
+        <div className="controls player-colors-grid" role="group" aria-label={t('我方专属色系', 'My Faction Color')} style={{ flexWrap: 'wrap', marginBottom: '1rem' }}>
           {Object.values(PLAYER_COLORS).map(c => {
             const active = activeColorId === c.id;
             return (
@@ -378,21 +397,31 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
 
       {tab === 'pve' && <>
         <div className="rank-line">
-          <h3>{t('🏆 PVE 战力榜', '🏆 PvE Combat Power Leaderboard')}</h3>
+          <h3>{t('🏆 PVE 战力榜 (Top 100)', '🏆 PvE Combat Power (Top 100)')}</h3>
           {renderCloudStatus(pveError)}
         </div>
         {pveList === null ? <p className="hint">{t('正在加载排行榜…', 'Loading leaderboard…')}</p> : renderPvERows(pveDisplayEntries)}
+        <div className="rank-sticky-bar">
+          <div className="rank-sticky-left">
+            <span className="eyebrow">{t('我的当前排名', 'My Current Rank')}</span>
+            <b>{user ? <>{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></> : t('未登录指挥官', 'Guest Commander')}</b>
+          </div>
+          <div className="rank-sticky-right mono">
+            <span className="rank-sticky-pos">{myPveIdx >= 0 ? `#${myPveIdx + 1}` : t('未上榜', 'Unranked')}</span>
+            <span className="blue">{t('战力', 'Power')} {myPveIdx >= 0 ? pveDisplayEntries[myPveIdx].score : pvePower}</span>
+          </div>
+        </div>
       </>}
 
       {tab === 'pvp' && <>
         <div className="rank-line">
-          <h3>{t('⚔️ PVP 战力榜 (脚本 Elo)', '⚔️ PvP Scripts Elo Leaderboard')}</h3>
+          <h3>{t('⚔️ PVP 战力榜 (Top 100 · 脚本 Elo)', '⚔️ PvP Scripts Elo (Top 100)')}</h3>
           {renderCloudStatus(pvpError)}
         </div>
         {pvpList === null ? (
           <p className="hint">{t('正在加载脚本天梯…', 'Loading PvP scripts…')}</p>
-        ) : pvpList.length === 0 ? (
-          <p className="hint">{t('暂无脚本记录。前往脚本工坊发布你的策略吧！', 'No scripts yet. Publish one in the Bot Workshop!')}</p>
+        ) : pvpDisplayEntries.length === 0 ? (
+          <p className="hint">{t('暂无脚本记录。前往星海竞技场发布你的策略吧！', 'No scripts yet. Publish one in Star Arena!')}</p>
         ) : (
           <div className="table-scroll">
             <table>
@@ -406,11 +435,18 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
                 </tr>
               </thead>
               <tbody>
-                {pvpList.map((s, i) => (
+                {pvpDisplayEntries.map((s, i) => (
                   <tr key={s.id}>
                     <td className="mono hint">{i + 1}</td>
-                    <td>{s.name}</td>
-                    <td>{s.authorName}</td>
+                    <td>
+                      <span>{s.name}</span>{' '}
+                      {s.isAgent && <span className="badge-agent">🤖 AGENT{s.agentModel ? ` · ${s.agentModel}` : ''}</span>}
+                      {!s.isAgent && s.isBot && <span className="badge-bot">⚙️ BOT</span>}
+                    </td>
+                    <td>
+                      <span>{s.authorName}</span>{' '}
+                      {s.userId && <span className="uid-badge mono">{shortUid(s.userId)}</span>}
+                    </td>
                     <td className="mono">{s.wins} / {s.losses} / {s.draws}</td>
                     <td className="mono blue">{s.elo}</td>
                   </tr>
@@ -419,7 +455,27 @@ export function ProgressionModal({ state, onEquip, onClose }: { state: Progressi
             </table>
           </div>
         )}
+        <div className="rank-sticky-bar">
+          <div className="rank-sticky-left">
+            <span className="eyebrow">{t('我的当前排名', 'My Current Rank')}</span>
+            <b>{user ? <>{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></> : t('未登录指挥官', 'Guest Commander')}</b>
+          </div>
+          <div className="rank-sticky-right mono">
+            <span className="rank-sticky-pos">{myPvpIdx >= 0 ? `#${myPvpIdx + 1}` : t('未上榜', 'Unranked')}</span>
+            <span className="red">{myPvpIdx >= 0 ? `${pvpDisplayEntries[myPvpIdx].elo} Elo` : `${pvpPower > 0 ? pvpPower : '—'} Elo`}</span>
+          </div>
+        </div>
       </>}
+    </>
+  );
+
+  if (asPage) {
+    return <section className="profile-page panel">{content}</section>;
+  }
+
+  return (
+    <Modal title={t('成就、外观与战力榜', 'Achievements, Skins & Leaderboards')} onClose={onClose ?? (() => {})}>
+      {content}
     </Modal>
   );
 }

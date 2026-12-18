@@ -30,6 +30,9 @@ interface UploadedScript {
   draws: number;
   elo: number;
   updatedAt: number;
+  isBot?: boolean;
+  isAgent?: boolean;
+  agentModel?: string;
 }
 
 interface LeaderboardEntry {
@@ -40,6 +43,8 @@ interface LeaderboardEntry {
   turns: number;
   score: number;
   createdAt: number;
+  isBot?: boolean;
+  isAgent?: boolean;
 }
 
 interface UserRecord {
@@ -245,6 +250,26 @@ async function getLeaderboard(kv: KVNamespace): Promise<LeaderboardEntry[]> {
   return Array.isArray(raw) ? (raw as LeaderboardEntry[]) : [];
 }
 
+function deduplicateLeaderboard(entries: LeaderboardEntry[]): LeaderboardEntry[] {
+  const byUser = new Map<string, LeaderboardEntry>();
+  const anonymous: LeaderboardEntry[] = [];
+
+  for (const entry of entries) {
+    if (entry.userId) {
+      const existing = byUser.get(entry.userId);
+      if (!existing || entry.score > existing.score) {
+        byUser.set(entry.userId, entry);
+      }
+    } else {
+      anonymous.push(entry);
+    }
+  }
+
+  return [...byUser.values(), ...anonymous]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 100);
+}
+
 async function getUsers(kv: KVNamespace): Promise<Record<string, UserRecord>> {
   const raw = await kv.get(USERS_KEY, 'json');
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
@@ -355,7 +380,7 @@ export default {
       if (request.method === 'GET' && path === '/api/scripts') {
         const scripts = await getScripts(env.PLANET_WARS_KV);
         scripts.sort((a, b) => b.elo - a.elo);
-        return jsonResponse({ scripts });
+        return jsonResponse({ scripts: scripts.slice(0, 100) });
       }
 
       if (request.method === 'GET' && path === '/api/scripts/random') {
@@ -391,6 +416,9 @@ export default {
         const name = sanitizeText(data.name, 40);
         const description = sanitizeText(data.description, 160);
         const mode = data.mode === 'js' ? 'js' : 'config';
+        const isAgent = data.isAgent === true;
+        const agentModel = sanitizeText(data.agentModel, 32);
+        const isBot = data.isBot === true;
 
         if (!userId || !name) {
           return jsonResponse({ error: 'userId and name are required.' }, 400);
@@ -444,6 +472,9 @@ export default {
           draws: existingIdx >= 0 ? scripts[existingIdx].draws : 0,
           elo: existingIdx >= 0 ? scripts[existingIdx].elo : 1200,
           updatedAt: Date.now(),
+          ...(isBot ? { isBot: true } : {}),
+          ...(isAgent ? { isAgent: true } : {}),
+          ...(agentModel ? { agentModel } : {}),
         };
 
         if (existingIdx >= 0) {
@@ -490,8 +521,7 @@ export default {
 
       if (request.method === 'GET' && path === '/api/leaderboard') {
         const entries = await getLeaderboard(env.PLANET_WARS_KV);
-        entries.sort((a, b) => b.score - a.score);
-        return jsonResponse({ entries: entries.slice(0, 50) });
+        return jsonResponse({ entries: deduplicateLeaderboard(entries) });
       }
 
       if (request.method === 'POST' && path === '/api/scores') {
@@ -529,12 +559,13 @@ export default {
           turns: Math.max(1, Math.min(2000, Math.floor(Number(data.turns) || 1))),
           score: Math.max(0, Math.min(1000000, Math.floor(Number(data.score) || 0))),
           createdAt: Date.now(),
+          ...(data.isBot === true ? { isBot: true } : {}),
+          ...(data.isAgent === true ? { isAgent: true } : {}),
         };
 
         const entries = await getLeaderboard(env.PLANET_WARS_KV);
         entries.push(entry);
-        entries.sort((a, b) => b.score - a.score);
-        const top = entries.slice(0, 50);
+        const top = deduplicateLeaderboard(entries);
 
         await env.PLANET_WARS_KV.put(LEADERBOARD_KEY, JSON.stringify(top));
         return jsonResponse(

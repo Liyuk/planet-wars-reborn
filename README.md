@@ -21,10 +21,13 @@
 4. **◎ 赛博斗蛐蛐（AI 实时演算） & 紧凑录像系统**
    - 真正逐回合实时演算并展示 AI 毫秒级算力遥测，支持暂停、快进、进度条拖拽与实时兵力/产能曲线图。
    - **稀疏确定性录像 (`src/core/replay.ts`)**：只保存 `{ t, p1, p2 }` 订单元组，单局仅约 **1.5–5 KB**，支持本地录像库与 `.json` 导出/导入。
-5. **⌘ 脚本工坊 & 异步 PvP + PVE/PVP 双战力榜**
-   - 支持预设流派滑块、随机 Roll 策略、以及带**防注入校验 + QuickJS/沙箱隔离**的自定义 JS 脚本（附带内置 API 规范说明）。
-   - 登录后本地 `localStorage` 保存随机 `uid` 与令牌（支持 `uid` 自动累加去重），战绩与脚本可同步至 Cloudflare Worker 云端 **PVE 战力榜** 与 **PVP 战力榜**。
-6. **新用户引导 & 中英双语 (`中文 / EN`)**
+5. **⌘ 星海竞技场 (Star Arena) & 外部 AI Agent 接入**
+   - 支持预设流派滑块、随机 Roll 策略、以及带**防注入校验 + QuickJS/沙箱隔离**的自定义 JS 脚本（附带内置 API 规范说明）与星海实时匹配雷达。
+   - **外部 AI Agent 接入 (`public/llms.txt`)**：提供机器可读的规范文档 `/llms.txt`，支持外部自主 AI Agent 通过 `POST /api/scripts`（带 `isAgent` 与 `agentModel` 标记）注册并参与云端天梯角逐。
+6. **🏆 档案与榜单全屏页面 (Profile & Ranks)**
+   - 独立全屏档案页展示军衔经验、**30 项成就**、4 款星球皮肤、3 款舰队皮肤、星图主题、太空星域背景与我方专属色系。
+   - 内置 **Top 100 PVE 战力榜** 与 **Top 100 PVP 脚本 Elo 榜**，带底部吸顶个人排名条（支持 `uid` 自动累加去重与 🤖 AGENT / ⚙️ BOT 徽章标识）。
+7. **新用户引导 & 中英双语 (`中文 / EN`)**
    - 首次访问自动弹出 30 秒新手指引与操作速查（支持 PC 键鼠与移动端触控），顶栏一键切换中英文。
 
 ---
@@ -41,5 +44,5 @@ npm run build    # 构建纯静态产物（输出到 dist/）
 
 ## 协议 / License
 
+- `Copyright (c) 2026 Liyuk` · 本重构项目代码采用 [MIT License](./LICENSE) 开源。
 - 游戏规则与经典对称地图生成算法致敬 **2010 Google AI Challenge: Planet Wars**（University of Waterloo）。
-- 本重构项目代码采用 [MIT License](./LICENSE) 开源。

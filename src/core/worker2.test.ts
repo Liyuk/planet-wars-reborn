@@ -832,4 +832,142 @@ describe('worker hardening', () => {
     const body = (await limited.json()) as { error: string };
     expect(body.error).toBe('Too many requests, please slow down.');
   });
+
+  it('deduplicates leaderboard_v1 by userId keeping highest score and caps at Top 100', async () => {
+    const env = createMockEnv();
+
+    // Same userId submits 1200, then 1800, then 1500 -> only 1800 should remain
+    for (const score of [1200, 1800, 1500]) {
+      const res = await workerHandler.fetch(
+        new Request('https://example.com/api/scores', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '198.51.100.80',
+          },
+          body: JSON.stringify({
+            userId: 'usr_dedup_lb',
+            token: 'tok_dedup_lb_123456',
+            nickname: 'DedupPlayer',
+            botId: 'overlord',
+            turns: 45,
+            score,
+          }),
+        }),
+        env
+      );
+      expect(res.status).toBe(201);
+    }
+
+    const lbRes1 = await workerHandler.fetch(
+      new Request('https://example.com/api/leaderboard', { method: 'GET' }),
+      env
+    );
+    expect(lbRes1.status).toBe(200);
+    const lbData1 = (await lbRes1.json()) as {
+      entries: Array<{ userId?: string; score: number }>;
+    };
+    const matching = lbData1.entries.filter((e) => e.userId === 'usr_dedup_lb');
+    expect(matching).toHaveLength(1);
+    expect(matching[0].score).toBe(1800);
+
+    // Submit 105 distinct userIds (rotating IP every 20 requests to stay under rate limit)
+    for (let i = 1; i <= 105; i++) {
+      const res = await workerHandler.fetch(
+        new Request('https://example.com/api/scores', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': `198.51.101.${Math.floor(i / 20)}`,
+          },
+          body: JSON.stringify({
+            userId: `usr_cap_${i}`,
+            nickname: `CapPlayer_${i}`,
+            botId: 'random',
+            turns: 30,
+            score: 100 + i * 10,
+          }),
+        }),
+        env
+      );
+      expect(res.status).toBe(201);
+    }
+
+    const lbRes2 = await workerHandler.fetch(
+      new Request('https://example.com/api/leaderboard', { method: 'GET' }),
+      env
+    );
+    expect(lbRes2.status).toBe(200);
+    const lbData2 = (await lbRes2.json()) as {
+      entries: Array<{ userId?: string; score: number }>;
+    };
+    expect(lbData2.entries).toHaveLength(100);
+    expect(lbData2.entries[0].score).toBe(1800);
+    expect(lbData2.entries[1].score).toBe(1150);
+  });
+
+  it('preserves isAgent and sanitized agentModel on POST /api/scripts', async () => {
+    const env = createMockEnv();
+    const longModel = '<b>gemini-2.5-pro-experimental-extra-long-model-name</b>';
+
+    const res = await workerHandler.fetch(
+      new Request('https://example.com/api/scripts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer tok_agent_999999',
+          'CF-Connecting-IP': '198.51.100.90',
+        },
+        body: JSON.stringify({
+          userId: 'agent_gemini_01',
+          nickname: 'GeminiAgent',
+          name: 'Agent Bot',
+          description: 'Autonomous agent script',
+          mode: 'js',
+          code: STARTER_SCRIPT_TEMPLATES[0].code,
+          isAgent: true,
+          agentModel: longModel,
+        }),
+      }),
+      env
+    );
+    expect(res.status).toBe(201);
+    const data = (await res.json()) as {
+      ok: boolean;
+      script: { userId: string; isAgent?: boolean; agentModel?: string };
+    };
+    expect(data.ok).toBe(true);
+    expect(data.script.userId).toBe('agent_gemini_01');
+    expect(data.script.isAgent).toBe(true);
+    expect(data.script.agentModel).toBe('gemini-2.5-pro-experimental-extr');
+    expect(data.script.agentModel!.length).toBeLessThanOrEqual(32);
+
+    const listRes = await workerHandler.fetch(
+      new Request('https://example.com/api/scripts', { method: 'GET' }),
+      env
+    );
+    expect(listRes.status).toBe(200);
+    const listData = (await listRes.json()) as {
+      scripts: Array<{ userId: string; isAgent?: boolean; agentModel?: string }>;
+    };
+    expect(listData.scripts).toHaveLength(1);
+    expect(listData.scripts[0].isAgent).toBe(true);
+    expect(listData.scripts[0].agentModel).toBe('gemini-2.5-pro-experimental-extr');
+  });
+
+  it('tags DEFAULT_PVE_LEADERBOARD and COMMUNITY_DEMO_SCRIPTS with bot_ userId and isBot', () => {
+    const pveIds = new Set(DEFAULT_PVE_LEADERBOARD.map((e) => e.userId));
+    expect(pveIds.size).toBe(DEFAULT_PVE_LEADERBOARD.length);
+    for (const entry of DEFAULT_PVE_LEADERBOARD) {
+      expect(entry.userId?.startsWith('bot_')).toBe(true);
+      expect(entry.isBot).toBe(true);
+    }
+
+    const demoIds = new Set(COMMUNITY_DEMO_SCRIPTS.map((s) => s.userId));
+    expect(demoIds.size).toBe(COMMUNITY_DEMO_SCRIPTS.length);
+    for (const script of COMMUNITY_DEMO_SCRIPTS) {
+      expect(script.userId.startsWith('bot_')).toBe(true);
+      expect(script.isBot).toBe(true);
+    }
+  });
 });

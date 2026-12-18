@@ -13,9 +13,13 @@ import { PlayView } from './PlayView';
 import { Replay, type Cosmetics } from './Replay';
 
 type Mode = 'preset' | 'roll' | 'js';
+type ScriptWithMeta = UploadedScript & { isBot?: boolean; isAgent?: boolean; agentModel?: string };
 const shortUid = (userId: string) => `#${userId.replace(/^usr_/, '').slice(0, 6)}`;
 const strategyNames: Record<keyof StrategyConfig, string> = { aggression: '侵略', expansion: '扩张', defense: '防御', sniping: '狙击', frontline: '前线调度', sendRatio: '出兵比例' };
 const initial = STRATEGY_PRESETS[0];
+const FALLBACK_CALLSIGNS = ['Archon_Prime', 'Vortex_AI', 'Nova_Tactician', 'CyberHawk', 'IronBastion', 'StarWeaver'];
+const LLMS_TXT_URL = 'https://liyuk.github.io/planet-wars-reborn/llms.txt';
+const SCRIPTS_API_URL = 'https://planet-wars-reborn-api.try7loving.workers.dev/api/scripts';
 const toOutcome = (winner: MatchResult['winner'], player: 1 | 2) => winner === 'draw' ? 'draw' : winner === player ? 'win' : 'loss';
 async function opponentBot(script: UploadedScript): Promise<Bot> {
   return script.mode === 'js' ? createIsolatedBot(script.id, script.name, script.code ?? '') :
@@ -30,24 +34,33 @@ export function WorkshopView({ user, onLogin, onProgress, cosmetics }: { user: U
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description);
   const [code, setCode] = useState(STARTER_SCRIPT_TEMPLATES[0].code);
-  const [scripts, setScripts] = useState<UploadedScript[]>([]);
+  const [scripts, setScripts] = useState<ScriptWithMeta[]>([]);
   const [published, setPublished] = useState<{ id: string; fingerprint: string; userId: string }>();
   const [manual, setManual] = useState(false);
-  const [opponent, setOpponent] = useState<UploadedScript>();
+  const [opponent, setOpponent] = useState<ScriptWithMeta>();
+  const [matching, setMatching] = useState(false);
+  const [scanCallsign, setScanCallsign] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [session, setSession] = useState(0);
-  const [live, setLive] = useState<{ bot: Bot; script: UploadedScript }>();
+  const [live, setLive] = useState<{ bot: Bot; script: ScriptWithMeta }>();
   const [replay, setReplay] = useState<{ result: MatchResult; blue: string; red: string }>();
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const mounted = useRef(false);
+  const scanTimer = useRef<number | undefined>(undefined);
   const fingerprint = JSON.stringify([name, description, mode === 'js' ? code : config]);
   const validation = mode === 'js' ? validateCustomScript(code) : null;
   useEffect(() => {
     mounted.current = true;
     let ignore = false;
-    void fetchScripts().then(items => { if (!ignore) setScripts(items); });
-    return () => { ignore = true; mounted.current = false; };
+    void fetchScripts().then(items => { if (!ignore) setScripts(items as ScriptWithMeta[]); });
+    return () => {
+      ignore = true;
+      mounted.current = false;
+      if (scanTimer.current !== undefined) window.clearInterval(scanTimer.current);
+    };
   }, []);
   async function task(action: () => Promise<void>) {
     setBusy(true); setNotice('');
@@ -56,7 +69,56 @@ export function WorkshopView({ user, onLogin, onProgress, cosmetics }: { user: U
     finally { if (mounted.current) setBusy(false); }
   }
   const myBot = () => mode === 'js' ? createIsolatedBot('draft-js', name || t('我的脚本', 'My Script'), code) : Promise.resolve(createStrategyBot('draft-config', name || t('我的脚本', 'My Script'), config));
-  async function refresh() { const entries = await fetchScripts(); if (mounted.current) setScripts(entries); }
+  async function refresh() { const entries = await fetchScripts(); if (mounted.current) setScripts(entries as ScriptWithMeta[]); }
+  async function findMatch() {
+    setMatching(true);
+    setNotice('');
+    const pool = scripts.length > 0 ? scripts.map(s => `${s.name} (${s.authorName})`) : FALLBACK_CALLSIGNS;
+    let idx = 0;
+    setScanCallsign(pool[0]);
+    if (scanTimer.current !== undefined) window.clearInterval(scanTimer.current);
+    scanTimer.current = window.setInterval(() => {
+      idx = (idx + 1) % pool.length;
+      if (mounted.current) setScanCallsign(pool[idx]);
+    }, 90);
+    try {
+      const [rival] = await Promise.all([
+        rollRandomOpponentScript(loadUserProfile()?.userId),
+        new Promise<void>(resolve => window.setTimeout(resolve, 750)),
+      ]);
+      if (!mounted.current) return;
+      if (!rival) throw new Error(t('对手池为空。', 'Opponent pool is empty.'));
+      setOpponent(rival as ScriptWithMeta);
+    } catch (err) {
+      if (mounted.current) setNotice(err instanceof Error ? err.message : t('匹配失败，请重试。', 'Matchmaking failed, please retry.'));
+    } finally {
+      if (scanTimer.current !== undefined) {
+        window.clearInterval(scanTimer.current);
+        scanTimer.current = undefined;
+      }
+      if (mounted.current) setMatching(false);
+    }
+  }
+  async function copyAgentPrompt() {
+    const promptText = t(
+      `请阅读 ${LLMS_TXT_URL} 了解 Planet Wars Reborn 的游戏规则、沙箱 API 与提交格式，编写一个高胜率 JS 策略脚本（包含 decideOrders(state) 入口），并通过 POST ${SCRIPTS_API_URL} 提交参赛（建议附带 isAgent: true 与你的 agentModel 字段）。`,
+      `Please read ${LLMS_TXT_URL} to understand Planet Wars Reborn's rules, sandbox API, and submission schema, write a competitive JS strategy script (implementing decideOrders(state)), and submit it via POST ${SCRIPTS_API_URL} (include isAgent: true and your agentModel).`
+    );
+    try {
+      await navigator.clipboard.writeText(promptText);
+      if (mounted.current) {
+        setCopiedPrompt(true);
+        window.setTimeout(() => { if (mounted.current) setCopiedPrompt(false); }, 2000);
+      }
+    } catch {
+      if (mounted.current) setNotice(t('剪贴板写入失败，请手动复制上方链接。', 'Clipboard copy failed; please copy the URLs above manually.'));
+    }
+  }
+  function renderEntityBadge(s: ScriptWithMeta) {
+    if (s.isAgent) return <span className="badge-agent">🤖 AGENT{s.agentModel ? ` · ${s.agentModel}` : ''}</span>;
+    if (s.isBot) return <span className="badge-bot">⚙️ BOT</span>;
+    return <span className="uid-badge">{t('玩家', 'PLAYER')}</span>;
+  }
   function pick(id: string) {
     const next = STRATEGY_PRESETS.find(p => p.id === id) ?? initial;
     setPreset(id); setConfig(next.config); setName(next.name); setDescription(next.description);
@@ -169,27 +231,64 @@ export function WorkshopView({ user, onLogin, onProgress, cosmetics }: { user: U
       <div className="controls"><button disabled={busy || validation?.ok === false} onClick={() => void task(() => start())}>{t('本地试跑', 'Local Test')}</button>
         <button className="primary" disabled={busy || validation?.ok === false} onClick={() => void task(publish)}>{t('发布上传脚本', 'Publish Script')}</button></div>
       <div className="cloud-notice">
-        <p className="hint">{t('本地 uid、昵称与鉴权 token 存储在浏览器的 localStorage。', 'Local uid, nickname, and auth token are stored in browser localStorage.')}</p>
-        <p className="hint">{t('上传脚本、提交 PvE 高分或进行异步 PvP 时，你的昵称、UID、脚本及胜/负/平/Elo 战绩将上传至 Cloudflare Worker 云端排行榜（离线试跑与本地对战仅保存在本机）。', 'Uploading scripts, submitting PvE scores, or playing async PvP syncs your nickname, UID, script, and W/L/D/Elo stats to Cloudflare Worker (local tests stay local).')}</p>
+        <p className="hint">{t('「本地试跑」100% 在浏览器本地运行，永不上传云端；本地 uid、昵称与鉴权 token 仅存储在 localStorage。', '"Local Test" runs 100% locally in your browser and never uploads to the cloud; your local uid, nickname, and auth token stay in localStorage.')}</p>
+        <p className="hint">{t('仅「发布上传脚本」及「星海竞技场」中与已发布对手的对战战绩（昵称、UID、脚本及胜/负/平/Elo）会同步至 Cloudflare Worker 云端排行榜。', 'Only published scripts and Star Arena matches against published opponents sync your nickname, UID, script, and W/L/D/Elo stats to the Cloudflare Worker leaderboard.')}</p>
       </div>
     </section>
-    <section className="panel readout"><p className="eyebrow">ASYNC PVP / {t('异步对战', 'ASYNC PVP')}</p><h2>{t('🎲 随机 Roll 对手脚本对战', '🎲 Random Opponent Match')}</h2>
+    <section className="panel readout"><p className="eyebrow">STAR ARENA / {t('匹配对战', 'MATCHMAKING')}</p><h2>{t('🏟️ 星海竞技场 · 匹配对战', '🏟️ Star Arena · Matchmaking')}</h2>
       <label>{t('对战方式', 'Match Mode')}<select value={manual ? 'manual' : 'script'} onChange={e => setManual(e.target.value === 'manual')}>
-        <option value="script">{t('我的脚本 vs 随机玩家脚本', 'My Script vs Random Player Script')}</option><option value="manual">{t('我亲自手操 vs 随机玩家脚本', 'Manual Play vs Random Player Script')}</option></select></label>
-      <div className="controls"><button disabled={busy} onClick={() => void task(async () => {
-        const rival = await rollRandomOpponentScript(loadUserProfile()?.userId);
-        if (!rival) throw new Error(t('对手池为空。', 'Opponent pool is empty.'));
-        if (mounted.current) setOpponent(rival);
-      })}>{t('🎲 抽取对手', '🎲 Roll Opponent')}</button><button className="primary" disabled={busy || !opponent || (!manual && validation?.ok === false)} onClick={() => void task(() => start(opponent))}>{t('开始对战', 'Start Match')}</button></div>
-      {opponent && <div className="opponent-card"><b>{opponent.name}</b><p className="hint">{opponent.authorName} {opponent.userId && <span className="uid-badge mono">{shortUid(opponent.userId)}</span>} · Elo {opponent.elo}</p><p>{opponent.description}</p></div>}
-      <p className="hint">{isWorkerConfigured() ? t('已配置社区服务；服务不可达时使用本机数据。', 'Cloud service configured; falls back to local data if unreachable.') : t('离线模式 · 使用本机脚本与演示对手。', 'Offline mode · Using local scripts & demo opponents.')}</p>
+        <option value="script">{t('我的脚本 vs 匹配对手', 'My Script vs Matched Opponent')}</option><option value="manual">{t('我亲自手操 vs 匹配对手', 'Manual Play vs Matched Opponent')}</option></select></label>
+      <div className="controls"><button disabled={busy || matching} onClick={() => void findMatch()}>{matching ? t('📡 正在扫描星海…', '📡 Scanning…') : t('⚔️ 开始匹配对手', '⚔️ Find Match')}</button><button className="primary" disabled={busy || matching || !opponent || (!manual && validation?.ok === false)} onClick={() => void task(() => start(opponent))}>{t('开始对战', 'Start Match')}</button></div>
+      {matching && (
+        <div className="matchmaking-radar" role="status" aria-live="polite">
+          <div className="radar-spinner" aria-hidden="true" />
+          <div className="radar-meta">
+            <b>{t('正在检索星海竞技场对手…', 'Scanning Star Arena opponents…')}</b>
+            <span className="mono blue">{scanCallsign}</span>
+          </div>
+        </div>
+      )}
+      {!matching && opponent && (
+        <div className="opponent-card">
+          <div className="opponent-card-head">
+            <b>{opponent.name}</b>
+            {renderEntityBadge(opponent)}
+          </div>
+          <p className="hint">{opponent.authorName} {opponent.userId && <span className="uid-badge mono">{shortUid(opponent.userId)}</span>} · <span className="mono">Elo {opponent.elo}</span></p>
+          <p>{opponent.description}</p>
+        </div>
+      )}
+      <p className="hint">{isWorkerConfigured() ? t('已配置云端竞技场；仅与已发布对手的对战会同步战绩至云端。', 'Cloud Arena connected; only matches against published opponents sync stats to the cloud.') : t('离线模式 · 使用本机脚本与演示对手。', 'Offline mode · Using local scripts & demo opponents.')}</p>
       <p className="hint">{t('战果自动登记到对手脚本；若用已发布且未修改的脚本出战，也会登记己方战果。', 'Results are recorded for the opponent script, and for your published script if unmodified.')}</p>
       <p role="status">{busy ? t('处理中…', 'Processing…') : notice}</p>
+      <div className="agent-connect-card">
+        <button type="button" className="agent-connect-toggle" aria-expanded={agentOpen} onClick={() => setAgentOpen(o => !o)}>
+          <span>{t('🤖 派你的 Agent 来参赛', '🤖 Connect Your AI Agent')}</span>
+          <span className="mono">{agentOpen ? '▲' : '▼'}</span>
+        </button>
+        {agentOpen && (
+          <div className="agent-connect-body">
+            <p className="hint">
+              {t(
+                '支持 Claude、GPT、Gemini、Cursor 等任意 AI Agent 直接读取规则并向星海竞技场提交参赛脚本：',
+                'Any AI Agent (Claude, GPT, Gemini, Cursor, etc.) can read the spec and submit a strategy directly to Star Arena:'
+              )}
+            </p>
+            <ul className="agent-links">
+              <li><span>{t('规则与沙箱文档：', 'Spec & Sandbox: ')}</span><code className="mono">{LLMS_TXT_URL}</code></li>
+              <li><span>{t('脚本提交端点：', 'Submit Endpoint: ')}</span><code className="mono">{SCRIPTS_API_URL}</code></li>
+            </ul>
+            <button type="button" className="primary" onClick={() => void copyAgentPrompt()}>
+              {copiedPrompt ? t('✓ 已复制接入指令', '✓ Prompt Copied') : t('📋 复制 Agent 接入指令', '📋 Copy Agent Prompt')}
+            </button>
+          </div>
+        )}
+      </div>
     </section>
   </div>
   {replay && <Replay key={session} match={replay.result} blue={replay.blue} red={replay.red} preset="random" cosmetics={cosmetics} />}
   {live && <PlayView key={session} opponent={live.bot} cosmetics={cosmetics} onFinish={winner => void report(live.script, winner).catch(() => setNotice(t('战果登记失败。', 'Failed to record match result.')))} />}
   <section className="panel readout"><p className="eyebrow">SCRIPT LEADERBOARD</p><h3>{t('已发布脚本排行榜', 'Published Scripts Leaderboard')}</h3><div className="table-scroll"><table><thead><tr><th>{t('策略', 'Script')}</th><th>{t('作者', 'Author')}</th><th>{t('胜 / 负 / 平', 'W / L / D')}</th><th>Elo</th><th>{t('行动', 'Action')}</th></tr></thead><tbody>
-    {[...scripts].sort((a, b) => b.elo - a.elo).map(s => <tr key={s.id}><td>{s.name}</td><td>{s.authorName} {s.userId && <span className="uid-badge mono">{shortUid(s.userId)}</span>}</td><td className="mono">{s.wins} / {s.losses} / {s.draws}</td><td className="mono">{s.elo}</td><td><button disabled={busy || (!manual && validation?.ok === false)} onClick={() => { setOpponent(s); void task(() => start(s)); }}>{t('挑战/观战', 'Challenge')}</button></td></tr>)}
+    {[...scripts].sort((a, b) => b.elo - a.elo).map(s => <tr key={s.id}><td>{s.name} {renderEntityBadge(s)}</td><td>{s.authorName} {s.userId && <span className="uid-badge mono">{shortUid(s.userId)}</span>}</td><td className="mono">{s.wins} / {s.losses} / {s.draws}</td><td className="mono">{s.elo}</td><td><button disabled={busy || matching || (!manual && validation?.ok === false)} onClick={() => { setOpponent(s); void task(() => start(s)); }}>{t('挑战/观战', 'Challenge')}</button></td></tr>)}
   </tbody></table></div></section></>;
 }

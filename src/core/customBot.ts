@@ -642,7 +642,8 @@ export const STARTER_SCRIPT_TEMPLATES: StarterScriptTemplate[] = [
 export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   {
     id: 'demo-archon-relay',
-    userId: 'demo_user_5',
+    userId: 'bot_demo_archon_v9',
+    isBot: true,
     authorName: 'Archon_V9',
     name: '星门中继矩阵',
     description: '高前线调度与精准狙击结合，利用后方产能持续向前线星球输血。',
@@ -663,7 +664,8 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   },
   {
     id: 'demo-js-sniper',
-    userId: 'demo_user_6',
+    userId: 'bot_demo_ghost_vector',
+    isBot: true,
     authorName: 'GhostVector',
     name: '幽灵斩首 JS',
     description: '计算敌方高产星球的实时兵力缺口，集中多星突袭一击致命。',
@@ -701,7 +703,8 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   },
   {
     id: 'demo-js-econ-lord',
-    userId: 'demo_user_7',
+    userId: 'bot_demo_kestrel_ops',
+    isBot: true,
     authorName: 'Kestrel_Ops',
     name: '矿脉霸主 JS',
     description: '前期优先抢占高产中立矿星，稳固后方后再向敌阵推进。',
@@ -715,7 +718,8 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   },
   {
     id: 'demo-nova-blitz',
-    userId: 'demo_user_1',
+    userId: 'bot_demo_nova_commander',
+    isBot: true,
     authorName: 'NovaCommander',
     name: '超新星快攻',
     description: '极具侵略性的前压策略，前期不断用小股精锐部队抢点。',
@@ -736,7 +740,8 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   },
   {
     id: 'demo-void-raider',
-    userId: 'demo_user_8',
+    userId: 'bot_demo_shadow_pulse',
+    isBot: true,
     authorName: 'ShadowPulse',
     name: '虚空游骑兵',
     description: '偏重偷袭敌方薄弱后方星球的机动打法，迫使对手回防。',
@@ -757,7 +762,8 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   },
   {
     id: 'demo-turtle-king',
-    userId: 'demo_user_2',
+    userId: 'bot_demo_bastion_ai',
+    isBot: true,
     authorName: 'BastionAI',
     name: '星环铁壁',
     description: '高防御与前线调度结合，擅长消耗战与后期反推。',
@@ -778,7 +784,8 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   },
   {
     id: 'demo-js-hunter',
-    userId: 'demo_user_3',
+    userId: 'bot_demo_zeroday_js',
+    isBot: true,
     authorName: 'ZeroDay_JS',
     name: '贪婪猎手 JS',
     description: '纯 JS 编写的性价比猎手，专挑低防高产星球下手。',
@@ -792,7 +799,8 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   },
   {
     id: 'demo-js-swarm',
-    userId: 'demo_user_4',
+    userId: 'bot_demo_hivemind',
+    isBot: true,
     authorName: 'HiveMind',
     name: '虫群集火 JS',
     description: '所有富裕星球集中火力突破敌方最薄弱防线。',
@@ -806,7 +814,8 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   },
   {
     id: 'demo-nebula-guard',
-    userId: 'demo_user_9',
+    userId: 'bot_demo_aegiscore',
+    isBot: true,
     authorName: 'AegisCore',
     name: '星云哨卫',
     description: '稳健保守的阵地推进流，优先确保己方核心星域不被渗透。',
@@ -827,7 +836,8 @@ export const COMMUNITY_DEMO_SCRIPTS: UploadedScript[] = [
   },
   {
     id: 'demo-js-cadet',
-    userId: 'demo_user_10',
+    userId: 'bot_demo_rook_pilot',
+    isBot: true,
     authorName: 'RookPilot',
     name: '新兵冲锋 JS',
     description: '简洁直白的近距离扩张脚本，适合作为自定义 AI 的入门靶机。',
