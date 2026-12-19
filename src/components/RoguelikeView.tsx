@@ -637,11 +637,17 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                   return (
                     <span
                       key={id}
+                      tabIndex={0}
                       className="relic-pill"
                       style={{ borderColor: relic.color, color: relic.color }}
                       title={`${relic.archetypeLabel} · ${relic.description}`}
                     >
                       ◆ {relic.name}
+                      <span className="relic-tooltip" role="tooltip">
+                        <b style={{ color: relic.color }}>◆ {relic.name}</b>{' '}
+                        <small>[{relic.archetypeLabel}]</small>
+                        <span>{relic.description}</span>
+                      </span>
                     </span>
                   );
                 })
