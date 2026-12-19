@@ -164,6 +164,27 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   const [unlockedNgPlus, setUnlockedNgPlus] = useState(() => loadProgression().highestNgPlus ?? 0);
   const [selectedNgPlus, setSelectedNgPlus] = useState(() => run.ngPlus ?? 0);
   const [guideOpen, setGuideOpen] = useState(false);
+
+  const formatNgPlusTooltip = (n: number): string => {
+    if (n <= 0) {
+      return t(
+        '标准难度（NG+0）：通关第 30/35 层解锁更高周目。',
+        'Normal (NG+0): Clear F30/F35 to unlock higher NG+ cycles.'
+      );
+    }
+    const shipsPct = n * 25;
+    const homeGrowth = Math.min(4, n);
+    const colShipsPct = n * 20;
+    const colGrowth = Math.min(3, n);
+    const colonyRule =
+      n >= 2
+        ? t('每层额外 +1 殖民星（上限 3 颗）', '+1 extra colony every floor (cap 3)')
+        : t('每 5 层（F5/F10…）额外 +1 殖民星（上限 3 颗）', '+1 extra colony every 5 floors (cap 3)');
+    return t(
+      `NG+${n}（透明强化）：敌方母星初始兵力 +${shipsPct}%、产能 +${homeGrowth}；${colonyRule}（初始兵力 +${colShipsPct}%、产能 +${colGrowth}）。`,
+      `NG+${n} (transparent): Enemy homeworld ships +${shipsPct}%, growth +${homeGrowth}; ${colonyRule} (ships +${colShipsPct}%, growth +${colGrowth}).`
+    );
+  };
   const [rerollsLeft, setRerollsLeft] = useState(1);
   const daily = useMemo(() => getDailyChallenge(), []);
 
@@ -629,11 +650,16 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               <>
                 <span className="mono hint">Seed #{run.seed}</span>
                 {unlockedNgPlus > 0 && (
-                  <label className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <label
+                    className="mono"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    title={formatNgPlusTooltip(selectedNgPlus)}
+                  >
                     {t('周目', 'Cycle')}
                     <select
                       value={selectedNgPlus}
                       onChange={(e) => setSelectedNgPlus(Number(e.target.value))}
+                      title={formatNgPlusTooltip(selectedNgPlus)}
                     >
                       {Array.from({ length: unlockedNgPlus + 1 }, (_, i) => (
                         <option key={i} value={i}>
@@ -847,7 +873,11 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                 </span>
               ))}
               {(run.ngPlus ?? 0) > 0 && (
-                <span className="wonder-pill" style={{ borderColor: '#f43f5e', color: '#fda4af' }}>
+                <span
+                  className="wonder-pill"
+                  style={{ borderColor: '#f43f5e', color: '#fda4af' }}
+                  title={formatNgPlusTooltip(run.ngPlus ?? 0)}
+                >
                   🔥 NG+{run.ngPlus}
                 </span>
               )}
@@ -1192,6 +1222,16 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                   'Warp · Economy · Fortress · Sniper · Navigator · Commander · Swarm · Singularity. 4 relics each, upgradeable Lv.1→Lv.3 with 2pt/4pt synergies.'
                 )}
               </p>
+            </div>
+            <div className="opponent-card" style={{ minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
+              <b>{t('🔥 无限周目（NG+）敌军强化规则（100% 透明）', '🔥 Infinite NG+ Escalation (100% Transparent)')}</b>
+              <ul style={{ margin: '8px 0 0', paddingLeft: 18, lineHeight: 1.65 }}>
+                <li>{t('解锁条件：通关第 30 或 35 层后解锁 NG+1、NG+2… 无限周目。', 'Unlock: Clear Floor 30 or 35 to unlock NG+1, NG+2, ...')}</li>
+                <li>{t('敌方母星初始兵力：基础兵力 × (1 + 25% × N)。', 'Enemy homeworld ships: base × (1 + 25% × N).')}</li>
+                <li>{t('敌方母星产能：额外 +min(4, N)（最高 +4）。', 'Enemy homeworld growth: +min(4, N) (cap +4).')}</li>
+                <li>{t('额外开局殖民星：NG+1 在每 5 层（F5/F10…）+1 颗，NG+2 起每层 +1 颗（与关卡原有多核叠加，最多 3 颗）；殖民星初始兵力 (65 + 层数×2) × (1 + 20% × N)，产能 +min(3, N)（保底 3）。', 'Extra starting colonies: NG+1 adds +1 every 5 floors (F5/F10…); NG+2+ adds +1 every floor (stacks up to 3 total). Colony ships: (65 + Floor×2) × (1 + 20% × N), growth +min(3, N) (min 3).')}</li>
+                <li>{t('透明原则：无任何隐藏免伤或加攻乘区，所有敌方兵力与产能均直接在 view.planets 中可见。', 'Transparency: zero hidden damage/defense multipliers — all enemy ships & growth rates are visible directly in view.planets.')}</li>
+              </ul>
             </div>
           </div>
         </Modal>
