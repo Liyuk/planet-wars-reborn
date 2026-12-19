@@ -23,10 +23,13 @@ import {
   getSpireRouteInfo,
   INITIAL_ENERGY,
   initStageBattle,
+  loadSpireRun,
   MAX_SPIRE_STAGE,
   RELICS,
   rollRelicDraft,
+  saveSpireRun,
   segmentIntersectsCircle,
+  SPIRE_STORAGE_KEY,
   SPIRE_STAGES,
   stepRoguelikeTurn,
   stepSpireTurn,
@@ -687,6 +690,51 @@ describe('roguelike core', () => {
       expect(entries[0].userId).toBe('usr_b'); // same floor 15, fewer turns (45 < 60)
       expect(entries[1].userId).toBe('usr_a');
       expect(entries[1].floor).toBe(15);
+    });
+
+    it('advances into Act V (F21-F25) even when all 16 relics are owned and migrates legacy F20 completed runs', () => {
+      const allRelics = RELICS.map((r) => r.id);
+      expect(rollRelicDraft(allRelics, 123)).toHaveLength(0);
+
+      for (let stage = 21; stage <= 25; stage++) {
+        const b = initStageBattle(stage, allRelics, 7700 + stage);
+        expect(b.stage).toBe(stage);
+      }
+
+      const store = new Map<string, string>();
+      const prevStorage = globalThis.localStorage;
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => { store.set(k, v); },
+          removeItem: (k: string) => { store.delete(k); },
+        },
+      });
+      try {
+        saveSpireRun({
+          runId: 'legacy-20',
+          seed: 999,
+          currentStage: 20,
+          maxStage: 20,
+          ownedRelicIds: allRelics,
+          bossBotId: 'sol-champion',
+          completed: true,
+          failed: false,
+          startedAt: 1000,
+        });
+        const migrated = loadSpireRun();
+        expect(migrated).not.toBeNull();
+        expect(migrated!.currentStage).toBe(21);
+        expect(migrated!.maxStage).toBe(25);
+        expect(migrated!.completed).toBe(false);
+        expect(store.has(SPIRE_STORAGE_KEY)).toBe(true);
+      } finally {
+        Object.defineProperty(globalThis, 'localStorage', {
+          configurable: true,
+          value: prevStorage,
+        });
+      }
     });
   });
 });

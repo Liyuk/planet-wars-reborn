@@ -287,6 +287,12 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     );
   };
 
+  const enterCurrentStage = () => {
+    resetBattleUi(
+      initStageBattle(run.currentStage, run.ownedRelicIds, run.seed + run.currentStage * 131)
+    );
+  };
+
   const triggerSkill = useCallback(
     (skillId: SkillId) => {
       const current = battleRef.current;
@@ -402,7 +408,12 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
             if (draft.length > 0) {
               setDraftRelics(draft);
             } else {
-              const nextRun: SpireRunState = { ...run, currentStage: run.currentStage + 1 };
+              const nextRun: SpireRunState = {
+                ...run,
+                currentStage: run.currentStage + 1,
+                completed: false,
+                failed: false,
+              };
               saveSpireRun(nextRun);
               setRun(nextRun);
             }
@@ -802,7 +813,11 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               <div className="result-overlay">
                 <div className="panel">
                   <p className="eyebrow">
-                    {mode === 'spire' ? `SPIRE STAGE ${run.currentStage} / ${SPIRE_STAGES.length}` : `DAILY CHALLENGE · ${daily.dateKey}`}
+                    {mode === 'spire'
+                      ? winner === 1 && !run.completed
+                        ? `SPIRE FLOOR ${battle.stage} CLEARED · NEXT: F${run.currentStage} / ${SPIRE_STAGES.length}`
+                        : `SPIRE STAGE ${run.currentStage} / ${SPIRE_STAGES.length}`
+                      : `DAILY CHALLENGE · ${daily.dateKey}`}
                   </p>
                   <h2>
                     {winner === 1
@@ -817,6 +832,11 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                   <div className="controls">
                     {mode === 'spire' ? (
                       <>
+                        {winner === 1 && !run.completed && (
+                          <button className="primary" onClick={enterCurrentStage}>
+                            {t(`➡️ 进入第 ${run.currentStage} 层`, `➡️ Advance to Floor ${run.currentStage}`)}
+                          </button>
+                        )}
                         {winner !== 1 && (
                           <button className="primary" onClick={retryCurrent}>
                             {t('重试本层', 'Retry Floor')}

@@ -808,6 +808,15 @@ export function loadSpireRun(): SpireRunState | null {
     if (!parsed || typeof parsed.currentStage !== 'number' || !Array.isArray(parsed.ownedRelicIds)) {
       return null;
     }
+    if (parsed.completed && parsed.currentStage < MAX_SPIRE_STAGE) {
+      return {
+        ...parsed,
+        currentStage: parsed.currentStage + 1,
+        maxStage: MAX_SPIRE_STAGE,
+        completed: false,
+        failed: false,
+      };
+    }
     return {
       ...parsed,
       maxStage: MAX_SPIRE_STAGE,
