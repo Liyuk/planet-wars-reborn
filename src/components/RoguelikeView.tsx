@@ -1141,8 +1141,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
           title={t('📖 星海爬塔玩法与 API 百科 (Act I–VII · 35 层)', '📖 Spire Rules & view.rules API Guide (Acts I–VII · 35F)')}
           onClose={() => setGuideOpen(false)}
         >
-          <div style={{ display: 'grid', gap: 12, fontSize: '0.88rem', minWidth: 0 }}>
-            <div className="opponent-card" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, fontSize: '0.88rem', width: '100%' }}>
+            <div className="opponent-card" style={{ minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
               <b>{t('🗺️ 七幕进阶路线（F1–F35 + 无限 NG+）', '🗺️ 7-Act Progression (F1–F35 + Infinite NG+)')}</b>
               <ul style={{ margin: '8px 0 0', paddingLeft: 18, lineHeight: 1.65 }}>
                 <li><b>ACT I–II (F1–F10)</b>：{t('经典规则与 2010 基准 AI，学习贪心、ROI、防守与时间线。', 'Classic rules & 2010 baselines: greedy, ROI, defense, timeline.')}</li>
@@ -1152,9 +1152,9 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                 <li><b>ACT VII (F31–F35)</b>：{t('法则重构：赏金星、电磁静默（限指令条数）、过载停产、太阳耀斑与中立苏醒（全部通过 view.rules 透明暴露！）。', 'Lawbreaker: Bounty planets, EM Silence order cap, ship cap, solar flare & neutral awakening (all exposed via view.rules!).')}</li>
               </ul>
             </div>
-            <div className="opponent-card">
+            <div className="opponent-card" style={{ minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
               <b>{t('🔌 脚本 API（100% 兼容旧脚本，新字段均为可选）', '🔌 Bot API (100% Backward Compatible)')}</b>
-              <pre className="mono" style={{ marginTop: 8, padding: 10, borderRadius: 8, background: 'rgba(2,6,23,0.75)', overflowX: 'auto', fontSize: '0.76rem' }}>{`function decideOrders(state) {
+              <pre className="mono" style={{ marginTop: 8, padding: 10, borderRadius: 8, background: 'rgba(2,6,23,0.75)', maxWidth: '100%', boxSizing: 'border-box', overflowX: 'auto', fontSize: '0.76rem' }}>{`function decideOrders(state) {
   const rules = state.rules || {};
   const bounties = new Set(rules.bountyPlanetIds || []); // F31/34/35
   const cap = rules.planetShipCap || Infinity;           // F33/35
@@ -1175,12 +1175,16 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
       })[0];
     if (!target) continue;
     const ratio = (src.ships >= cap * 0.85 || flareSoon) ? 0.8 : 0.55;
-    orders.push({ sourceId: src.id, destinationId: target.id, ships: Math.floor(src.ships * ratio) });
+    orders.push({
+      sourceId: src.id,
+      destinationId: target.id,
+      ships: Math.floor(src.ships * ratio),
+    });
   }
   return orders.slice(0, maxOrders);
 }`}</pre>
             </div>
-            <div className="opponent-card">
+            <div className="opponent-card" style={{ minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
               <b>{t('🎲 八大遗物流派（32 件可升级至 Lv.3）', '🎲 8 Relic Archetypes (32 Upgradeable Relics)')}</b>
               <p className="hint" style={{ marginTop: 6 }}>
                 {t(
