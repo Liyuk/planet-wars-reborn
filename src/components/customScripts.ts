@@ -17,8 +17,22 @@ export interface CustomScriptOption {
 
 const DRAFT_KEY = 'planet_wars_workshop_draft_v1';
 
+function scriptFingerprint(
+  mode: 'js' | 'config',
+  name: string,
+  code?: string,
+  strategyConfig?: StrategyConfig
+): string {
+  const payload =
+    mode === 'js'
+      ? (code ?? '').trim()
+      : JSON.stringify(normalizeStrategyConfig(strategyConfig ?? {}));
+  return `${mode}|${name.trim()}|${payload}`;
+}
+
 export async function loadCustomScriptOptions(): Promise<CustomScriptOption[]> {
-  const options: CustomScriptOption[] = [];
+  let draftOpt: CustomScriptOption | null = null;
+  let draftFp: string | null = null;
 
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
@@ -32,32 +46,42 @@ export async function loadCustomScriptOptions(): Promise<CustomScriptOption[]> {
           config?: unknown;
         };
         const draftName = typeof d.name === 'string' && d.name.trim() ? d.name.trim() : '未命名';
-        options.push({
+        const draftMode = d.mode === 'js' ? 'js' : 'config';
+        const draftCode = typeof d.code === 'string' ? d.code : undefined;
+        const draftConfig =
+          d.config && typeof d.config === 'object' ? (d.config as StrategyConfig) : undefined;
+        draftOpt = {
           id: 'custom:draft',
           label: `🛠️ 工坊草稿: ${draftName}`,
           kind: 'draft',
-          mode: d.mode === 'js' ? 'js' : 'config',
-          code: typeof d.code === 'string' ? d.code : undefined,
-          strategyConfig:
-            d.config && typeof d.config === 'object' ? (d.config as StrategyConfig) : undefined,
-        });
+          mode: draftMode,
+          code: draftCode,
+          strategyConfig: draftConfig,
+        };
+        draftFp = scriptFingerprint(draftMode, draftName, draftCode, draftConfig);
       }
     }
   } catch {
     // Storage unavailable or invalid JSON.
   }
 
+  const cloudOpts: CustomScriptOption[] = [];
+  const cloudFps = new Set<string>();
   try {
     const user = loadUserProfile();
     if (user) {
       const scripts = await fetchScripts();
       for (const s of scripts) {
         if (s.userId !== user.userId) continue;
-        options.push({
+        const mode = s.mode === 'js' ? 'js' : 'config';
+        const fp = scriptFingerprint(mode, s.name, s.code, s.strategyConfig);
+        if (cloudFps.has(fp)) continue;
+        cloudFps.add(fp);
+        cloudOpts.push({
           id: `custom:${s.id}`,
           label: s.name,
           kind: 'cloud',
-          mode: s.mode === 'js' ? 'js' : 'config',
+          mode,
           code: s.code,
           strategyConfig: s.strategyConfig,
           authorName: s.authorName,
@@ -68,6 +92,11 @@ export async function loadCustomScriptOptions(): Promise<CustomScriptOption[]> {
     // Ignore fetch errors.
   }
 
+  const options: CustomScriptOption[] = [];
+  if (draftOpt && (!draftFp || !cloudFps.has(draftFp))) {
+    options.push(draftOpt);
+  }
+  options.push(...cloudOpts);
   return options;
 }
 

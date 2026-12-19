@@ -69,6 +69,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
   const [allyId, setAllyId] = useState(defaultAlly);
   const [enemyAId, setEnemyAId] = useState(defaultEnemyA);
   const [enemyBId, setEnemyBId] = useState(defaultEnemyB);
+  const [pilotId, setPilotId] = useState('manual');
   const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
   const [seed, setSeed] = useState(() => 202502);
   const [config, setConfig] = useState<CoopConfig>(() => ({
@@ -94,6 +95,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
   stateRef.current = coopState;
   const allyBotRef = useRef<Bot>(allyBot);
   allyBotRef.current = allyBot;
+  const pilotBotRef = useRef<Bot | null>(null);
   const queuedRef = useRef<Order[]>([]);
   const logIdRef = useRef(0);
 
@@ -111,6 +113,29 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
       ignore = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (pilotId === 'manual') {
+      pilotBotRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    pilotBotRef.current = null;
+    void resolveBotOrScript(pilotId, customScripts)
+      .then((bot) => {
+        if (!cancelled) pilotBotRef.current = bot;
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          pilotBotRef.current = null;
+          setAuto(false);
+          append(err instanceof Error ? err.message : t('我方脚本编译失败。', 'Blue pilot script compilation failed.'));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [append, customScripts, pilotId, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -188,6 +213,13 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
     try {
       if (watchAllAi) {
         slot1Orders = currentAllyBot.decideOrders(createCoopBotView(prev, 1));
+      } else if (pilotId !== 'manual') {
+        if (!pilotBotRef.current) {
+          setAuto(false);
+          append(t('我方脚本正在加载或编译失败。', 'Blue pilot script is loading or failed to compile.'));
+          return;
+        }
+        slot1Orders = pilotBotRef.current.decideOrders(createCoopBotView(prev, 1));
       }
       slot2Orders = currentAllyBot.decideOrders(createCoopBotView(prev, 2));
       slot3Orders = enemyABot.decideOrders(createCoopBotView(prev, 3));
@@ -350,6 +382,14 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
     <>
       <section className="panel setup controls">
         <BotSelect
+          label={t('我方操盘 (蓝方)', 'Blue Pilot (You)')}
+          value={pilotId}
+          onChange={setPilotId}
+          customScripts={customScripts}
+          manualOptionLabel={t('🖐️ 手动操作', '🖐️ Manual Play')}
+          includeBuiltins={false}
+        />
+        <BotSelect
           label={t('友军 AI (翡翠)', 'Ally AI (Emerald)')}
           value={allyId}
           onChange={setAllyId}
@@ -417,7 +457,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
               selected={selected}
               orders={orders}
               sendRatio={ratio}
-              onSelect={winnerTeam === null && !watchAllAi ? select : undefined}
+              onSelect={winnerTeam === null && !watchAllAi && pilotId === 'manual' ? select : undefined}
               onSend={send}
             />
 

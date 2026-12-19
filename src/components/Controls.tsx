@@ -27,7 +27,7 @@ export function BotSelect({
       <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
         {manualOptionLabel !== undefined && <option value="manual">{manualOptionLabel}</option>}
         {customScripts && customScripts.length > 0 && (
-          <optgroup label={t('🤖 我的/社区脚本', '🤖 Custom Scripts')}>
+          <optgroup label={t('🤖 我的脚本', '🤖 My Scripts')}>
             {customScripts.map(s => (
               <option key={s.id} value={s.id}>
                 {s.label}

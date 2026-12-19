@@ -16,6 +16,17 @@ export const strategistBot: Bot = {
     if (view.myPlanets.length === 0) return [];
 
     const remainingTurns = Math.max(1, view.maxTurns - view.turn);
+    const myTotalShips =
+      view.myPlanets.reduce((s, p) => s + p.ships, 0) +
+      view.myFleets.reduce((s, f) => s + f.ships, 0);
+    const enemyTotalShips =
+      view.enemyPlanets.reduce((s, p) => s + p.ships, 0) +
+      view.enemyFleets.reduce((s, f) => s + f.ships, 0);
+    const crushingAdvantage =
+      view.enemyPlanets.length > 0 &&
+      view.enemyPlanets.length <= 2 &&
+      myTotalShips > enemyTotalShips * 3;
+
     const surplusLimits = new Map<number, number>();
     for (const p of view.myPlanets) {
       surplusLimits.set(p.id, getSafeSurplus(p, view.fleets, 24));
@@ -45,6 +56,7 @@ export const strategistBot: Bot = {
     interface TargetCandidate {
       target: Planet;
       score: number;
+      needOverride?: number;
       sources: Array<{ planet: Planet; dist: number; need: number }>;
     }
 
@@ -69,18 +81,49 @@ export const strategistBot: Bot = {
         poolShips += avail;
         selected.push({ planet: opt.s, dist: opt.dist, need: avail });
 
-        const needed = shipsNeededToCapture(dst, view.fleets, opt.dist);
-        if (needed === null) break; // Already ours at that turn
+        const rawNeeded = shipsNeededToCapture(dst, view.fleets, opt.dist);
+        if (rawNeeded === null) {
+          if (crushingAdvantage && dst.owner === 2) {
+            const enRoute = view.myFleets
+              .filter((f) => f.destinationId === dst.id)
+              .reduce((sum, f) => sum + f.ships, 0);
+            const overwhelmTarget = dst.ships * 3 + 30;
+            if (enRoute < overwhelmTarget) {
+              const finishNeed = Math.min(
+                poolShips,
+                Math.max(25, Math.ceil((dst.ships + dst.growthRate * opt.dist * 2) * 1.5))
+              );
+              bestPlan = {
+                target: dst,
+                score: 1000 - opt.dist,
+                needOverride: finishNeed,
+                sources: selected.map((x) => ({ ...x })),
+              };
+            }
+          }
+          break; // Already ours at that turn
+        }
+
+        const timeline = simulatePlanetFuture(dst, view.fleets, opt.dist);
+        const ownerAtArrival = timeline[opt.dist]?.owner ?? dst.owner;
+        const isEnemy = ownerAtArrival === 2 || dst.owner === 2;
+        const baseMargin = isEnemy ? Math.max(2, Math.ceil(dst.growthRate * opt.dist * 0.6)) : 0;
+        const margin = crushingAdvantage && isEnemy
+          ? Math.max(baseMargin, Math.ceil(rawNeeded * 0.6) + 10)
+          : baseMargin;
+        const needed = rawNeeded + margin;
 
         if (poolShips >= needed) {
-          const timeline = simulatePlanetFuture(dst, view.fleets, opt.dist);
-          const ownerAtArrival = timeline[opt.dist]?.owner ?? dst.owner;
-          const isEnemy = ownerAtArrival === 2;
           const horizon = Math.min(36, remainingTurns - opt.dist);
           const value = dst.growthRate * horizon * (isEnemy ? 1.8 : 1.0) + (isEnemy ? 12 : 0);
           const roi = (value - needed) / (opt.dist + 4);
-          if (roi > 2.0) {
-            bestPlan = { target: dst, score: roi, sources: selected.map((x) => ({ ...x })) };
+          if (roi > 2.0 || (crushingAdvantage && isEnemy)) {
+            bestPlan = {
+              target: dst,
+              score: crushingAdvantage && isEnemy ? 1000 + roi : roi,
+              needOverride: needed,
+              sources: selected.map((x) => ({ ...x })),
+            };
           }
           break;
         }
@@ -93,7 +136,7 @@ export const strategistBot: Bot = {
 
     for (const plan of candidates) {
       const maxDist = plan.sources[plan.sources.length - 1].dist;
-      const needed = shipsNeededToCapture(plan.target, view.fleets, maxDist);
+      const needed = plan.needOverride ?? shipsNeededToCapture(plan.target, view.fleets, maxDist);
       if (needed === null) continue;
 
       // Check current availability still covers needed

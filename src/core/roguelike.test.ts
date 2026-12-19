@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { strategistBot } from './bots/strategist';
 import { createSnapshot, planetDistance } from './engine';
 import { shipsNeededToCapture, simulatePlanetFuture } from './future';
 import {
@@ -735,6 +736,25 @@ describe('roguelike core', () => {
           value: prevStorage,
         });
       }
+    });
+
+    it('strategistBot finishes off crushing endgames under growth-1.5 daily mutator without stalling', () => {
+      const battle = initStageBattle(13, [], 8801, DAILY_MUTATORS.find((m) => m.id === 'growth-1.5'));
+      for (const p of battle.game.planets) {
+        p.owner = 2;
+        p.ships = 500;
+      }
+      const lastP1 = battle.game.planets[0];
+      lastP1.owner = 1;
+      lastP1.ships = 8;
+      lastP1.growthRate = 5;
+
+      let state = battle;
+      for (let t = 0; t < 20 && state.game.winner === null; t++) {
+        const o2 = strategistBot.decideOrders(createSpireBotView(state, 2));
+        state = stepSpireTurn(state, [], o2);
+      }
+      expect(state.game.winner).toBe(2);
     });
   });
 });
