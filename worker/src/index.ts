@@ -579,6 +579,15 @@ export default {
             frontline: clamp(c.frontline, 0, 1, 0.6),
             sendRatio: clamp(c.sendRatio, 0.25, 0.95, 0.65),
           };
+          const BUDGET = 3.4;
+          const weightKeys = ['aggression', 'expansion', 'defense', 'sniping', 'frontline'] as const;
+          const total = weightKeys.reduce((acc, k) => acc + cleanConfig![k], 0);
+          if (total > BUDGET + 1e-6) {
+            const scale = BUDGET / total;
+            for (const k of weightKeys) {
+              cleanConfig[k] = Math.round(clamp(cleanConfig[k] * scale, 0, 1, 0) * 100) / 100;
+            }
+          }
         }
 
         const assignedUserId = await resolveAndRegisterUser(

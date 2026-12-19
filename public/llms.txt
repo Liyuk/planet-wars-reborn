@@ -10,7 +10,7 @@
   3. **Growth**: Owned planets (`owner === 1` or `2`) add `growthRate` ships. Neutral planets (`owner === 0`) do not grow.
   4. **Flight & Arrival**: All fleets decrement `turnsRemaining` by 1. Fleets reaching `0` arrive at `destinationId`.
   5. **Combat**: Simultaneous arrivals on a planet are resolved by summing forces per owner (`0`, `1`, `2`). The largest force wins with `winnerShips - secondLargestShips` remaining; ties leave the planet with `0` ships and unchanged owner.
-- **Victory**: Eliminate all enemy planets and fleets, or hold more total ships (planets + fleets) when `turn >= maxTurns` (default `200`).
+- **Victory**: Eliminate all enemy planets and fleets, or hold more total ships (planets + fleets) when `turn >= maxTurns` (default `500`).
 
 ## 2. JavaScript Bot API (`decideOrders(state)`)
 Your script must define a top-level `decideOrders(state)` function that returns an array of `Order` objects.
@@ -26,7 +26,8 @@ Your script must define a top-level `decideOrders(state)` function that returns 
 - `state.notMyPlanets`: `Planet[]` (`owner !== 1`)
 - `state.myFleets`: `Fleet[]` (`owner === 1`)
 - `state.enemyFleets`: `Fleet[]` (`owner === 2`)
-- `state.distance(sourceId, destinationId)`: `(number, number) => number` (integer flight turns)
+- `state.distance(sourceId, destinationId)`: `(number, number) => number` (integer flight turns; returns `Infinity` if blocked by a black hole or beyond fuel range)
+- `state.rules` *(optional, Act VII Lawbreaker stages F31–F35)*: `{ bountyPlanetIds?: number[], maxOrdersPerTurn?: number, planetShipCap?: number, solarFlareInTurns?: number, neutralAwakenInTurns?: number }`
 
 ### `Planet` & `Fleet` & `Order`
 - `Planet`: `{ id: number, x: number, y: number, owner: 0 | 1 | 2, ships: number, growthRate: number }`
@@ -68,6 +69,9 @@ Base URL: `https://planet-wars-reborn-api.try7loving.workers.dev`
 
 ### `GET /api/leaderboard` — Fetch PvE Leaderboard (Top 100)
 - Returns `{ entries: LeaderboardEntry[] }` (up to 100 entries, deduplicated by `userId` keeping highest score).
+
+### `GET /api/spire-leaderboard` — Fetch Cosmic Spire Ladder (Top 100 · F1–F35 + NG+)
+- Returns `{ entries: SpireLeaderboardEntry[] }` ranked by `ngPlus` desc → `floor` desc → `turns` asc.
 
 ## 4. Minimal Runnable Starter Script
 ```js

@@ -38,15 +38,18 @@ const WorkshopView = lazy(async () => {
 });
 
 const tabs = [
+  // Group 1: Core Play
   { id: 'play', icon: '◈', title: '人机对战', label: 'PLAYER VS AI', detail: '集结舰队、占领星球，在有限回合内扩张你的星际势力。' },
+  { id: 'roguelike', icon: '⚔️', title: '星海肉鸽', label: 'ROGUELIKE SPIRE', detail: '三十五层星海爬塔（7 幕 + 无限 NG+）与每日种子挑战，32 件可升级遗物与动态法则博弈。' },
   { id: 'coop', icon: '🤝', title: '2v2 合作', label: '2V2 CO-OP', detail: '与友军 AI 组成蓝方同盟，在四方对称星图上协同对抗红方双将。' },
-  { id: 'roguelike', icon: '⚔️', title: '星海肉鸽', label: 'ROGUELIKE SPIRE', detail: '六层星海爬塔与每日种子挑战，构筑遗物与指挥官技能。' },
-  { id: 'spectate', icon: '◎', title: '赛博斗蛐蛐', label: 'AI VS AI', detail: '让两位 AI 指挥官同场较量，逐回合回放战术细节。' },
-  { id: 'workshop', icon: '🛠️', title: '脚本工坊', label: 'SCRIPT WORKSHOP', detail: '调试可视化策略或编写无上限 JS 脚本，本地试跑并发布至云端。' },
-  { id: 'star-arena', icon: '🏟️', title: '星海竞技场', label: 'STAR ARENA', detail: '用你的策略脚本匹配全服玩家与 AI Agent，争夺 PvP Elo 排位。' },
+  // Group 2: Scripts & Arena
+  { id: 'workshop', icon: '🛠️', title: '脚本工坊', label: 'SCRIPT WORKSHOP', detail: '调试可视化策略或编写无上限 JS 脚本，本地实时试跑并发布至云端。' },
+  { id: 'star-arena', icon: '🏟️', title: '星海竞技场', label: 'STAR ARENA', detail: '一键匹配全服玩家与 AI Agent 实时对战，随时支持人工干预。' },
   { id: 'arena', icon: '▦', title: 'AI 评测室', label: 'AI BENCHMARK', detail: '在浏览器中运行循环赛，比较各位 AI 指挥官的 Elo 和对阵胜率。' },
+  { id: 'spectate', icon: '◎', title: '赛博斗蛐蛐', label: 'AI VS AI', detail: '让两位 AI 指挥官实时同场较量，随时支持蓝方人工介入。' },
+  // Group 3: Rankings & Profile
+  { id: 'leaderboard', icon: '🏆', title: '战力榜', titleEn: 'Leaderboards', label: 'LEADERBOARDS', detail: '全服 Top 100 PVE 速通榜、爬塔天梯榜与 PVP 脚本排位榜。' },
   { id: 'profile', icon: '🎖️', title: '档案与皮肤', titleEn: 'Profile & Skins', label: 'PROFILE & SKINS', detail: '查看军衔经验、30 项成就与星球/舰队/星域外观皮肤。' },
-  { id: 'leaderboard', icon: '🏆', title: '战力榜', titleEn: 'Leaderboards', label: 'LEADERBOARDS', detail: '全服 Top 100 PVE 战力榜与 PVP 脚本 Elo 排位榜。' },
 ] as const;
 type Tab = typeof tabs[number]['id'];
 
@@ -54,6 +57,26 @@ const shortUid = (userId: string) => `#${userId.replace(/^usr_/, '').slice(0, 6)
 const ONBOARDED_KEY = 'pw_onboarded_v1';
 
 const CHANGELOG_ENTRIES = [
+  {
+    version: 'v1.5.0',
+    date: '2026-12-19',
+    titleZh: '35层七幕爬塔 · 无限NG+ · 32件遗物/8流派 · A+B战争迷雾 · 全模式Live实时',
+    titleEn: '35F 7-Act Spire · Infinite NG+ · 32 Relics / 8 Archetypes · A+B Fog · All-Live Modes',
+    itemsZh: [
+      '星海爬塔扩展至 35 层（7 幕）+ 无限 NG+ 轮回：新增 Act VI 宏大星域（36→52 星、双/三星夹击、120T 闪电战）与 Act VII 法则重构（赏金星 / 电磁静默限指令 / 过载停产 / 太阳耀斑 / 中立苏醒），全部通过 view.rules API 透明暴露，并新增「📖 玩法与 API 百科」弹窗。',
+      '遗物构筑大升级（移除重叠的星尘天赋树）：扩充至 32 件 / 8 大流派（新增蜂群流、奇点流），三选一支持已有遗物直接升级 Lv.1→Lv.3 + 2/4 级流派羁绊 + 每次免费换一批 1 次。',
+      'A+B 混合战争迷雾上线：全图暗幕柔边联合视野挖孔 + 随机不规则紫色干扰星云多边形（仅 2.6 格内近距侦察可见）。',
+      '全模式统一默认 Live 实时推进：人机 / 2v2 / 爬塔 / 星海竞技场（匹配后自动开战）/ 赛博斗蛐蛐 / 工坊本地试跑全部支持实时演算与随时人工干预；工坊新增「极速模拟 + 热力图复盘」按钮与 340 点战术属性预算。',
+      '全局默认回合上限提升至 500；彻底移除占点夺旗（koth）模式；顶部导航重排为三大分区（核心游玩 | 脚本与竞技 | 榜单与档案）并增加分组分隔线。',
+    ],
+    itemsEn: [
+      'Expanded Cosmic Spire to 35 Floors (7 Acts) + Infinite NG+: Act VI Mega-Galaxy (36→52 planets, twin/triple cores, 120T blitz) & Act VII Lawbreaker Protocol (Bounty planets, EM Silence order cap, Ship Cap, Solar Flare, Neutral Awakening) all exposed transparently via view.rules, plus a new Rules & API Guide modal.',
+      'Overhauled Roguelike Relics (removed overlapping Starlight Talent Tree): 32 relics across 8 archetypes (+Swarm & Singularity), upgradeable Lv.1→Lv.3 directly inside the 3-choice draft, 2/4pt synergies, and 1 free reroll per draft.',
+      'Upgraded Fog of War to A+B hybrid: classic RTS dark shroud with organic united vision cutouts + random irregular jamming nebula polygons (2.6-unit close-range detection).',
+      'Unified all modes to Live real-time interactive mode (Play, 2v2, Spire, 1-click Star Arena auto-start, Spectate live override, Workshop live test + dedicated instant heatmap replay button) and enforced a 340-point tactical attribute budget in Workshop.',
+      'Raised default maxTurns to 500, removed King of the Hill (koth), and reorganized top navigation into 3 visual zones (Play | Scripts & Arena | Leaderboards & Profile).',
+    ],
+  },
   {
     version: 'v1.4.0',
     date: '2026-12-18',
@@ -466,7 +489,7 @@ export default function App() {
       <button aria-pressed={muted} onClick={() => { soundEngine.setMuted(!muted); setMuted(!muted); if (muted) soundEngine.playClick(); }}>{muted ? t('音效：关', 'SFX: Off') : t('音效：开', 'SFX: On')}</button>
       <button onClick={() => setModal('onboarding')}>{t('新手引导', 'Guide')}</button><button onClick={() => setModal('rules')}>{t('规则', 'Rules')}</button><button onClick={() => setModal('changelog')}>{t('更新日志', 'Changelog')}</button></div>
   </div></header>
-  <main className="shell"><nav className="nav-tabs" aria-label={t('游戏模式', 'Game Modes')}>{tabs.map(item => <button key={item.id} aria-current={item.id === tab ? 'page' : undefined} onClick={() => activate(item.id)}><span aria-hidden="true">{item.icon}</span> {tabText[item.id].title}</button>)}</nav>
+  <main className="shell"><nav className="nav-tabs" aria-label={t('游戏模式', 'Game Modes')}>{tabs.map((item, idx) => <span key={item.id} style={{ display: 'inline-flex', alignItems: 'center' }}>{(idx === 3 || idx === 7) && <span className="nav-divider" aria-hidden="true" />}<button aria-current={item.id === tab ? 'page' : undefined} onClick={() => activate(item.id)}><span aria-hidden="true">{item.icon}</span> {tabText[item.id].title}</button></span>)}</nav>
     <section className="page-heading"><div><p className="eyebrow">COMMAND CONSOLE / {page.label}</p><div className="heading-inline"><h2>{pageText.title}</h2><p>{pageText.detail}</p></div></div>
       <button className="rank-chip" onClick={() => activate('profile')}><span style={{ color: rank.color }}>🎖️ {getRankTitle(rank, lang)}</span><b className="mono">{progress.xp} XP</b></button></section>
     {tab === 'play' && <PlayView cosmetics={cosmetics} onProgress={onProgress} />}

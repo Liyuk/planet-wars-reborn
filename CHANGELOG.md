@@ -2,6 +2,24 @@
 
 All notable changes to **Planet Wars Reborn** are documented in this file.
 
+## [v1.5.0] - 2026-12-19
+
+### Added
+- **35-Floor Cosmic Spire (Acts VI & VII) & Infinite NG+**:
+  - **Act VI · Mega-Galaxy (F26–F30)**: Expanding starfield maps from **36 → 52 planets** (`generateMegaGalaxyMap`), explicit high-growth central cores (`growthRate = 8–10`), visible enemy twin/triple homeworlds, and a 120-turn blitz limit on F29.
+  - **Act VII · Lawbreaker Protocol (F31–F35)**: Dynamic laws — Golden Bounty Planets, EM Silence (per-turn order cap), Population Overload (planet ship cap), Solar Flares, and Neutral Awakening — all transparently exposed via `view.rules` (`BotGameRules`), keeping all 30 built-in bots & existing uploaded scripts 100% compatible.
+  - **Infinite NG+ Cycle**: Clearing F35 unlocks `NG+1`, `NG+2`, ... with transparent enemy escalation (extra colonies, higher starting ships & growth rates) and `NG+N · F35` ranking on the Spire Ladder.
+  - **Rules & API Guide Modal**: Added `📖 玩法与 API 百科` in Roguelike Spire (with a copyable `view.rules` starter snippet) and updated Workshop API documentation.
+- **32 Upgradeable Relics across 8 Archetypes**: Expanded from 16 to 32 relics with new **Swarm (`swarm`)** and **Singularity (`singularity`)** archetypes, Lv.1 → Lv.2 → Lv.3 upgrades directly inside the 3-choice draft, 2pt/4pt archetype build synergies, and 1 free reroll per draft.
+- **A+B Hybrid Fog of War**: Replaced hard blue radar circles with a classic RTS soft-edged dark shroud carved out by friendly planets & in-flight fleets, layered with random irregular jamming nebula polygons (`FOG_JAMMING_CLOSE_RANGE = 2.6`).
+
+### Changed & Removed
+- **All-Live Interactive Modes**: Unified PvE, 2v2, Spire, Star Arena (1-click auto-start on match found), Spectate (live override by default), and Workshop local test onto real-time `<PlayView>` with instant human intervention; kept a dedicated `Instant Sim + Heatmap` button in Workshop.
+- **500-Turn Default Cap**: Raised `DEFAULT_MAX_TURNS` from `200` to `500` (local Arena round-robin benchmarks stay at `250`).
+- **340-Point Workshop Tactical Budget**: Enforced `STRATEGY_BUDGET = 3.4` across the 5 core tactical sliders in both UI and `normalizeStrategyConfig`.
+- **Lobby Tab Reorganization**: Grouped the 9 top navigation tabs into 3 visual zones with subtle dividers (`Play | Scripts & Arena | Leaderboards & Profile`).
+- **Removed** overlapping Starlight Talent Tree and King of the Hill (`koth`) mode.
+
 ## [v1.4.0] - 2026-12-18
 
 ### Added
