@@ -102,7 +102,7 @@ export function WorkshopView({
   const [session, setSession] = useState(0);
   const [live, setLive] = useState<{
     bot: Bot;
-    script: ScriptWithMeta;
+    script?: ScriptWithMeta;
     pilotBot?: Bot;
     hazardMode: HazardMode;
     seed: number;
@@ -268,7 +268,7 @@ export function WorkshopView({
       heatmaps,
     };
   }
-  async function start(script?: UploadedScript) {
+  async function start(script?: UploadedScript, instantReplay = false) {
     const red = script ? await opponentBot(script) : ALL_BOTS[0];
     if (!mounted.current) return;
     if (script) {
@@ -286,6 +286,13 @@ export function WorkshopView({
     }
     const blue = await myBot();
     if (!mounted.current) return;
+    if (!instantReplay) {
+      const seed = Math.floor(Math.random() * 900000) + 100000;
+      setReplay(undefined);
+      setLive({ bot: red, pilotBot: blue, hazardMode: arenaHazard, seed });
+      setSession(n => n + 1);
+      return;
+    }
     const sim = await simulate(blue, red, arenaHazard);
     if (!sim || !mounted.current) return;
     setLive(undefined);
@@ -399,7 +406,19 @@ export function WorkshopView({
           <p role="status">{busy ? t('处理中…', 'Processing…') : notice}</p>
         </section>
 
-        {replay && (
+        {live && (
+      <PlayView
+        key={session}
+        opponent={live.bot}
+        initialPilotBot={live.pilotBot}
+        initialAuto={Boolean(live.pilotBot)}
+        initialHazardMode={live.hazardMode}
+        initialSeed={live.seed}
+        blueLabel={live.pilotBot?.info.name}
+        cosmetics={cosmetics}
+      />
+    )}
+    {replay && (
           <Replay
             key={session}
             match={replay.result}
@@ -423,7 +442,11 @@ export function WorkshopView({
             initialHazardMode={live.hazardMode}
             initialSeed={live.seed}
             cosmetics={cosmetics}
-            onFinish={winner => void report(live.script, winner, live.myScriptId).catch(() => setNotice(t('战果登记失败。', 'Failed to record match result.')))}
+            onFinish={
+              live.script
+                ? winner => void report(live.script!, winner, live.myScriptId).catch(() => setNotice(t('战果登记失败。', 'Failed to record match result.')))
+                : undefined
+            }
           />
         )}
 
@@ -510,6 +533,10 @@ export function WorkshopView({
                 <code>turn</code>, <code>maxTurns</code>, <code>myPlanets</code>, <code>neutralPlanets</code>, <code>enemyPlanets</code>, <code>myFleets</code>, <code>enemyFleets</code>, <code>distance(srcId, dstId)</code>
               </li>
               <li>
+                <b>{t('state.rules（Act VII 动态法则，可选）：', 'state.rules (Act VII dynamic laws, optional): ')}</b>
+                <code>bountyPlanetIds</code>, <code>maxOrdersPerTurn</code>, <code>planetShipCap</code>, <code>solarFlareInTurns</code>, <code>neutralAwakenInTurns</code>
+              </li>
+              <li>
                 <b>{t('返回格式：', 'Return format: ')}</b>
                 <code>[{'{ sourceId, destinationId, ships }'}]</code>
               </li>
@@ -526,7 +553,8 @@ export function WorkshopView({
       </div>
 
       <div className="controls">
-        <button disabled={busy || validation?.ok === false} onClick={() => void task(() => start())}>{t('本地试跑', 'Local Test')}</button>
+        <button disabled={busy || validation?.ok === false} onClick={() => void task(() => start())}>{t('▶ 本地实时试跑', '▶ Live Local Test')}</button>
+        <button disabled={busy || validation?.ok === false} onClick={() => void task(() => start(undefined, true))}>{t('🔥 极速模拟 + 热力图复盘', '🔥 Instant Sim + Heatmap')}</button>
         <button className="primary" disabled={busy || validation?.ok === false} onClick={() => void task(publish)}>{t('发布上传脚本', 'Publish Script')}</button>
         <button type="button" onClick={() => onNavigate?.('star-arena')}>{t('去星海竞技场匹配对战 →', 'Go to Star Arena →')}</button>
       </div>
@@ -560,6 +588,18 @@ export function WorkshopView({
         )}
       </div>
     </section>
+    {live && (
+      <PlayView
+        key={session}
+        opponent={live.bot}
+        initialPilotBot={live.pilotBot}
+        initialAuto={Boolean(live.pilotBot)}
+        initialHazardMode={live.hazardMode}
+        initialSeed={live.seed}
+        blueLabel={live.pilotBot?.info.name}
+        cosmetics={cosmetics}
+      />
+    )}
     {replay && (
       <Replay
         key={session}

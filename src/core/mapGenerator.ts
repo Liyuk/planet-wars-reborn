@@ -810,3 +810,67 @@ export function getMapByPreset(preset: MapPresetId, seed: number): Planet[] {
       return generateSymmetricMap(seed);
   }
 }
+
+export function generateMegaGalaxyMap(
+  seed: number,
+  planetCount: number,
+  coreGrowth = 8
+): Planet[] {
+  const target = Math.max(30, Math.min(60, Math.floor(planetCount)));
+  const rng = createRng(seed ^ 0x4d454741);
+  const cx = 19;
+  const cy = 19;
+  const halfSpan = 16.5;
+  const minDist = 2.55;
+
+  const planets: Planet[] = [
+    { id: 0, owner: 0, ships: 55, growthRate: coreGrowth, x: cx, y: cy },
+  ];
+
+  // Symmetric homeworlds placed near opposite corners
+  const hx = 12.5 + rng() * 2.5;
+  const hy = 9.5 + rng() * 3.5;
+  const p1Home: Planet = { id: 1, owner: 1, ships: 100, growthRate: 5, x: cx - hx, y: cy - hy };
+  const p2Home: Planet = { id: 2, owner: 2, ships: 100, growthRate: 5, x: cx + hx, y: cy + hy };
+  planets.push(p1Home, p2Home);
+
+  const isValid = (x: number, y: number): boolean => {
+    if (x < cx - halfSpan || x > cx + halfSpan || y < cy - halfSpan || y > cy + halfSpan) return false;
+    if (Math.hypot(x - cx, y - cy) < minDist) return false;
+    for (const p of planets) {
+      if (Math.hypot(p.x - x, p.y - y) < minDist) return false;
+    }
+    return true;
+  };
+
+  let attempts = 0;
+  while (planets.length + 1 < target && attempts < 2000) {
+    attempts++;
+    const x = cx + (rng() * 2 - 1) * halfSpan;
+    const y = cy + (rng() * 2 - 1) * halfSpan;
+    const mx = 2 * cx - x;
+    const my = 2 * cy - y;
+    if (Math.hypot(x - mx, y - my) < minDist) continue;
+    if (!isValid(x, y) || !isValid(mx, my)) continue;
+    const growth = 1 + Math.floor(rng() * 5);
+    const ships = 8 + Math.floor(rng() * 44);
+    planets.push({
+      id: planets.length,
+      owner: 0,
+      ships,
+      growthRate: growth,
+      x,
+      y,
+    });
+    planets.push({
+      id: planets.length,
+      owner: 0,
+      ships,
+      growthRate: growth,
+      x: mx,
+      y: my,
+    });
+  }
+
+  return planets;
+}

@@ -51,6 +51,7 @@ interface SpireLeaderboardEntry {
   id: string;
   userId?: string;
   nickname: string;
+  ngPlus?: number;
   floor: number;
   turns: number;
   relicCount: number;
@@ -377,6 +378,9 @@ async function getSpireLeaderboard(kv: KVNamespace): Promise<SpireLeaderboardEnt
 }
 
 function isBetterSpireEntry(candidate: SpireLeaderboardEntry, current: SpireLeaderboardEntry): boolean {
+  const cNg = candidate.ngPlus ?? 0;
+  const curNg = current.ngPlus ?? 0;
+  if (cNg !== curNg) return cNg > curNg;
   if (candidate.floor !== current.floor) return candidate.floor > current.floor;
   if (candidate.turns !== current.turns) return candidate.turns < current.turns;
   return candidate.createdAt > current.createdAt;
@@ -393,6 +397,8 @@ function deduplicateSpireLeaderboard(entries: SpireLeaderboardEntry[]): SpireLea
   }
   return [...byKey.values()]
     .sort((a, b) => {
+      const ngDiff = (b.ngPlus ?? 0) - (a.ngPlus ?? 0);
+      if (ngDiff !== 0) return ngDiff;
       if (b.floor !== a.floor) return b.floor - a.floor;
       if (a.turns !== b.turns) return a.turns - b.turns;
       return b.createdAt - a.createdAt;
@@ -745,9 +751,10 @@ export default {
           id: `sp_${crypto.randomUUID()}`,
           ...(assignedUserId ? { userId: assignedUserId } : {}),
           nickname,
-          floor: Math.max(1, Math.min(25, Math.floor(Number(data.floor) || 1))),
+          ngPlus: Math.max(0, Math.min(999, Math.floor(Number(data.ngPlus) || 0))),
+          floor: Math.max(1, Math.min(35, Math.floor(Number(data.floor) || 1))),
           turns: Math.max(1, Math.min(2000, Math.floor(Number(data.turns) || 1))),
-          relicCount: Math.max(0, Math.min(16, Math.floor(Number(data.relicCount) || 0))),
+          relicCount: Math.max(0, Math.min(96, Math.floor(Number(data.relicCount) || 0))),
           ...(sanitizeText(data.pilotName, 32) ? { pilotName: sanitizeText(data.pilotName, 32) } : {}),
           ...(data.isBot === true ? { isBot: true } : {}),
           ...(data.isAgent === true ? { isAgent: true } : {}),

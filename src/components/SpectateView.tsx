@@ -30,6 +30,7 @@ import { ALL_BOTS, getBotById, makeMap, newSeed, type Preset, type SpectateConfi
 import { BotSelect, MapFields } from './Controls';
 import { loadCustomScriptOptions, resolveBotOrScript, type CustomScriptOption } from './customScripts';
 import { Modal } from './Modal';
+import { PlayView } from './PlayView';
 import { Replay, type Cosmetics, type ReplayTelemetry } from './Replay';
 
 interface LiveEngine {
@@ -232,17 +233,31 @@ export function SpectateView({
   const [scriptError, setScriptError] = useState<string | null>(null);
   const sessionCounterRef = useRef(1);
   const engineRef = useRef<LiveEngine | null>(null);
-  const [session, setSession] = useState<SpectateSession | null>(() => {
-    if (!initialConfig) return null;
-    const setup = createLiveSetup(initialConfig, sessionCounterRef.current++);
-    engineRef.current = setup.engine;
-    return setup.session;
-  });
+  const [session, setSession] = useState<SpectateSession | null>(null);
   const [savedMsg, setSavedMsg] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [replays, setReplays] = useState<CompactReplay[]>(loadLocalReplays);
   const [pasteJson, setPasteJson] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [interactiveLive, setInteractiveLive] = useState(true);
+  const [liveInteractive, setLiveInteractive] = useState<{
+    id: number;
+    blueBot: Bot;
+    redBot: Bot;
+    preset: Preset;
+    seed: number;
+    hazardMode: HazardMode;
+  } | null>(() => {
+    const initCfg = initialConfig ?? defaults;
+    return {
+      id: sessionCounterRef.current++,
+      blueBot: getBotById(initCfg.blueId),
+      redBot: getBotById(initCfg.redId),
+      preset: initCfg.preset,
+      seed: initCfg.seed,
+      hazardMode: 'none',
+    };
+  });
 
   useEffect(() => {
     let ignore = false;
@@ -262,7 +277,23 @@ export function SpectateView({
           resolveBotOrScript(settings.blueId, customScripts),
           resolveBotOrScript(settings.redId, customScripts),
         ]);
-        const setup = createLiveSetup(settings, sessionCounterRef.current++, blueBot, redBot, mode);
+        const sid = sessionCounterRef.current++;
+        if (interactiveLive) {
+          engineRef.current = null;
+          setSession(null);
+          setLiveInteractive({
+            id: sid,
+            blueBot,
+            redBot,
+            preset: settings.preset,
+            seed: settings.seed,
+            hazardMode: mode,
+          });
+          setSavedMsg(false);
+          return;
+        }
+        setLiveInteractive(null);
+        const setup = createLiveSetup(settings, sid, blueBot, redBot, mode);
         engineRef.current = setup.engine;
         setSession(setup.session);
         setSavedMsg(false);
@@ -270,7 +301,7 @@ export function SpectateView({
         setScriptError(err instanceof Error ? err.message : t('脚本编译失败。', 'Script compilation failed.'));
       }
     },
-    [customScripts, hazardMode, t]
+    [customScripts, hazardMode, interactiveLive, t]
   );
 
   function startRandomClash() {
@@ -399,6 +430,7 @@ export function SpectateView({
 
   function handleLoadReplay(replay: CompactReplay) {
     engineRef.current = null;
+    setLiveInteractive(null);
     setSession(replayToSession(replay, sessionCounterRef.current++));
     setSavedMsg(false);
     setLibraryOpen(false);
@@ -465,6 +497,16 @@ export function SpectateView({
             <option value="fog">{t('🌫️ 战争迷雾 + ⚡ 航道', '🌫️ Fog of War + ⚡ Lanes')}</option>
           </select>
         </label>
+        <button
+          type="button"
+          aria-pressed={interactiveLive}
+          onClick={() => setInteractiveLive((v) => !v)}
+          title={t('开启后双 AI 实时开打，且你可随时点击/拖拽蓝方星球人工干预', 'When ON, both AIs fight live and you can click/drag Blue planets to intervene anytime')}
+        >
+          {interactiveLive
+            ? t('⚡ 实时介入模式：开', '⚡ Live Override: ON')
+            : t('🤖 纯观战演算（含耗时）', '🤖 Telemetry Spectate')}
+        </button>
         <button className="primary" onClick={() => void startLive(config, hazardMode)}>
           {t('▶ 开始实时对战', '▶ Start Live Match')}
         </button>
@@ -489,7 +531,20 @@ export function SpectateView({
         {scriptError && <span className="red">{scriptError}</span>}
       </section>
 
-      {session ? (
+      {liveInteractive ? (
+        <PlayView
+          key={liveInteractive.id}
+          opponent={liveInteractive.redBot}
+          initialPilotBot={liveInteractive.blueBot}
+          initialAuto
+          initialPreset={liveInteractive.preset}
+          initialSeed={liveInteractive.seed}
+          initialHazardMode={liveInteractive.hazardMode}
+          blueLabel={liveInteractive.blueBot.info.name}
+          cosmetics={cosmetics}
+          onFinish={() => onProgress(recordSpectateMatch())}
+        />
+      ) : session ? (
         session.mode === 'live' ? (
           <Replay
             key={session.id}

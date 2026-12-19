@@ -8,9 +8,10 @@ import {
   planetDistance,
   stepTurn,
 } from './engine';
-import { createRng, getMapByPreset, MAP_PRESETS } from './mapGenerator';
+import { createRng, generateMegaGalaxyMap, getMapByPreset, MAP_PRESETS } from './mapGenerator';
 import type {
   BotGameView,
+  BotGameRules,
   Fleet,
   GameState,
   MatchWinner,
@@ -26,7 +27,15 @@ import type {
 // Relics
 // ============================================================================
 
-export type RelicArchetype = 'warp' | 'economy' | 'fortress' | 'sniper' | 'navigator' | 'commander';
+export type RelicArchetype =
+  | 'warp'
+  | 'economy'
+  | 'fortress'
+  | 'sniper'
+  | 'navigator'
+  | 'commander'
+  | 'swarm'
+  | 'singularity';
 
 export const MAX_RELIC_LEVEL = 3;
 
@@ -90,6 +99,20 @@ export const ARCHETYPE_SYNERGIES: Record<RelicArchetype, ArchetypeSynergyDef> = 
     color: '#fb923c',
     tier1Desc: '2级：所有指挥官技能能耗 -10（最低 15）',
     tier2Desc: '4级：所有技能能耗 -20（最低 15），且每回合额外 +3 能量',
+  },
+  swarm: {
+    archetype: 'swarm',
+    label: '蜂群流',
+    color: '#2dd4bf',
+    tier1Desc: '2级：我方星球多于敌方时，最高产星额外 +(星差, 上限4) 战舰/回合',
+    tier2Desc: '4级：上限提升至 8，且每次占领星球时增援最近友星 +6 战舰',
+  },
+  singularity: {
+    archetype: 'singularity',
+    label: '奇点流',
+    color: '#e879f9',
+    tier1Desc: '2级：每回合使敌方兵力最高星损耗 3 艘战舰（最低留 1）',
+    tier2Desc: '4级：损耗提升至 7 艘战舰，且每回合额外恢复 +3 能量',
   },
 };
 
@@ -417,6 +440,112 @@ export const RELICS: RelicDef[] = [
     ],
     color: '#ea580c',
   },
+  // swarm (4)
+  {
+    id: 'hive-spawner',
+    name: '母巢孵化池',
+    archetype: 'swarm',
+    archetypeLabel: '蜂群流',
+    description: '我方拥有星球 ≥ 5 时，每回合为兵力最少的 2 颗己方星各增援 +2 战舰',
+    levelDescriptions: [
+      '我方拥有星球 ≥ 5 时，每回合为兵力最少的 2 颗己方星各增援 +2 战舰',
+      '我方拥有星球 ≥ 5 时，每回合为兵力最少的 2 颗己方星各增援 +4 战舰',
+      '我方拥有星球 ≥ 5 时，每回合为兵力最少的 2 颗己方星各增援 +7 战舰',
+    ],
+    color: '#2dd4bf',
+  },
+  {
+    id: 'split-fission',
+    name: '分裂引擎',
+    archetype: 'swarm',
+    archetypeLabel: '蜂群流',
+    description: '我方 ≥ 15 艘战舰的舰队抵达目标时额外分裂 +2 战舰',
+    levelDescriptions: [
+      '我方 ≥ 15 艘战舰的舰队抵达目标时额外分裂 +2 战舰',
+      '我方 ≥ 15 艘战舰的舰队抵达目标时额外分裂 +4 战舰',
+      '我方 ≥ 15 艘战舰的舰队抵达目标时额外分裂 +7 战舰',
+    ],
+    color: '#14b8a6',
+  },
+  {
+    id: 'overwhelm-aura',
+    name: '人海压制',
+    archetype: 'swarm',
+    archetypeLabel: '蜂群流',
+    description: '我方星球数多于敌方时，我方进攻有效攻击力 +12%',
+    levelDescriptions: [
+      '我方星球数多于敌方时，我方进攻有效攻击力 +12%',
+      '我方星球数多于敌方时，我方进攻有效攻击力 +22%',
+      '我方星球数多于敌方时，我方进攻有效攻击力 +35%',
+    ],
+    color: '#5eead4',
+  },
+  {
+    id: 'zerg-rush-core',
+    name: '虫群狂潮',
+    archetype: 'swarm',
+    archetypeLabel: '蜂群流',
+    description: '单次派出超过出发星当前 60% 兵力的舰队飞行时间 -1 回合（最短 1）',
+    levelDescriptions: [
+      '单次派出超过出发星当前 60% 兵力的舰队飞行时间 -1 回合（最短 1）',
+      '单次派出超过出发星当前 50% 兵力的舰队飞行时间 -1 回合（最短 1）',
+      '单次派出超过出发星当前 50% 兵力的舰队飞行时间 -2 回合（最短 1）',
+    ],
+    color: '#0d9488',
+  },
+  // singularity (4)
+  {
+    id: 'gravity-siphon',
+    name: '引力虹吸',
+    archetype: 'singularity',
+    archetypeLabel: '奇点流',
+    description: '占领敌方星球时，吸取敌方最高兵力星 5% 兵力（至少 3 艘）转化为我方驻军',
+    levelDescriptions: [
+      '占领敌方星球时，吸取敌方最高兵力星 5% 兵力（至少 3 艘）转化为我方驻军',
+      '占领敌方星球时，吸取敌方最高兵力星 9% 兵力（至少 3 艘）转化为我方驻军',
+      '占领敌方星球时，吸取敌方最高兵力星 14% 兵力（至少 3 艘）转化为我方驻军',
+    ],
+    color: '#e879f9',
+  },
+  {
+    id: 'entropy-field',
+    name: '熵增力场',
+    archetype: 'singularity',
+    archetypeLabel: '奇点流',
+    description: '每 3 回合对所有敌方星球造成 -2 艘战舰损耗（最低留 1 艘）',
+    levelDescriptions: [
+      '每 3 回合对所有敌方星球造成 -2 艘战舰损耗（最低留 1 艘）',
+      '每 3 回合对所有敌方星球造成 -4 艘战舰损耗（最低留 1 艘）',
+      '每 3 回合对所有敌方星球造成 -7 艘战舰损耗（最低留 1 艘）',
+    ],
+    color: '#d946ef',
+  },
+  {
+    id: 'dark-matter-core',
+    name: '暗物质反应堆',
+    archetype: 'singularity',
+    archetypeLabel: '奇点流',
+    description: '释放任意指挥官技能后，下 1 回合我方所有进攻额外 +18% 攻击力',
+    levelDescriptions: [
+      '释放任意指挥官技能后，下 1 回合我方所有进攻额外 +18% 攻击力',
+      '释放任意指挥官技能后，下 1 回合我方所有进攻额外 +32% 攻击力',
+      '释放任意指挥官技能后，下 1 回合我方所有进攻额外 +50% 攻击力',
+    ],
+    color: '#f0abfc',
+  },
+  {
+    id: 'nova-harvest',
+    name: '奇点收割',
+    archetype: 'singularity',
+    archetypeLabel: '奇点流',
+    description: '存在地形异常（黑洞/陨石/迷雾）时，我方所有星球每回合额外 +1 战舰（常规每 2 回合）',
+    levelDescriptions: [
+      '存在地形异常（黑洞/陨石/迷雾）时，我方所有星球每回合额外 +1 战舰（常规每 2 回合）',
+      '存在地形异常（黑洞/陨石/迷雾）时，我方所有星球每回合额外 +2 战舰（常规每 2 回合）',
+      '存在地形异常（黑洞/陨石/迷雾）时，我方所有星球每回合额外 +3 战舰（常规每 2 回合）',
+    ],
+    color: '#c026d3',
+  },
 ];
 
 export function getRelicById(id: string): RelicDef | undefined {
@@ -451,7 +580,16 @@ export function getActiveSynergies(relicIds: readonly string[]): ActiveArchetype
     if (!def) continue;
     pointsByArch.set(def.archetype, (pointsByArch.get(def.archetype) ?? 0) + lv);
   }
-  const order: RelicArchetype[] = ['warp', 'economy', 'fortress', 'sniper', 'navigator', 'commander'];
+  const order: RelicArchetype[] = [
+    'warp',
+    'economy',
+    'fortress',
+    'sniper',
+    'navigator',
+    'commander',
+    'swarm',
+    'singularity',
+  ];
   return order.map((archetype) => {
     const meta = ARCHETYPE_SYNERGIES[archetype];
     const points = pointsByArch.get(archetype) ?? 0;
@@ -564,7 +702,7 @@ const WONDER_TEMPLATES: Record<WonderType, { label: string; description: string;
 
 export interface SpireStageDef {
   stage: number;
-  act: 1 | 2 | 3 | 4 | 5;
+  act: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   actTitle: string;
   title: string;
   botId: string;
@@ -572,6 +710,18 @@ export interface SpireStageDef {
   wonders: number;
   enemyStartingShips: number;
   isBoss?: boolean;
+  planetCount?: number;
+  coreGrowth?: number;
+  enemyExtraColonies?: number;
+  enemyHomeGrowthBonus?: number;
+  maxTurns?: number;
+  bountyPlanets?: number;
+  maxOrdersPerTurn?: number;
+  planetShipCap?: number;
+  solarFlarePeriod?: number;
+  neutralAwakenPeriod?: number;
+  challengeTagZh?: string;
+  challengeTagEn?: string;
   lore: string;
   loreEn: string;
   tip: string;
@@ -996,6 +1146,239 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     algoTag: '终极综合考题 · 不完全信息 × 稀疏航程 × 动态奇点全维度博弈',
     algoTagEn: 'Grandmaster Exam · Fog × Fuel Range × Dynamic Singularity',
   },
+  // Act VI: 宏大星域 (Floors 26–30 · Mega-Galaxy 36 -> 52 planets · 100% transparent API rules)
+  {
+    stage: 26,
+    act: 6,
+    actTitle: '宏大星域',
+    title: '第 26 层 · 巨星前哨',
+    botId: 'grok-champion',
+    preset: 'random',
+    wonders: 3,
+    enemyStartingShips: 160,
+    planetCount: 36,
+    coreGrowth: 8,
+    enemyExtraColonies: 1,
+    enemyHomeGrowthBonus: 1,
+    challengeTagZh: '36 星宏大星域 · 敌方双母星 · 中央 8 产核心星',
+    challengeTagEn: '36-Planet Mega-Galaxy · Enemy Twin Homeworlds · 8-Growth Core',
+    lore: '星图尺度骤然展开至 36 颗星球，敌方已先行建立双核前哨并虎视眈眈中央 8 产星。',
+    loreEn: 'The chart expands to 36 worlds; the enemy opens with twin cores eyeing the central 8-growth prize.',
+    tip: '全图视野透明：优先评估敌方较弱分核与中央 8 产核心的回本周期，集中火力破一点。',
+    tipEn: 'Fully visible state: weigh the weaker enemy colony vs. the central 8-growth core and focus fire.',
+    algoTag: '大规模规划 (36 星) · 非对称双核与高产核心 ROI 博弈',
+    algoTagEn: 'Scale Planning (36 Planets) · Twin-Core & High-Growth Core ROI',
+  },
+  {
+    stage: 27,
+    act: 6,
+    actTitle: '宏大星域',
+    title: '第 27 层 · 双核星海',
+    botId: 'hydrogen-champion',
+    preset: 'random',
+    wonders: 3,
+    enemyStartingShips: 180,
+    planetCount: 40,
+    coreGrowth: 8,
+    enemyExtraColonies: 1,
+    enemyHomeGrowthBonus: 2,
+    challengeTagZh: '40 星宏大星域 · 黑洞禁飞 + 双超空间航道 · 敌方双母星',
+    challengeTagEn: '40-Planet Mega-Galaxy · Black Hole + Twin Lanes · Twin Cores',
+    lore: '40 颗星辰环绕中央黑洞展开，双超空间航道让每一次多跳调度都牵动全局。',
+    loreEn: '40 worlds orbit a central black hole where twin hyperspace lanes govern cross-sector tempo.',
+    tip: '利用超空间航道绕开黑洞直插敌方高产分矿，防止后方闲置兵力滞留。',
+    tipEn: 'Exploit hyperspace lanes around the black hole to strike enemy growth hubs before they snowball.',
+    algoTag: '大规模图论 (40 星) · 割点咽喉与多战线兵力流调度',
+    algoTagEn: 'Large Graph Routing (40 Planets) · Chokepoints & Multi-Front Flow',
+  },
+  {
+    stage: 28,
+    act: 6,
+    actTitle: '宏大星域',
+    title: '第 28 层 · 幽影星域',
+    botId: 'hydrogen-minimax',
+    preset: 'random',
+    wonders: 3,
+    enemyStartingShips: 195,
+    planetCount: 44,
+    coreGrowth: 9,
+    enemyExtraColonies: 1,
+    enemyHomeGrowthBonus: 2,
+    challengeTagZh: '44 星宏大星域 · A+B 战争迷雾 + 单跳航程上限',
+    challengeTagEn: '44-Planet Mega-Galaxy · A+B Fog of War + Fuel Range Cap',
+    lore: '44 颗星域笼罩在暗幕迷雾与干扰星云之下，单跳燃料限制要求搭建多级接力星网。',
+    loreEn: '44 worlds vanish under dark shroud and jamming clouds with bounded single-hop fuel range.',
+    tip: '派轻型侦察舰点亮干扰星云边缘，稳步向前推进接力跳板直取中央 9 产星。',
+    tipEn: 'Scout jamming clouds with small fleets and advance relay stepping stones toward the 9-growth core.',
+    algoTag: '不完全信息大规模图 (44 星) · 迷雾侦察 × 燃料接力网',
+    algoTagEn: 'Large Imperfect-Info Graph (44 Planets) · Scouting × Fuel Relays',
+  },
+  {
+    stage: 29,
+    act: 6,
+    actTitle: '宏大星域',
+    title: '第 29 层 · 闪电奇点',
+    botId: 'deepseek-blitz',
+    preset: 'random',
+    wonders: 3,
+    enemyStartingShips: 215,
+    planetCount: 48,
+    coreGrowth: 9,
+    enemyExtraColonies: 2,
+    enemyHomeGrowthBonus: 2,
+    maxTurns: 120,
+    challengeTagZh: '48 星 · 敌方三星夹击 · 120 回合限时闪电战',
+    challengeTagEn: '48 Planets · Enemy Triple Cores · 120-Turn Blitz Limit',
+    lore: '48 星域进入倒计时闪电战：敌方三星起手，必须在 120 回合内完成压制或终局兵力反超。',
+    loreEn: 'A 48-planet countdown blitz: the enemy opens with triple cores and only 120 turns remain.',
+    tip: '注意剩余回合数（view.maxTurns = 120）：果断放弃慢回本边角星，直扑高产与敌方核心。',
+    tipEn: 'Watch remaining turns (maxTurns = 120): skip slow rim worlds and push high-growth cores.',
+    algoTag: '有限视野高压博弈 (48 星) · 120T 闪电战回本周期截断',
+    algoTagEn: 'Horizon-Constrained Blitz (48 Planets) · 120T Payback Cutoff',
+  },
+  {
+    stage: 30,
+    act: 6,
+    actTitle: '宏大星域',
+    title: '终局 Boss · 终焉星海',
+    botId: 'sol-champion',
+    preset: 'random',
+    wonders: 3,
+    enemyStartingShips: 245,
+    planetCount: 52,
+    coreGrowth: 10,
+    enemyExtraColonies: 2,
+    enemyHomeGrowthBonus: 3,
+    isBoss: true,
+    challengeTagZh: '52 星终焉星海 · 敌方三星 · 中央 10 产 · 全地形叠加',
+    challengeTagEn: '52-Planet Finale · Triple Cores · 10-Growth Core · All Hazards',
+    lore: '52 颗星辰构成终极宏大星域：三星敌阵、10 产核心、黑洞迷雾与动态风暴全面交汇。',
+    loreEn: '52 worlds form the ultimate galaxy: triple enemy cores, a 10-growth heart, and every hazard.',
+    tip: '通关第 30 层即可解锁更高周目（NG+1、NG+2…），挑战更强透明化多星敌阵！',
+    tipEn: 'Clear Floor 30 to unlock higher NG+ cycles with transparent multi-core escalation!',
+    algoTag: '终焉全维度总考 (52 星) · 宏大星域 × 多核非对称 × 迷雾奇点',
+    algoTagEn: 'Grand Finale (52 Planets) · Mega-Galaxy × Asymmetric × Fog',
+  },
+  // Act VII: 法则重构 (Floors 31–35 · Dynamic Protocol Laws exposed via view.rules)
+  {
+    stage: 31,
+    act: 7,
+    actTitle: '法则重构',
+    title: '第 31 层 · 黄金悬赏',
+    botId: 'grok-champion',
+    preset: 'random',
+    wonders: 3,
+    enemyStartingShips: 175,
+    planetCount: 32,
+    coreGrowth: 8,
+    enemyExtraColonies: 1,
+    bountyPlanets: 2,
+    challengeTagZh: '🏆 赏金星 ×2 (抢下全军+15% & +40能量) · view.rules.bountyPlanetIds',
+    challengeTagEn: '🏆 Bounty Planets ×2 (+15% fleet & +40 Energy) · view.rules.bountyPlanetIds',
+    lore: '星海理事会重启古代遗迹悬赏协议：两颗黄金赏金星藏有远古补给矩阵，先到者全军跃迁增援。',
+    loreEn: 'The Star Council activates ancient bounty beacons: two golden planets hold empire-wide reinforcement caches.',
+    tip: '脚本可读取 view.rules.bountyPlanetIds 识别悬赏星，优先调兵抢占滚雪球。',
+    tipEn: 'Scripts can read view.rules.bountyPlanetIds to prioritize capturing bounty worlds first.',
+    algoTag: '协议 API 进阶 · 赏金目标估值与抢点竞速',
+    algoTagEn: 'Protocol API · Bounty Target Valuation & Race',
+  },
+  {
+    stage: 32,
+    act: 7,
+    actTitle: '法则重构',
+    title: '第 32 层 · 电磁静默',
+    botId: 'hydrogen-champion',
+    preset: 'random',
+    wonders: 3,
+    enemyStartingShips: 190,
+    planetCount: 34,
+    coreGrowth: 8,
+    enemyExtraColonies: 1,
+    maxOrdersPerTurn: 4,
+    challengeTagZh: '📡 电磁静默：每回合仅执行前 4 条指令 · view.rules.maxOrdersPerTurn',
+    challengeTagEn: '📡 EM Silence: max 4 orders/turn · view.rules.maxOrdersPerTurn',
+    lore: '太阳风压制了指挥信道，每回合只有排在最前的 4 条指令能穿透静默抵达舰队。',
+    loreEn: 'Solar interference caps command bandwidth: only your first 4 orders execute each turn.',
+    tip: '脚本可读取 view.rules.maxOrdersPerTurn，把最重要、最有价值的指令排在数组最前面。',
+    tipEn: 'Read view.rules.maxOrdersPerTurn and sort your highest-value orders to the front of the array.',
+    algoTag: '带宽受限规划 · 指令优先级排序 (Top-K Dispatch)',
+    algoTagEn: 'Bandwidth-Constrained Planning · Top-K Order Sorting',
+  },
+  {
+    stage: 33,
+    act: 7,
+    actTitle: '法则重构',
+    title: '第 33 层 · 过载禁区',
+    botId: 'hydrogen-minimax',
+    preset: 'random',
+    wonders: 3,
+    enemyStartingShips: 205,
+    planetCount: 36,
+    coreGrowth: 9,
+    enemyExtraColonies: 1,
+    planetShipCap: 160,
+    solarFlarePeriod: 12,
+    challengeTagZh: '⚠️ 过载停产 160 · ☀️ 耀斑每 12T (-15%) · view.rules',
+    challengeTagEn: '⚠️ Cap 160 (no growth) · ☀️ Solar Flare every 12T (-15%)',
+    lore: '超载的母星会因补给崩溃而停产，每隔 12 回合的太阳耀斑更会灼烧全场兵力最密集的两颗星球。',
+    loreEn: 'Overcrowded planets halt production at 160 ships, while solar flares scorch the two largest garrisons every 12 turns.',
+    tip: '读取 view.rules.planetShipCap 与 solarFlareInTurns，在停产和耀斑前分散前线兵力。',
+    tipEn: 'Read planetShipCap & solarFlareInTurns to evacuate ships before caps or flares hit.',
+    algoTag: '反囤兵调度 · 软上限疏散与周期事件规避',
+    algoTagEn: 'Anti-Turtle Logistics · Soft-Cap Evacuation & Flare Timing',
+  },
+  {
+    stage: 34,
+    act: 7,
+    actTitle: '法则重构',
+    title: '第 34 层 · 边境苏醒',
+    botId: 'deepseek-blitz',
+    preset: 'random',
+    wonders: 3,
+    enemyStartingShips: 220,
+    planetCount: 40,
+    coreGrowth: 9,
+    enemyExtraColonies: 2,
+    neutralAwakenPeriod: 10,
+    bountyPlanets: 1,
+    maxOrdersPerTurn: 5,
+    challengeTagZh: '🛡️ 中立苏醒每 10T (+5兵) · 赏金×1 · 指令限 5 · 迷雾',
+    challengeTagEn: '🛡️ Neutral Awaken 10T (+5) · Bounty ×1 · Max 5 Orders · Fog',
+    lore: '休眠的中立星卫每 10 回合苏醒加固一次，迷雾与限流同时逼近，越晚扩张代价越高。',
+    loreEn: 'Dormant neutral garrisons awaken every 10 turns (+5 ships) beneath fog and a 5-order cap.',
+    tip: '结合 view.rules.neutralAwakenInTurns 与 maxOrdersPerTurn，优先在苏醒前收割高产中立星。',
+    tipEn: 'Time expansions before neutralAwakenInTurns hits zero using top-5 prioritized orders.',
+    algoTag: '动态窗口博弈 · 中立扩张节奏 × 迷雾带宽综合',
+    algoTagEn: 'Dynamic Window Game · Neutral Tempo × Fog × Order Cap',
+  },
+  {
+    stage: 35,
+    act: 7,
+    actTitle: '法则重构',
+    title: '终焉法则 · 星海编年史',
+    botId: 'sol-champion',
+    preset: 'random',
+    wonders: 3,
+    enemyStartingShips: 250,
+    planetCount: 44,
+    coreGrowth: 10,
+    enemyExtraColonies: 2,
+    enemyHomeGrowthBonus: 3,
+    bountyPlanets: 2,
+    maxOrdersPerTurn: 5,
+    planetShipCap: 180,
+    solarFlarePeriod: 12,
+    neutralAwakenPeriod: 10,
+    isBoss: true,
+    challengeTagZh: '👑 全法则终考：赏金×2 · 限5指令 · 上限180 · 耀斑12T · 苏醒10T',
+    challengeTagEn: '👑 Grand Law Exam: Bounty×2 · 5 Orders · Cap 180 · Flare 12T · Awaken 10T',
+    lore: '三十五层终焉殿堂：人类十五年算法智慧与全新星海法则在此汇合，唯有真正读懂 view.rules 的指挥官才能登顶。',
+    loreEn: 'Floor 35 Grand Citadel: 15 years of Planet Wars AI meets every dynamic law—only view.rules mastery conquers it.',
+    tip: '阅读工坊或「📖 玩法与 API 百科」中的示例，针对赏金、带宽、过载与耀斑编写专属策略！',
+    tipEn: 'Check the Rules & API Guide for a view.rules starter snippet and conquer every law!',
+    algoTag: '法则重构终极总考 · 全 API 协同 × 宏大星域终局',
+    algoTagEn: 'Lawbreaker Finale · Full view.rules Mastery × Mega-Galaxy',
+  },
 ];
 
 export type DailyMutatorId =
@@ -1097,10 +1480,11 @@ export const MAX_SPIRE_STAGE = SPIRE_STAGES.length;
 export interface SpireRunState {
   runId: string;
   seed: number;
-  currentStage: number; // 1..20
-  maxStage: number; // 20
+  currentStage: number; // 1..30
+  maxStage: number; // 30
   ownedRelicIds: string[];
   bossBotId: string;
+  ngPlus?: number;
   completed: boolean;
   failed: boolean;
   startedAt: number;
@@ -1151,16 +1535,19 @@ export function clearSpireRun(): void {
   }
 }
 
-export function createNewSpireRun(seed: number = Date.now()): SpireRunState {
+export function createNewSpireRun(seed: number = Date.now(), ngPlus = 0): SpireRunState {
   const rng = createRng(seed);
   const bossBotId = FINAL_BOSS_BOT_IDS[Math.floor(rng() * FINAL_BOSS_BOT_IDS.length)];
+  const safeNgPlus = Math.max(0, Math.floor(ngPlus));
+  const starterRelics = safeNgPlus >= 2 ? rollRelicDraft([], seed + 77, 1).map((r) => r.id) : [];
   const run: SpireRunState = {
     runId: `spire-${seed}`,
     seed,
     currentStage: 1,
     maxStage: MAX_SPIRE_STAGE,
-    ownedRelicIds: [],
+    ownedRelicIds: starterRelics,
     bossBotId,
+    ngPlus: safeNgPlus,
     completed: false,
     failed: false,
     startedAt: Date.now(),
@@ -1480,6 +1867,13 @@ export interface RoguelikeBattleState {
   skillCooldowns: Record<SkillId, number>;
   events: string[];
   mercyStreak?: number;
+  ngPlus?: number;
+  darkMatterBoostTurns?: number;
+  bountyPlanetIds?: number[];
+  maxOrdersPerTurn?: number;
+  planetShipCap?: number;
+  solarFlarePeriod?: number;
+  neutralAwakenPeriod?: number;
 }
 
 export function segmentIntersectsCircle(
@@ -1605,20 +1999,46 @@ export function getSpireRouteInfo(
 export function createSpireBotView(state: RoguelikeBattleState, player: PlayerId): BotGameView {
   const hasGrowthMutator = state.mutator?.id === 'growth-1.5';
   const hasFortress = state.wonders.some((w) => w.type === 'fortress');
-  if (!hasGrowthMutator && !hasFortress) {
-    return createTopologyBotView(state.game, player, state.topology);
-  }
   const fortressIds = hasFortress
     ? new Set(state.wonders.filter((w) => w.type === 'fortress').map((w) => w.planetId))
     : null;
-  const adjustedPlanets = state.game.planets.map((p) => {
-    let effGrowth = p.growthRate + (fortressIds?.has(p.id) ? 1 : 0);
-    if (hasGrowthMutator) {
-      effGrowth = Math.ceil(effGrowth * 1.5);
-    }
-    return effGrowth === p.growthRate ? p : { ...p, growthRate: effGrowth };
-  });
-  return createTopologyBotView({ ...state.game, planets: adjustedPlanets }, player, state.topology);
+  const gameForView =
+    !hasGrowthMutator && !hasFortress
+      ? state.game
+      : {
+          ...state.game,
+          planets: state.game.planets.map((p) => {
+            let effGrowth = p.growthRate + (fortressIds?.has(p.id) ? 1 : 0);
+            if (hasGrowthMutator) {
+              effGrowth = Math.ceil(effGrowth * 1.5);
+            }
+            return effGrowth === p.growthRate ? p : { ...p, growthRate: effGrowth };
+          }),
+        };
+  const view = createTopologyBotView(gameForView, player, state.topology);
+  const rules: BotGameRules = {};
+  let hasRules = false;
+  if (state.bountyPlanetIds && state.bountyPlanetIds.length > 0) {
+    rules.bountyPlanetIds = [...state.bountyPlanetIds];
+    hasRules = true;
+  }
+  if (state.maxOrdersPerTurn !== undefined) {
+    rules.maxOrdersPerTurn = state.maxOrdersPerTurn;
+    hasRules = true;
+  }
+  if (state.planetShipCap !== undefined) {
+    rules.planetShipCap = state.planetShipCap;
+    hasRules = true;
+  }
+  if (state.solarFlarePeriod && state.solarFlarePeriod > 0) {
+    rules.solarFlareInTurns = state.solarFlarePeriod - (state.game.turn % state.solarFlarePeriod);
+    hasRules = true;
+  }
+  if (state.neutralAwakenPeriod && state.neutralAwakenPeriod > 0) {
+    rules.neutralAwakenInTurns = state.neutralAwakenPeriod - (state.game.turn % state.neutralAwakenPeriod);
+    hasRules = true;
+  }
+  return hasRules ? { ...view, rules } : view;
 }
 
 export function createTopologyBotView(
@@ -1895,11 +2315,11 @@ function buildStageTopology(
     }
   }
   const safeFuelRange = Math.max(9, maxNearestDist + 1);
-  const useFog = stage === 21 || stage >= 24;
-  const useFuel = stage >= 22;
-  const useOrbit = stage === 23 || stage === 25;
-  const useBlackHole = stage >= 24;
-  const useWormholeShift = stage >= 23;
+  const useFog = stage === 21 || stage === 24 || stage === 25 || stage === 28 || stage === 30 || stage === 34 || stage === 35;
+  const useFuel = (stage >= 22 && stage <= 25) || stage === 28 || stage === 30 || stage === 34;
+  const useOrbit = stage === 23 || stage === 25 || stage === 29 || stage === 30 || stage === 35;
+  const useBlackHole = stage === 24 || stage === 25 || stage === 27 || stage === 29 || stage === 30 || stage === 33 || stage === 35;
+  const useWormholeShift = stage === 23 || stage === 24 || stage === 25 || stage === 29 || stage === 30 || stage === 35;
   const laneCount = stage >= 23 ? 2 : 1;
 
   const activeBlackHole = useBlackHole ? blackHole : undefined;
@@ -1907,20 +2327,25 @@ function buildStageTopology(
 
   const orbitRadius = Math.max(2.6, Math.min(4.8, (maxX - minX) * 0.22));
   const initAngle = ((seed % 360) * Math.PI) / 180;
-  const asteroidBelt = useOrbit
+  const useAsteroid = useOrbit || stage === 26 || stage === 32;
+  const asteroidBelt = useAsteroid
     ? {
-        cx: cx + Math.cos(initAngle) * orbitRadius,
-        cy: cy + Math.sin(initAngle) * orbitRadius,
-        radius: Math.max(1.8, Math.min(3.2, minDistToPlanet * 0.58)),
+        cx: useOrbit ? cx + Math.cos(initAngle) * orbitRadius : cx,
+        cy: useOrbit ? cy + Math.sin(initAngle) * orbitRadius : cy,
+        radius: Math.max(1.8, Math.min(3.4, minDistToPlanet * 0.58)),
         delayTurns: 2,
         attritionRate: 0.1,
-        orbit: {
-          centerX: cx,
-          centerY: cy,
-          orbitRadius,
-          angle: initAngle,
-          periodTurns: 10,
-        },
+        ...(useOrbit
+          ? {
+              orbit: {
+                centerX: cx,
+                centerY: cy,
+                orbitRadius,
+                angle: initAngle,
+                periodTurns: 10,
+              },
+            }
+          : {}),
       }
     : undefined;
 
@@ -2038,11 +2463,15 @@ export function initStageBattle(
   stage: number,
   relics: readonly string[],
   seed: number,
-  dailyMutator?: DailyMutator
+  dailyMutator?: DailyMutator,
+  ngPlus = 0
 ): RoguelikeBattleState {
   const clampedStage = Math.max(1, Math.min(MAX_SPIRE_STAGE, stage));
   const stageDef = SPIRE_STAGES.find((s) => s.stage === clampedStage) ?? SPIRE_STAGES[0];
-  const planets = getMapByPreset(stageDef.preset, seed);
+  const safeNgPlus = Math.max(0, Math.floor(ngPlus));
+  const planets = stageDef.planetCount
+    ? generateMegaGalaxyMap(seed, stageDef.planetCount, stageDef.coreGrowth ?? 8)
+    : getMapByPreset(stageDef.preset, seed);
 
   const levels = getRelicLevels(relics);
 
@@ -2084,13 +2513,33 @@ export function initStageBattle(
     }
   }
 
-  // P2 homeworld starting ships (unless daily mutator overrides)
+  // P2 homeworld starting ships & transparent NG+ / multi-core escalation
   const p2Home = planets.find((p) => p.owner === 2);
   if (p2Home) {
+    const baseShips = stageDef.enemyStartingShips;
     if (dailyMutator?.id === 'boss-headstart-50') {
       p2Home.ships += 50;
     } else {
-      p2Home.ships = stageDef.enemyStartingShips;
+      p2Home.ships = Math.round(baseShips * (1 + 0.25 * safeNgPlus));
+    }
+    const growthBonus = (stageDef.enemyHomeGrowthBonus ?? 0) + Math.min(4, safeNgPlus);
+    if (growthBonus > 0) {
+      p2Home.growthRate += growthBonus;
+    }
+    const extraColonies = Math.min(
+      3,
+      (stageDef.enemyExtraColonies ?? 0) + (safeNgPlus >= 1 && (clampedStage % 5 === 0 || safeNgPlus >= 2) ? 1 : 0)
+    );
+    if (extraColonies > 0) {
+      const candidates = planets
+        .filter((p) => p.owner === 0)
+        .sort((a, b) => Math.hypot(a.x - p2Home.x, a.y - p2Home.y) - Math.hypot(b.x - p2Home.x, b.y - p2Home.y))
+        .slice(0, extraColonies);
+      for (const col of candidates) {
+        col.owner = 2;
+        col.ships = Math.round((65 + clampedStage * 2) * (1 + 0.2 * safeNgPlus));
+        col.growthRate = Math.max(3, col.growthRate + Math.min(3, safeNgPlus));
+      }
     }
   }
 
@@ -2129,8 +2578,28 @@ export function initStageBattle(
   const capLv = levels.get('tactical-capacitor') ?? 0;
   const startEnergyBonus = getLevelValue(capLv, [20, 40, 60]) + getLevelValue(radarLv, [10, 20, 30]);
 
+  let bountyPlanetIds: number[] | undefined;
+  if (stageDef.bountyPlanets && stageDef.bountyPlanets > 0) {
+    const neutrals = planets.filter((p) => p.owner === 0);
+    if (neutrals.length > 0) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of planets) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      bountyPlanetIds = neutrals
+        .sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy))
+        .slice(0, stageDef.bountyPlanets)
+        .map((p) => p.id);
+    }
+  }
+
   return {
-    game: createInitialState(planets, DEFAULT_MAX_TURNS),
+    game: createInitialState(planets, stageDef.maxTurns ?? DEFAULT_MAX_TURNS),
     stage: stageDef.stage,
     botId,
     relicIds: [...relics],
@@ -2145,6 +2614,13 @@ export function initStageBattle(
     },
     events: [],
     mercyStreak: 0,
+    ngPlus: safeNgPlus,
+    darkMatterBoostTurns: 0,
+    ...(bountyPlanetIds ? { bountyPlanetIds } : {}),
+    ...(stageDef.maxOrdersPerTurn !== undefined ? { maxOrdersPerTurn: stageDef.maxOrdersPerTurn } : {}),
+    ...(stageDef.planetShipCap !== undefined ? { planetShipCap: stageDef.planetShipCap } : {}),
+    ...(stageDef.solarFlarePeriod !== undefined ? { solarFlarePeriod: stageDef.solarFlarePeriod } : {}),
+    ...(stageDef.neutralAwakenPeriod !== undefined ? { neutralAwakenPeriod: stageDef.neutralAwakenPeriod } : {}),
   };
 }
 
@@ -2237,6 +2713,13 @@ export function applyCommanderSkill(
     }
   }
 
+  const darkMatterLv = levels.get('dark-matter-core') ?? 0;
+  const nextDarkMatterTurns =
+    darkMatterLv > 0 ? Math.max(1, battle.darkMatterBoostTurns ?? 0) : (battle.darkMatterBoostTurns ?? 0);
+  if (darkMatterLv > 0) {
+    events.push(`暗物质反应堆：下回合我方进攻获得 +${getLevelValue(darkMatterLv, [18, 32, 50])}% 攻击力`);
+  }
+
   return {
     ...battle,
     game: {
@@ -2250,6 +2733,7 @@ export function applyCommanderSkill(
       [skillId]: cooldown,
     },
     events,
+    darkMatterBoostTurns: nextDarkMatterTurns,
   };
 }
 
@@ -2283,6 +2767,7 @@ function applyRoguelikeOrders(
     );
     if (routeInfo.blocked) continue;
 
+    const srcShipsBefore = src.ships;
     src.ships -= ships;
     let launchedShips = ships;
     let dist = planetDistance(src, dst);
@@ -2322,6 +2807,14 @@ function applyRoguelikeOrders(
 
       if (synergyTiers.navigator === 2 && dst.owner === 1) {
         dist = Math.max(1, dist - 1);
+      }
+
+      const rushLv = relicLevels.get('zerg-rush-core') ?? 0;
+      if (rushLv > 0 && srcShipsBefore > 0) {
+        const threshold = rushLv >= 2 ? 0.5 : 0.6;
+        if (ships / srcShipsBefore >= threshold) {
+          dist = Math.max(1, dist - (rushLv >= 3 ? 2 : 1));
+        }
       }
     }
 
@@ -2378,6 +2871,8 @@ export function stepRoguelikeTurn(
     sniper: getSynergyTier(battle.relicIds, 'sniper'),
     navigator: getSynergyTier(battle.relicIds, 'navigator'),
     commander: getSynergyTier(battle.relicIds, 'commander'),
+    swarm: getSynergyTier(battle.relicIds, 'swarm'),
+    singularity: getSynergyTier(battle.relicIds, 'singularity'),
   };
   const planets = clonePlanets(battle.game.planets);
   const fleets = cloneFleets(battle.game.fleets);
@@ -2389,16 +2884,35 @@ export function stepRoguelikeTurn(
   const nextFleetIdRef = { value: battle.game.nextFleetId };
   const events: string[] = [];
   let bonusEnergyFromEvents = 0;
+  let nextBountyIds = battle.bountyPlanetIds ? [...battle.bountyPlanetIds] : undefined;
 
-  // 1. Departure
-  applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, relicLevels, synergyTiers, wonderByPlanet, battle.topology, battle.mutator);
+  // 1. Departure (Act VII order bandwidth cap)
+  const effectiveP1Orders =
+    battle.maxOrdersPerTurn !== undefined ? p1Orders.slice(0, battle.maxOrdersPerTurn) : p1Orders;
+  if (battle.maxOrdersPerTurn !== undefined && p1Orders.length > battle.maxOrdersPerTurn) {
+    events.push(`📡 电磁静默：已截断超出的 ${p1Orders.length - battle.maxOrdersPerTurn} 条指令（上限 ${battle.maxOrdersPerTurn}/回合）`);
+  }
+  applyRoguelikeOrders(planets, fleets, effectiveP1Orders, 1, nextFleetIdRef, relicLevels, synergyTiers, wonderByPlanet, battle.topology, battle.mutator);
   applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, relicLevels, synergyTiers, wonderByPlanet, battle.topology, battle.mutator);
 
   // 2. Advancement
   const overclockLv = relicLevels.get('overclock-forge') ?? 0;
+  const hiveLv = relicLevels.get('hive-spawner') ?? 0;
+  const novaLv = relicLevels.get('nova-harvest') ?? 0;
+  const entropyLv = relicLevels.get('entropy-field') ?? 0;
+  const hasTopologyHazard = Boolean(
+    battle.topology?.blackHole || battle.topology?.asteroidBelt || battle.topology?.fogOfWar
+  );
   let bestP1GrowthPlanet: Planet | null = null;
+  let p1PlanetCountPre = 0;
+  let p2PlanetCountPre = 0;
   for (const p of planets) {
+    if (p.owner === 1) p1PlanetCountPre++;
+    else if (p.owner === 2) p2PlanetCountPre++;
     if (p.owner !== 0) {
+      if (battle.planetShipCap !== undefined && p.ships >= battle.planetShipCap) {
+        continue;
+      }
       let growth = p.growthRate;
       const wonder = wonderByPlanet.get(p.id);
       if (wonder?.type === 'fortress') {
@@ -2409,6 +2923,9 @@ export function stepRoguelikeTurn(
       }
       if (p.owner === 1 && overclockLv > 0 && p.growthRate >= 4) {
         growth += overclockLv;
+      }
+      if (p.owner === 1 && novaLv > 0 && (hasTopologyHazard || (battle.game.turn + 1) % 2 === 0)) {
+        growth += novaLv;
       }
       if (p.owner === 1 && (!bestP1GrowthPlanet || p.growthRate > bestP1GrowthPlanet.growthRate)) {
         bestP1GrowthPlanet = p;
@@ -2422,6 +2939,35 @@ export function stepRoguelikeTurn(
   if (synergyTiers.economy === 2 && (battle.game.turn + 1) % 2 === 1) {
     for (const p of planets) {
       if (p.owner === 1) p.ships += 1;
+    }
+  }
+  if (hiveLv > 0 && p1PlanetCountPre >= 5) {
+    const bonus = getLevelValue(hiveLv, [2, 4, 7]);
+    const weakP1 = planets
+      .filter((p) => p.owner === 1)
+      .sort((a, b) => a.ships - b.ships)
+      .slice(0, 2);
+    for (const p of weakP1) p.ships += bonus;
+  }
+  if (synergyTiers.swarm >= 1 && p1PlanetCountPre > p2PlanetCountPre && bestP1GrowthPlanet) {
+    const cap = synergyTiers.swarm === 2 ? 8 : 4;
+    bestP1GrowthPlanet.ships += Math.min(cap, p1PlanetCountPre - p2PlanetCountPre);
+  }
+  if (entropyLv > 0 && (battle.game.turn + 1) % 3 === 0) {
+    const drain = getLevelValue(entropyLv, [2, 4, 7]);
+    for (const p of planets) {
+      if (p.owner === 2 && p.ships > 1) {
+        p.ships = Math.max(1, p.ships - drain);
+      }
+    }
+  }
+  if (synergyTiers.singularity >= 1) {
+    const strongestP2 = planets
+      .filter((p) => p.owner === 2 && p.ships > 1)
+      .sort((a, b) => b.ships - a.ships)[0];
+    if (strongestP2) {
+      const loss = synergyTiers.singularity === 2 ? 7 : 3;
+      strongestP2.ships = Math.max(1, strongestP2.ships - loss);
     }
   }
   for (const f of fleets) {
@@ -2452,6 +2998,11 @@ export function stepRoguelikeTurn(
   const refundLv = relicLevels.get('colony-refund') ?? 0;
   const extractorLv = relicLevels.get('mineral-extractors') ?? 0;
   const counterLv = relicLevels.get('counter-protocol') ?? 0;
+  const fissionLv = relicLevels.get('split-fission') ?? 0;
+  const overwhelmLv = relicLevels.get('overwhelm-aura') ?? 0;
+  const siphonLv = relicLevels.get('gravity-siphon') ?? 0;
+  const darkMatterLv = relicLevels.get('dark-matter-core') ?? 0;
+  const darkMatterActive = (battle.darkMatterBoostTurns ?? 0) > 0 && darkMatterLv > 0;
 
   for (const [planetId, arriving] of arrivingByPlanet.entries()) {
     const planet = planets[planetId];
@@ -2475,6 +3026,19 @@ export function stepRoguelikeTurn(
       if (f.owner === 2) p2Arrived += f.ships;
     }
 
+    // Relic: split-fission (P1 fleets with >= 15 ships gain +2/+4/+7 bonus on arrival)
+    if (fissionLv > 0) {
+      const fissionBonus = getLevelValue(fissionLv, [2, 4, 7]);
+      let extra = 0;
+      for (const f of arriving) {
+        if (f.owner === 1 && f.ships >= 15) extra += fissionBonus;
+      }
+      if (extra > 0) {
+        rawForces[1] += extra;
+        p1Arrived += extra;
+      }
+    }
+
     // Relic: relay-booster (+10% / +20% / +30% bonus ships on friendly reinforcement arrivals)
     if (prevOwner === 1 && p1Arrived > 0 && relayLv > 0) {
       const pct = getLevelValue(relayLv, [0.1, 0.2, 0.3]);
@@ -2494,6 +3058,12 @@ export function stepRoguelikeTurn(
       }
       if (opticsLv > 0 && p1LongRangeArrived > 0) {
         p1AtkMult += getLevelValue(opticsLv, [0.2, 0.35, 0.55]) * (p1LongRangeArrived / p1Arrived);
+      }
+      if (overwhelmLv > 0 && p1PlanetCountPre > p2PlanetCountPre) {
+        p1AtkMult += getLevelValue(overwhelmLv, [0.12, 0.22, 0.35]);
+      }
+      if (darkMatterActive) {
+        p1AtkMult += getLevelValue(darkMatterLv, [0.18, 0.32, 0.5]);
       }
     }
 
@@ -2595,6 +3165,48 @@ export function stepRoguelikeTurn(
     if (prevOwner === 1 && p2Arrived > 0 && planet.owner === 1 && synergyTiers.fortress === 2) {
       bonusEnergyFromEvents += 5;
     }
+
+    if (prevOwner === 2 && planet.owner === 1 && siphonLv > 0) {
+      const strongestEnemy = planets
+        .filter((p) => p.owner === 2 && p.id !== planet.id && p.ships > 1)
+        .sort((a, b) => b.ships - a.ships)[0];
+      if (strongestEnemy) {
+        const pct = getLevelValue(siphonLv, [0.05, 0.09, 0.14]);
+        const stolen = Math.min(strongestEnemy.ships - 1, Math.max(3, Math.floor(strongestEnemy.ships * pct)));
+        strongestEnemy.ships -= stolen;
+        planet.ships += stolen;
+        events.push(`引力虹吸：从敌星 #${strongestEnemy.id} 虹吸 ${stolen} 战舰`);
+      }
+    }
+
+    if (prevOwner !== 1 && planet.owner === 1 && synergyTiers.swarm === 2) {
+      const nearestAlly = planets
+        .filter((p) => p.owner === 1 && p.id !== planet.id)
+        .sort((a, b) => Math.hypot(a.x - planet.x, a.y - planet.y) - Math.hypot(b.x - planet.x, b.y - planet.y))[0];
+      if (nearestAlly) {
+        nearestAlly.ships += 6;
+      }
+    }
+
+    // Act VII: Golden Bounty Planet capture
+    if (nextBountyIds && prevOwner === 0 && (planet.owner === 1 || planet.owner === 2)) {
+      const bIdx = nextBountyIds.indexOf(planet.id);
+      if (bIdx >= 0) {
+        nextBountyIds.splice(bIdx, 1);
+        const captor = planet.owner;
+        for (const p of planets) {
+          if (p.owner === captor) {
+            p.ships += Math.max(5, Math.floor(p.ships * 0.15));
+          }
+        }
+        if (captor === 1) {
+          bonusEnergyFromEvents += 40;
+          events.push(`🏆 抢下赏金星 #${planet.id}！全军增援 +15% 并恢复 +40 能量`);
+        } else {
+          events.push(`⚠️ 敌军夺取赏金星 #${planet.id}，敌方全军增援 +15%！`);
+        }
+      }
+    }
   }
 
   // 4. Supernova countdown & eruption
@@ -2624,6 +3236,7 @@ export function stepRoguelikeTurn(
     ENERGY_PER_TURN +
     getLevelValue(bankLv, [4, 7, 10]) +
     (synergyTiers.commander === 2 ? 3 : 0) +
+    (synergyTiers.singularity === 2 ? 3 : 0) +
     bonusEnergyFromEvents;
   const nextEnergy = Math.min(MAX_ENERGY, battle.energy + energyGain);
   const nextCooldowns: Record<SkillId, number> = {
@@ -2632,8 +3245,32 @@ export function stepRoguelikeTurn(
     mobilize: Math.max(0, battle.skillCooldowns.mobilize - 1),
   };
 
-  // 6. Endgame check & dynamic topology progression
+  // 6. Endgame check & dynamic topology/law progression
   const nextTurn = battle.game.turn + 1;
+  if (battle.solarFlarePeriod && battle.solarFlarePeriod > 0 && nextTurn % battle.solarFlarePeriod === 0) {
+    const targets = planets
+      .filter((p) => p.owner !== 0 && p.ships > 1)
+      .sort((a, b) => b.ships - a.ships)
+      .slice(0, 2);
+    for (const p of targets) {
+      p.ships = Math.max(1, Math.floor(p.ships * 0.85));
+    }
+    if (targets.length > 0) {
+      events.push(`☀️ 太阳耀斑爆发！星球 ${targets.map((p) => `#${p.id}`).join('、')} 损兵 15%`);
+    }
+  }
+  if (battle.neutralAwakenPeriod && battle.neutralAwakenPeriod > 0 && nextTurn % battle.neutralAwakenPeriod === 0) {
+    let awakened = 0;
+    for (const p of planets) {
+      if (p.owner === 0) {
+        p.ships += 5;
+        awakened++;
+      }
+    }
+    if (awakened > 0) {
+      events.push(`🛡️ 边境中立星苏醒：${awakened} 颗未占领中立星各增援 +5 守军`);
+    }
+  }
   const { topology: nextTopology, events: topoEvents } = advanceTopologyForTurn(battle.topology, planets, nextTurn);
   if (topoEvents.length > 0) {
     events.push(...topoEvents);
@@ -2681,6 +3318,8 @@ export function stepRoguelikeTurn(
     skillCooldowns: nextCooldowns,
     events,
     mercyStreak: nextMercy,
+    darkMatterBoostTurns: Math.max(0, (battle.darkMatterBoostTurns ?? 0) - 1),
+    ...(nextBountyIds !== undefined ? { bountyPlanetIds: nextBountyIds } : {}),
   };
 }
 
@@ -2694,6 +3333,8 @@ const EMPTY_SYNERGY_TIERS: Record<RelicArchetype, 0 | 1 | 2> = {
   sniper: 0,
   navigator: 0,
   commander: 0,
+  swarm: 0,
+  singularity: 0,
 };
 const EMPTY_WONDER_MAP = new Map<number, PlanetWonder>();
 

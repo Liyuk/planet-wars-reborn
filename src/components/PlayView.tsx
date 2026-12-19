@@ -37,7 +37,9 @@ interface PlayProps {
   initialPilotBot?: Bot;
   initialHazardMode?: HazardMode;
   initialSeed?: number;
+  initialPreset?: Preset;
   initialAuto?: boolean;
+  blueLabel?: string;
   onProgress?: (result: ProgressionUpdateResult) => void;
   onFinish?: (winner: Exclude<GameState['winner'], null>) => void;
 }
@@ -69,7 +71,9 @@ export function PlayView({
   initialPilotBot,
   initialHazardMode,
   initialSeed,
+  initialPreset,
   initialAuto,
+  blueLabel,
   onProgress,
   onFinish,
 }: PlayProps) {
@@ -77,16 +81,17 @@ export function PlayView({
   const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
   const [pilotId, setPilotId] = useState(initialPilotBot ? '__arena_pilot__' : 'manual');
   const [botId, setBotId] = useState(ALL_BOTS[0].info.id);
-  const [preset, setPreset] = useState<Preset>('random');
+  const [preset, setPreset] = useState<Preset>(initialPreset ?? 'random');
   const [seed, setSeed] = useState(initialSeed ?? 2010);
   const [hazardMode, setHazardMode] = useState<HazardMode>(initialHazardMode ?? 'none');
   const [config, setConfig] = useState<MatchConfig>(() => {
+    const p = initialPreset ?? 'random';
     const s = initialSeed ?? 2010;
     const h = initialHazardMode ?? 'none';
-    const planets = makeMap(preset, s);
+    const planets = makeMap(p, s);
     return {
       bot: opponent ?? ALL_BOTS[0],
-      preset,
+      preset: p,
       seed: s,
       topology: createTopologyForMode(planets, h, s),
     };
@@ -303,9 +308,9 @@ export function PlayView({
       </label>
       <button className="primary" onClick={() => begin(makeConfig(getBotById(botId), preset, seed, hazardMode))}>{t('部署新对局', 'Deploy Match')}</button></section>}
     {replay && winner !== null ? <><button onClick={() => setReplay(false)}>{t('‹ 返回战果', '‹ Back to Report')}</button>
-      <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} topology={config.topology} replaySeed={config.seed} hazardMode={hazardMode} turnOrders={ordersLog.current} /></> :
+      <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={blueLabel ?? t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} topology={config.topology} replaySeed={config.seed} hazardMode={hazardMode} turnOrders={ordersLog.current} /></> :
     <div className="game-layout"><section className="panel battle-panel">
-      <div className="battle-title"><span className="blue">{t('玩家指挥部', 'Player Command')}</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>
+      <div className="battle-title"><span className="blue">{blueLabel ?? t('玩家指挥部', 'Player Command')}</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>
       {opponent && initialPilotBot && (
         <div className="controls" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
           <span className="hint">

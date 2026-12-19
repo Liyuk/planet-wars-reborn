@@ -218,7 +218,7 @@ export default function App() {
     },
     roguelike: {
       title: t('星海肉鸽', 'Roguelike Spire'),
-      detail: t('二十五层星海爬塔（5 幕）与每日种子挑战，构筑遗物、技能与图论博弈。', '25-floor Cosmic Spire (5 Acts) & Daily Seed challenge with relics, skills, and graph warfare.'),
+      detail: t('三十五层星海爬塔（7 幕 + 无限 NG+）与每日种子挑战，32 件可升级遗物与动态法则博弈。', '35-floor Cosmic Spire (7 Acts + infinite NG+) & Daily Seed challenge with 32 upgradeable relics.'),
     },
     spectate: {
       title: t('赛博斗蛐蛐', 'AI vs AI Spectate'),

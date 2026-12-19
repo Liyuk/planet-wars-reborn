@@ -93,7 +93,7 @@ export function OnboardingModal({ onClose, onStartMode }: OnboardingModalProps) 
               style={{ padding: '.75rem .9rem', fontWeight: 600 }}
               onClick={() => onStartMode('roguelike')}
             >
-              {t('⚔️ 挑战 25 层星海肉鸽', '⚔️ 25-Floor Roguelike Spire')}
+              {t('⚔️ 挑战 35 层星海肉鸽', '⚔️ 35-Floor Roguelike Spire')}
             </button>
             <button
               type="button"

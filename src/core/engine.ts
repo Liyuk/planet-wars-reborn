@@ -12,7 +12,7 @@ import type {
   TurnStats,
 } from './types';
 
-export const DEFAULT_MAX_TURNS = 200;
+export const DEFAULT_MAX_TURNS = 500;
 
 export function actualDistance(a: Pick<Planet, 'x' | 'y'>, b: Pick<Planet, 'x' | 'y'>): number {
   return Math.hypot(a.x - b.x, a.y - b.y);

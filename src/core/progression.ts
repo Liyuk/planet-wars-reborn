@@ -102,6 +102,7 @@ export interface ProgressionState {
   arenaRuns: number;
   scriptsUploaded: number;
   highestSpireFloor: number;
+  highestNgPlus?: number;
   skillsUsed: number;
   dailyClears: number;
   coopWins: number;
@@ -710,6 +711,7 @@ export function createDefaultProgression(): ProgressionState {
     arenaRuns: 0,
     scriptsUploaded: 0,
     highestSpireFloor: 0,
+    highestNgPlus: 0,
     skillsUsed: 0,
     dailyClears: 0,
     coopWins: 0,
@@ -769,6 +771,10 @@ export function loadProgression(): ProgressionState {
       highestSpireFloor:
         typeof parsed.highestSpireFloor === 'number' && Number.isFinite(parsed.highestSpireFloor)
           ? Math.max(0, parsed.highestSpireFloor)
+          : 0,
+      highestNgPlus:
+        typeof parsed.highestNgPlus === 'number' && Number.isFinite(parsed.highestNgPlus)
+          ? Math.max(0, Math.floor(parsed.highestNgPlus))
           : 0,
       skillsUsed:
         typeof parsed.skillsUsed === 'number' && Number.isFinite(parsed.skillsUsed)
@@ -1105,7 +1111,7 @@ export function recordScriptUpload(): ProgressionUpdateResult {
   return { state, xpGained, newlyUnlocked };
 }
 
-export function recordSpireStageWin(floor: number, isDaily = false): ProgressionUpdateResult {
+export function recordSpireStageWin(floor: number, isDaily = false, ngPlus = 0): ProgressionUpdateResult {
   const state = loadProgression();
   const newlyUnlocked: AchievementDef[] = [];
   let xpGained = 0;
@@ -1118,6 +1124,9 @@ export function recordSpireStageWin(floor: number, isDaily = false): Progression
     }
   } else {
     state.highestSpireFloor = Math.max(state.highestSpireFloor, floor);
+    if (floor >= 35) {
+      state.highestNgPlus = Math.max(state.highestNgPlus ?? 0, Math.max(0, Math.floor(ngPlus)) + 1);
+    }
     xpGained += 60 + floor * 10;
     if (state.highestSpireFloor >= 5) {
       xpGained += grantAchievement(state, 'spire-act1', newlyUnlocked);
@@ -1309,6 +1318,11 @@ export function mergeProgressionState(
       local.highestSpireFloor,
       safeRemote.highestSpireFloor,
       base.highestSpireFloor
+    ),
+    highestNgPlus: maxCounter(
+      local.highestNgPlus,
+      safeRemote.highestNgPlus,
+      base.highestNgPlus ?? 0
     ),
     skillsUsed: maxCounter(local.skillsUsed, safeRemote.skillsUsed, base.skillsUsed),
     dailyClears: maxCounter(local.dailyClears, safeRemote.dailyClears, base.dailyClears),

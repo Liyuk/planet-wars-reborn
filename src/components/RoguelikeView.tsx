@@ -4,6 +4,7 @@ import { getBotById } from '../core/bots';
 import { createInitialState, createSnapshot } from '../core/engine';
 import { createRng, getMapByPreset } from '../core/mapGenerator';
 import {
+  loadProgression,
   recordSkillUsed,
   recordSpireStageWin,
   type AchievementDef,
@@ -160,11 +161,14 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
   const [pilotId, setPilotId] = useState('manual');
   const [run, setRun] = useState<SpireRunState>(() => loadSpireRun() ?? createNewSpireRun());
+  const [unlockedNgPlus, setUnlockedNgPlus] = useState(() => loadProgression().highestNgPlus ?? 0);
+  const [selectedNgPlus, setSelectedNgPlus] = useState(() => run.ngPlus ?? 0);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [rerollsLeft, setRerollsLeft] = useState(1);
   const daily = useMemo(() => getDailyChallenge(), []);
 
   const [battle, setBattle] = useState<RoguelikeBattleState>(() =>
-    initStageBattle(run.currentStage, run.ownedRelicIds, run.seed + run.currentStage * 131)
+    initStageBattle(run.currentStage, run.ownedRelicIds, run.seed + run.currentStage * 131, undefined, run.ngPlus ?? 0)
   );
   const [ratio, setRatio] = useState(0.5);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
@@ -266,7 +270,9 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
         initStageBattle(
           activeRun.currentStage,
           activeRun.ownedRelicIds,
-          activeRun.seed + activeRun.currentStage * 131
+          activeRun.seed + activeRun.currentStage * 131,
+          undefined,
+          activeRun.ngPlus ?? 0
         )
       );
     } else {
@@ -274,12 +280,14 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     }
   };
 
-  const startNewRun = () => {
-    const fresh = createNewSpireRun(Date.now());
+  const startNewRun = (ngOverride?: number) => {
+    const ng = ngOverride ?? selectedNgPlus;
+    const fresh = createNewSpireRun(Date.now(), ng);
     setRun(fresh);
+    setSelectedNgPlus(ng);
     setMode('spire');
     setRerollsLeft(1);
-    resetBattleUi(initStageBattle(fresh.currentStage, fresh.ownedRelicIds, fresh.seed + 131));
+    resetBattleUi(initStageBattle(fresh.currentStage, fresh.ownedRelicIds, fresh.seed + 131, undefined, ng));
   };
 
   const retryCurrent = () => {
@@ -291,13 +299,13 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     saveSpireRun(updated);
     setRun(updated);
     resetBattleUi(
-      initStageBattle(updated.currentStage, updated.ownedRelicIds, updated.seed + updated.currentStage * 131)
+      initStageBattle(updated.currentStage, updated.ownedRelicIds, updated.seed + updated.currentStage * 131, undefined, updated.ngPlus ?? 0)
     );
   };
 
   const enterCurrentStage = () => {
     resetBattleUi(
-      initStageBattle(run.currentStage, run.ownedRelicIds, run.seed + run.currentStage * 131)
+      initStageBattle(run.currentStage, run.ownedRelicIds, run.seed + run.currentStage * 131, undefined, run.ngPlus ?? 0)
     );
   };
 
@@ -396,7 +404,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
       setAuto(false);
       if (next.game.winner === 1) {
         soundEngine.playVictory();
-        const progressRes = recordSpireStageWin(current.stage, mode === 'daily');
+        const progressRes = recordSpireStageWin(current.stage, mode === 'daily', run.ngPlus ?? 0);
+        setUnlockedNgPlus(progressRes.state.highestNgPlus ?? 0);
         if (onProgress) {
           onProgress(progressRes);
         } else if (progressRes.newlyUnlocked.length > 0) {
@@ -412,6 +421,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
             userId: user?.userId,
             token: user?.token,
             nickname: user?.nickname ?? t('星际指挥官', 'Star Commander'),
+            ngPlus: run.ngPlus ?? 0,
             floor: current.stage,
             turns: next.game.turn,
             relicCount: run.ownedRelicIds.length,
@@ -546,7 +556,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     };
     saveSpireRun(nextRun);
     setRun(nextRun);
-    resetBattleUi(initStageBattle(nextStage, nextRun.ownedRelicIds, nextRun.seed + nextStage * 131));
+    resetBattleUi(initStageBattle(nextStage, nextRun.ownedRelicIds, nextRun.seed + nextStage * 131, undefined, nextRun.ngPlus ?? 0));
   };
 
   const rerollDraft = () => {
@@ -581,7 +591,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   const synergyMap = useMemo(() => new Map(synergies.map((s) => [s.archetype, s])), [synergies]);
 
   const acts = useMemo(() => {
-    const groups: { act: 1 | 2 | 3 | 4 | 5; actTitle: string; stages: SpireStageDef[] }[] = [];
+    const groups: { act: 1 | 2 | 3 | 4 | 5 | 6 | 7; actTitle: string; stages: SpireStageDef[] }[] = [];
     for (const s of SPIRE_STAGES) {
       let g = groups.find((item) => item.act === s.act);
       if (!g) {
@@ -618,7 +628,25 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
             {mode === 'spire' && (
               <>
                 <span className="mono hint">Seed #{run.seed}</span>
-                <button onClick={startNewRun}>{t('↻ 重开爬塔', '↻ New Spire Run')}</button>
+                {unlockedNgPlus > 0 && (
+                  <label className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {t('周目', 'Cycle')}
+                    <select
+                      value={selectedNgPlus}
+                      onChange={(e) => setSelectedNgPlus(Number(e.target.value))}
+                    >
+                      {Array.from({ length: unlockedNgPlus + 1 }, (_, i) => (
+                        <option key={i} value={i}>
+                          {i === 0 ? t('NG+0 (标准)', 'NG+0 (Normal)') : `NG+${i}`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <button type="button" onClick={() => setGuideOpen(true)}>
+                  {t('📖 玩法与 API 百科', '📖 Rules & API Guide')}
+                </button>
+                <button onClick={() => startNewRun()}>{t('↻ 重开爬塔', '↻ New Spire Run')}</button>
               </>
             )}
           </div>
@@ -626,7 +654,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
 
         {mode === 'spire' ? (
           <div className="spire-bar">
-            <div className="spire-acts" aria-label={t('25层爬塔星图', '25-Floor Spire Map')}>
+            <div className="spire-acts" aria-label={t('35层爬塔星图', '35-Floor Spire Map')}>
               {acts.map((actGroup) => {
                 const actCleared = run.completed || actGroup.stages.every((s) => s.stage < run.currentStage);
                 const actActive = !run.completed && actGroup.stages.some((s) => s.stage === run.currentStage);
@@ -818,6 +846,41 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                   {wonderBadgeText(w)}
                 </span>
               ))}
+              {(run.ngPlus ?? 0) > 0 && (
+                <span className="wonder-pill" style={{ borderColor: '#f43f5e', color: '#fda4af' }}>
+                  🔥 NG+{run.ngPlus}
+                </span>
+              )}
+              {stageDef.challengeTagZh && (
+                <span className="wonder-pill" style={{ borderColor: '#facc15', color: '#fde047' }}>
+                  {lang === 'en' ? stageDef.challengeTagEn : stageDef.challengeTagZh}
+                </span>
+              )}
+              {battle.bountyPlanetIds && battle.bountyPlanetIds.length > 0 && (
+                <span className="wonder-pill" style={{ borderColor: '#facc15', color: '#fde047' }}>
+                  🏆 {t(`赏金星 #${battle.bountyPlanetIds.join(' #')}`, `Bounty #${battle.bountyPlanetIds.join(' #')}`)}
+                </span>
+              )}
+              {battle.maxOrdersPerTurn !== undefined && (
+                <span className="wonder-pill" style={{ borderColor: '#fb923c', color: '#fdba74' }}>
+                  📡 {t(`指令上限 ${battle.maxOrdersPerTurn}/T`, `Order Cap ${battle.maxOrdersPerTurn}/T`)}
+                </span>
+              )}
+              {battle.planetShipCap !== undefined && (
+                <span className="wonder-pill" style={{ borderColor: '#f472b6', color: '#f9a8d4' }}>
+                  ⚠️ {t(`过载停产 ${battle.planetShipCap}`, `Ship Cap ${battle.planetShipCap}`)}
+                </span>
+              )}
+              {battle.solarFlarePeriod !== undefined && (
+                <span className="wonder-pill" style={{ borderColor: '#ef4444', color: '#fca5a5' }}>
+                  ☀️ {t(`耀斑 ${battle.solarFlarePeriod - (snapshot.turn % battle.solarFlarePeriod)}T`, `Flare ${battle.solarFlarePeriod - (snapshot.turn % battle.solarFlarePeriod)}T`)}
+                </span>
+              )}
+              {battle.neutralAwakenPeriod !== undefined && (
+                <span className="wonder-pill" style={{ borderColor: '#2dd4bf', color: '#5eead4' }}>
+                  🛡️ {t(`苏醒 ${battle.neutralAwakenPeriod - (snapshot.turn % battle.neutralAwakenPeriod)}T`, `Awaken ${battle.neutralAwakenPeriod - (snapshot.turn % battle.neutralAwakenPeriod)}T`)}
+                </span>
+              )}
             </div>
           )}
 
@@ -898,7 +961,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                             {t('重试本层', 'Retry Floor')}
                           </button>
                         )}
-                        <button onClick={startNewRun}>{t('开启新一轮爬塔', 'Start New Run')}</button>
+                        <button onClick={() => startNewRun()}>{t('开启新一轮爬塔', 'Start New Run')}</button>
                       </>
                     ) : (
                       <button className="primary" onClick={retryCurrent}>
@@ -1069,6 +1132,63 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                 </button>
               );
             })}
+          </div>
+        </Modal>
+      )}
+      {/* Rules & API Guide Modal */}
+      {guideOpen && (
+        <Modal
+          title={t('📖 星海爬塔玩法与 API 百科 (Act I–VII · 35 层)', '📖 Spire Rules & view.rules API Guide (Acts I–VII · 35F)')}
+          onClose={() => setGuideOpen(false)}
+        >
+          <div style={{ display: 'grid', gap: 12, fontSize: '0.88rem' }}>
+            <div className="opponent-card">
+              <b>{t('🗺️ 七幕进阶路线（F1–F35 + 无限 NG+）', '🗺️ 7-Act Progression (F1–F35 + Infinite NG+)')}</b>
+              <ul style={{ margin: '8px 0 0', paddingLeft: 18, lineHeight: 1.65 }}>
+                <li><b>ACT I–II (F1–F10)</b>：{t('经典规则与 2010 基准 AI，学习贪心、ROI、防守与时间线。', 'Classic rules & 2010 baselines: greedy, ROI, defense, timeline.')}</li>
+                <li><b>ACT III–IV (F11–F20)</b>：{t('陨石带、超空间航道、黑洞禁飞区（通过 view.distance(a,b) 透明暴露）。', 'Asteroid belt, hyperspace lanes, black holes (exposed via view.distance).')}</li>
+                <li><b>ACT V (F21–F25)</b>：{t('A+B 战争迷雾（暗幕 + 随机干扰星云）、单跳燃料上限、动态漂移风暴与虫洞。', 'A+B Fog of War (shroud + jamming nebulae), fuel range, drifting storm & wormholes.')}</li>
+                <li><b>ACT VI (F26–F30)</b>：{t('宏大星域（36→52 颗星球）、敌方双/三星夹击、中央 8–10 产核心星、120T 闪电战。', 'Mega-Galaxy (36→52 planets), enemy twin/triple cores, 8–10 growth center, 120T blitz.')}</li>
+                <li><b>ACT VII (F31–F35)</b>：{t('法则重构：赏金星、电磁静默（限指令条数）、过载停产、太阳耀斑与中立苏醒（全部通过 view.rules 透明暴露！）。', 'Lawbreaker: Bounty planets, EM Silence order cap, ship cap, solar flare & neutral awakening (all exposed via view.rules!).')}</li>
+              </ul>
+            </div>
+            <div className="opponent-card">
+              <b>{t('🔌 脚本 API（100% 兼容旧脚本，新字段均为可选）', '🔌 Bot API (100% Backward Compatible)')}</b>
+              <pre className="mono" style={{ marginTop: 8, padding: 10, borderRadius: 8, background: 'rgba(2,6,23,0.75)', overflowX: 'auto', fontSize: '0.76rem' }}>{`function decideOrders(state) {
+  const rules = state.rules || {};
+  const bounties = new Set(rules.bountyPlanetIds || []); // F31/34/35
+  const cap = rules.planetShipCap || Infinity;           // F33/35
+  const maxOrders = rules.maxOrdersPerTurn || 50;        // F32/34/35
+  const flareSoon = (rules.solarFlareInTurns ?? 99) <= 2;
+
+  const orders = [];
+  for (const src of state.myPlanets) {
+    if (src.ships < 12) continue;
+    const target = state.notMyPlanets
+      .filter(p => Number.isFinite(state.distance(src.id, p.id)))
+      .sort((a, b) => {
+        const ab = bounties.has(a.id) ? 5 : 1;
+        const bb = bounties.has(b.id) ? 5 : 1;
+        const scoreA = (a.growthRate * ab) / (state.distance(src.id, a.id) + 1);
+        const scoreB = (b.growthRate * bb) / (state.distance(src.id, b.id) + 1);
+        return scoreB - scoreA;
+      })[0];
+    if (!target) continue;
+    const ratio = (src.ships >= cap * 0.85 || flareSoon) ? 0.8 : 0.55;
+    orders.push({ sourceId: src.id, destinationId: target.id, ships: Math.floor(src.ships * ratio) });
+  }
+  return orders.slice(0, maxOrders);
+}`}</pre>
+            </div>
+            <div className="opponent-card">
+              <b>{t('🎲 八大遗物流派（32 件可升级至 Lv.3）', '🎲 8 Relic Archetypes (32 Upgradeable Relics)')}</b>
+              <p className="hint" style={{ marginTop: 6 }}>
+                {t(
+                  '曲速流 · 经济流 · 堡垒流 · 狙击流 · 航道流 · 指挥官流 · 蜂群流 · 奇点流。每流派 4 件遗物，三选一可重复升级 Lv.1→Lv.3，等级总和达 2 / 4 激活强力羁绊！',
+                  'Warp · Economy · Fortress · Sniper · Navigator · Commander · Swarm · Singularity. 4 relics each, upgradeable Lv.1→Lv.3 with 2pt/4pt synergies.'
+                )}
+              </p>
+            </div>
           </div>
         </Modal>
       )}

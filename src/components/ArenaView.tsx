@@ -247,7 +247,7 @@ export function ArenaView({ onSpectate, onProgress }: { onSpectate: (config: Spe
             if (blue === red) continue;
             await new Promise<void>(resolve => window.setTimeout(resolve, 0));
             if (controller.signal.aborted) return;
-            const { winner } = simulateMatch(map, bots[blue], bots[red], { recordHistory: false });
+            const { winner } = simulateMatch(map, bots[blue], bots[red], { maxTurns: 250, recordHistory: false });
             const b = matrix[blue][red];
             const r = matrix[red][blue];
             b.games++;

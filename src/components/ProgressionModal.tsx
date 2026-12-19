@@ -233,7 +233,7 @@ export function ProgressionModal({
               nickname: user.nickname,
               floor: state.highestSpireFloor,
               turns: 100,
-              relicCount: Math.min(16, Math.max(0, state.highestSpireFloor - 1)),
+              relicCount: Math.min(96, Math.max(0, state.highestSpireFloor - 1)),
               pilotName: t('历史记录同步', 'Synced Record'),
             });
             if (!ignore) setSpireList(updated.slice(0, 100));
@@ -544,13 +544,13 @@ export function ProgressionModal({
 
       {activeTab === 'spire' && <>
         <div className="rank-line">
-          <h3>{t('🏔️ 星海爬塔天梯榜 (Top 100 · F1–F25)', '🏔️ Cosmic Spire Ladder (Top 100 · F1–F25)')}</h3>
+          <h3>{t(`🏔️ 星海爬塔天梯榜 (Top 100 · F1–F${MAX_SPIRE_STAGE})`, `🏔️ Cosmic Spire Ladder (Top 100 · F1–F${MAX_SPIRE_STAGE})`)}</h3>
           {renderCloudStatus(spireError)}
         </div>
         <p className="hint" style={{ marginBottom: 10 }}>
           {t(
-            '排名规则：按最高通关层数（F1–F25）降序，同层按通关回合数更少者居前。',
-            'Ranked by highest cleared floor (F1–F25), with fewer stage turns breaking ties.'
+            `排名规则：按最高周目（NG+）降序 → 最高通关层数（F1–F${MAX_SPIRE_STAGE}）降序 → 通关回合数升序。`,
+            `Ranked by NG+ cycle desc → best floor (F1–F${MAX_SPIRE_STAGE}) desc → fewer turns.`
           )}
         </p>
         {spireList === null ? (
@@ -580,7 +580,10 @@ export function ProgressionModal({
                       {e.isAgent && <span className="badge-agent">🤖 AGENT</span>}
                       {!e.isAgent && e.isBot && <span className="badge-bot">⚙️ BOT</span>}
                     </td>
-                    <td className="mono blue">F{e.floor}/{MAX_SPIRE_STAGE}</td>
+                    <td className="mono blue">
+                      {(e.ngPlus ?? 0) > 0 && <span className="uid-badge" style={{ marginRight: 4 }}>NG+{e.ngPlus}</span>}
+                      F{e.floor}/{MAX_SPIRE_STAGE}
+                    </td>
                     <td className="mono">T{e.turns}</td>
                     <td className="mono">{e.relicCount}</td>
                     <td>{e.pilotName ?? t('手动指挥', 'Manual')}</td>

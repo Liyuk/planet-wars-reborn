@@ -54,6 +54,14 @@ export interface TurnSnapshot {
   winner: MatchWinner;
 }
 
+export interface BotGameRules {
+  bountyPlanetIds?: number[];
+  maxOrdersPerTurn?: number;
+  planetShipCap?: number;
+  solarFlareInTurns?: number;
+  neutralAwakenInTurns?: number;
+}
+
 export interface BotGameView {
   turn: number;
   maxTurns: number;
@@ -66,6 +74,7 @@ export interface BotGameView {
   myFleets: Fleet[];
   enemyFleets: Fleet[];
   distance: (sourceId: number, destinationId: number) => number;
+  rules?: BotGameRules;
 }
 
 export interface BotInfo {

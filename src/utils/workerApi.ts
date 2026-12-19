@@ -68,6 +68,7 @@ export interface SpireLeaderboardEntry {
   id: string;
   userId?: string;
   nickname: string;
+  ngPlus?: number;
   floor: number;
   turns: number;
   relicCount: number;
@@ -81,6 +82,7 @@ export interface SubmitSpireInput {
   userId?: string;
   token?: string;
   nickname: string;
+  ngPlus?: number;
   floor: number;
   turns: number;
   relicCount: number;
@@ -624,17 +626,22 @@ export function deduplicateSpireLeaderboard(entries: SpireLeaderboardEntry[]): S
   for (const entry of entries) {
     const key = entry.userId || `nick:${entry.nickname.toLowerCase()}`;
     const existing = byKey.get(key);
+    const ng = entry.ngPlus ?? 0;
+    const exNg = existing?.ngPlus ?? 0;
     const better =
       !existing ||
-      entry.floor > existing.floor ||
-      (entry.floor === existing.floor && entry.turns < existing.turns) ||
-      (entry.floor === existing.floor && entry.turns === existing.turns && entry.createdAt > existing.createdAt);
+      ng > exNg ||
+      (ng === exNg && entry.floor > existing.floor) ||
+      (ng === exNg && entry.floor === existing.floor && entry.turns < existing.turns) ||
+      (ng === exNg && entry.floor === existing.floor && entry.turns === existing.turns && entry.createdAt > existing.createdAt);
     if (better) {
       byKey.set(key, entry);
     }
   }
   return [...byKey.values()]
     .sort((a, b) => {
+      const ngDiff = (b.ngPlus ?? 0) - (a.ngPlus ?? 0);
+      if (ngDiff !== 0) return ngDiff;
       if (b.floor !== a.floor) return b.floor - a.floor;
       if (a.turns !== b.turns) return a.turns - b.turns;
       return b.createdAt - a.createdAt;
@@ -689,9 +696,10 @@ export async function submitSpireScore(input: SubmitSpireInput): Promise<SpireLe
     id: `sp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     ...(cleanUserId ? { userId: cleanUserId } : {}),
     nickname: sanitizeText(input.nickname, 24) || '星际指挥官',
-    floor: Math.max(1, Math.min(25, Math.floor(input.floor))),
+    ngPlus: Math.max(0, Math.min(999, Math.floor(input.ngPlus ?? 0))),
+    floor: Math.max(1, Math.min(35, Math.floor(input.floor))),
     turns: Math.max(1, Math.min(2000, Math.floor(input.turns))),
-    relicCount: Math.max(0, Math.min(16, Math.floor(input.relicCount))),
+    relicCount: Math.max(0, Math.min(96, Math.floor(input.relicCount))),
     ...(cleanPilot ? { pilotName: cleanPilot } : {}),
     ...(input.isBot ? { isBot: true } : {}),
     ...(input.isAgent ? { isAgent: true } : {}),

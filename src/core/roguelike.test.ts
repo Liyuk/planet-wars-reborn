@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { ALL_BOTS } from './bots';
 import { strategistBot } from './bots/strategist';
 import { enforceStrategyBudget, normalizeStrategyConfig, STRATEGY_BUDGET, STRATEGY_WEIGHT_KEYS } from './customBot';
-import { createSnapshot, planetDistance } from './engine';
+import { createSnapshot, DEFAULT_MAX_TURNS, planetDistance } from './engine';
 import { shipsNeededToCapture, simulatePlanetFuture } from './future';
 import {
   decodeShareReplayHash,
@@ -50,24 +51,36 @@ import {
 } from './roguelike';
 
 describe('roguelike core', () => {
-  it('defines 24 relics (4 per archetype) across 6 archetypes and 25 spire stages across 5 acts and 5 daily mutators', () => {
-    expect(RELICS).toHaveLength(24);
-    const archetypes: RelicArchetype[] = ['warp', 'economy', 'fortress', 'sniper', 'navigator', 'commander'];
+  it('defines 32 relics (4 per archetype) across 8 archetypes and 35 spire stages across 7 acts and 5 daily mutators', () => {
+    expect(DEFAULT_MAX_TURNS).toBe(500);
+    expect(RELICS).toHaveLength(32);
+    const archetypes: RelicArchetype[] = [
+      'warp',
+      'economy',
+      'fortress',
+      'sniper',
+      'navigator',
+      'commander',
+      'swarm',
+      'singularity',
+    ];
     for (const arch of archetypes) {
       expect(RELICS.filter((r) => r.archetype === arch)).toHaveLength(4);
     }
 
     expect(COMMANDER_SKILLS).toHaveLength(3);
-    expect(SPIRE_STAGES).toHaveLength(25);
-    expect(MAX_SPIRE_STAGE).toBe(25);
+    expect(SPIRE_STAGES).toHaveLength(35);
+    expect(MAX_SPIRE_STAGE).toBe(35);
     expect(DAILY_MUTATORS).toHaveLength(5);
 
-    const expectedActs: Array<{ act: 1 | 2 | 3 | 4 | 5; title: string; count: number }> = [
+    const expectedActs: Array<{ act: 1 | 2 | 3 | 4 | 5 | 6 | 7; title: string; count: number }> = [
       { act: 1, title: '星海边缘', count: 5 },
       { act: 2, title: '星云走廊', count: 5 },
       { act: 3, title: '深空要塞', count: 5 },
       { act: 4, title: '终极王座', count: 5 },
       { act: 5, title: '视界迷雾', count: 5 },
+      { act: 6, title: '宏大星域', count: 5 },
+      { act: 7, title: '法则重构', count: 5 },
     ];
     for (const expected of expectedActs) {
       const stages = SPIRE_STAGES.filter((s) => s.act === expected.act);
@@ -81,26 +94,27 @@ describe('roguelike core', () => {
     expect(act4Boss.stage).toBe(20);
     expect(act4Boss.isBoss).toBe(true);
 
-    const bossStage = SPIRE_STAGES[24];
-    expect(bossStage.stage).toBe(25);
+    const act5Boss = SPIRE_STAGES[24];
+    expect(act5Boss.stage).toBe(25);
+    expect(act5Boss.isBoss).toBe(true);
+
+    const bossStage = SPIRE_STAGES[34];
+    expect(bossStage.stage).toBe(35);
     expect(bossStage.isBoss).toBe(true);
     expect(bossStage.wonders).toBe(3);
-    expect(bossStage.enemyStartingShips).toBe(130);
 
     const run = createNewSpireRun(12345);
-    expect(run.maxStage).toBe(25);
+    expect(run.maxStage).toBe(35);
     expect(run.currentStage).toBe(1);
 
     const stage1Battle = initStageBattle(1, [], 12345);
     const stage1P2 = stage1Battle.game.planets.find((p) => p.owner === 2)!;
     expect(stage1P2.ships).toBe(60);
 
-    const bossBattle = initStageBattle(25, [], 12345);
-    expect(bossBattle.stage).toBe(25);
+    const bossBattle = initStageBattle(35, [], 12345);
+    expect(bossBattle.stage).toBe(35);
     expect(FINAL_BOSS_BOT_IDS).toContain(bossBattle.botId);
     expect(bossBattle.wonders.length).toBeLessThanOrEqual(3);
-    const bossP2 = bossBattle.game.planets.find((p) => p.owner === 2)!;
-    expect(bossP2.ships).toBe(130);
   });
 
   describe('relic modifiers', () => {
@@ -704,11 +718,11 @@ describe('roguelike core', () => {
       expect(entries[1].floor).toBe(15);
     });
 
-    it('advances into Act V (F21-F25) even when all 24 relics are maxed at Lv.3 and migrates legacy F20 completed runs', () => {
+    it('advances through Act V -> Act VI -> Act VII (F21-F35) even when all 32 relics are maxed at Lv.3 and migrates legacy F20/F25/F30 completed runs', () => {
       const allRelics = RELICS.flatMap((r) => [r.id, r.id, r.id]);
       expect(rollRelicDraft(allRelics, 123)).toHaveLength(0);
 
-      for (let stage = 21; stage <= 25; stage++) {
+      for (let stage = 21; stage <= 35; stage++) {
         const b = initStageBattle(stage, allRelics, 7700 + stage);
         expect(b.stage).toBe(stage);
       }
@@ -724,22 +738,24 @@ describe('roguelike core', () => {
         },
       });
       try {
-        saveSpireRun({
-          runId: 'legacy-20',
-          seed: 999,
-          currentStage: 20,
-          maxStage: 20,
-          ownedRelicIds: allRelics,
-          bossBotId: 'sol-champion',
-          completed: true,
-          failed: false,
-          startedAt: 1000,
-        });
-        const migrated = loadSpireRun();
-        expect(migrated).not.toBeNull();
-        expect(migrated!.currentStage).toBe(21);
-        expect(migrated!.maxStage).toBe(25);
-        expect(migrated!.completed).toBe(false);
+        for (const legacyFloor of [20, 25, 30]) {
+          saveSpireRun({
+            runId: `legacy-${legacyFloor}`,
+            seed: 999,
+            currentStage: legacyFloor,
+            maxStage: legacyFloor,
+            ownedRelicIds: allRelics,
+            bossBotId: 'sol-champion',
+            completed: true,
+            failed: false,
+            startedAt: 1000,
+          });
+          const migrated = loadSpireRun();
+          expect(migrated).not.toBeNull();
+          expect(migrated!.currentStage).toBe(legacyFloor + 1);
+          expect(migrated!.maxStage).toBe(35);
+          expect(migrated!.completed).toBe(false);
+        }
         expect(store.has(SPIRE_STORAGE_KEY)).toBe(true);
       } finally {
         Object.defineProperty(globalThis, 'localStorage', {
@@ -911,6 +927,77 @@ describe('roguelike core', () => {
       // Move friendly planet within FOG_JAMMING_CLOSE_RANGE
       testPlanets[0].x = 15 - (FOG_JAMMING_CLOSE_RANGE - 0.5);
       expect(isFleetVisibleToPlayer(enemyFleet, testPlanets, [enemyFleet], 1, 9, [cloud])).toBe(true);
+    });
+
+    it('builds Act VI Mega-Galaxy (36->52 planets) with transparent NG+ scaling', () => {
+      const counts = [36, 40, 44, 48, 52];
+      counts.forEach((expectedCount, idx) => {
+        const b = initStageBattle(26 + idx, [], 9100 + idx);
+        expect(b.game.planets.length).toBeGreaterThanOrEqual(expectedCount - 1);
+        expect(b.game.planets[0].growthRate).toBeGreaterThanOrEqual(8);
+      });
+      const f29 = initStageBattle(29, [], 9103);
+      expect(f29.game.maxTurns).toBe(120);
+
+      const base = initStageBattle(26, [], 9200, undefined, 0);
+      const ng2 = initStageBattle(26, [], 9200, undefined, 2);
+      const baseP2 = base.game.planets.filter((p) => p.owner === 2);
+      const ng2P2 = ng2.game.planets.filter((p) => p.owner === 2);
+      expect(ng2P2.length).toBeGreaterThan(baseP2.length);
+      expect(ng2.game.planets.find((p) => p.id === 2)!.ships).toBeGreaterThan(
+        base.game.planets.find((p) => p.id === 2)!.ships
+      );
+      expect(ng2.game.planets.find((p) => p.id === 2)!.growthRate).toBeGreaterThan(
+        base.game.planets.find((p) => p.id === 2)!.growthRate
+      );
+    });
+
+    it('enforces Act VII (F31-F35) view.rules laws and keeps all 30 built-in bots crash-free', () => {
+      const f35 = initStageBattle(35, [], 9300);
+      const view = createSpireBotView(f35, 1);
+      expect(view.rules?.bountyPlanetIds?.length).toBe(2);
+      expect(view.rules?.maxOrdersPerTurn).toBe(5);
+      expect(view.rules?.planetShipCap).toBe(180);
+      expect(view.rules?.solarFlareInTurns).toBe(12);
+      expect(view.rules?.neutralAwakenInTurns).toBe(10);
+
+      // Order cap truncates > maxOrdersPerTurn
+      const p1 = f35.game.planets.find((p) => p.owner === 1)!;
+      p1.ships = 500;
+      const targets = f35.game.planets.filter((p) => p.owner !== 1).slice(0, 8);
+      const manyOrders = targets.map((t) => ({ sourceId: p1.id, destinationId: t.id, ships: 10 }));
+      const afterCap = stepRoguelikeTurn(f35, manyOrders, []);
+      expect(afterCap.events.some((e) => e.includes('电磁静默'))).toBe(true);
+
+      // Population overload stops growth at planetShipCap
+      const cappedBattle = initStageBattle(33, [], 9301);
+      const myP = cappedBattle.game.planets.find((p) => p.owner === 1)!;
+      myP.ships = 180;
+      const afterCapGrowth = stepRoguelikeTurn(cappedBattle, [], []);
+      expect(afterCapGrowth.game.planets[myP.id].ships).toBe(180);
+
+      // All 30 built-in bots execute safely on Act VI (F28) & Act VII (F35)
+      for (const stage of [28, 35]) {
+        const b = initStageBattle(stage, [], 9400 + stage);
+        const v1 = createSpireBotView(b, 1);
+        for (const bot of ALL_BOTS) {
+          const orders = bot.decideOrders(v1);
+          expect(Array.isArray(orders)).toBe(true);
+        }
+      }
+    });
+
+    it('supports swarm and singularity relics with 2pt/4pt synergies', () => {
+      const swarmRelics = ['hive-spawner', 'overwhelm-aura', 'split-fission', 'zerg-rush-core'];
+      const singRelics = ['gravity-siphon', 'entropy-field', 'dark-matter-core', 'nova-harvest'];
+      const syn = new Map(getActiveSynergies([...swarmRelics, ...singRelics]).map((s) => [s.archetype, s]));
+      expect(syn.get('swarm')?.tier).toBe(2);
+      expect(syn.get('singularity')?.tier).toBe(2);
+
+      const b = initStageBattle(1, ['dark-matter-core'], 9500);
+      b.energy = 100;
+      const boosted = applyCommanderSkill(b, 'warp-surge');
+      expect(boosted.darkMatterBoostTurns).toBe(1);
     });
   });
 });
