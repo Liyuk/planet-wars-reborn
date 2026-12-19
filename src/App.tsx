@@ -53,6 +53,14 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number]['id'];
 
+const NAV_GROUPS = [
+  { id: 'quick', icon: '🚀', labelZh: '快速对战', labelEn: 'Quick Play', tabs: ['play', 'coop'] as readonly Tab[] },
+  { id: 'roguelike', icon: '⚔️', labelZh: '星海肉鸽', labelEn: 'Cosmic Spire', tabs: ['roguelike'] as readonly Tab[] },
+  { id: 'arena-hub', icon: '🏟️', labelZh: '竞技场', labelEn: 'Arena', tabs: ['star-arena', 'spectate'] as readonly Tab[] },
+  { id: 'ranks', icon: '🏆', labelZh: '榜单与档案', labelEn: 'Ranks & Profile', tabs: ['leaderboard', 'profile'] as readonly Tab[] },
+  { id: 'lab', icon: '🧪', labelZh: '极客工坊', labelEn: 'Geek Lab', tabs: ['workshop', 'arena'] as readonly Tab[] },
+] as const;
+
 const shortUid = (userId: string) => `#${userId.replace(/^usr_/, '').slice(0, 6)}`;
 const ONBOARDED_KEY = 'pw_onboarded_v1';
 
@@ -171,11 +179,12 @@ export default function App() {
       : 'Planet Wars Reborn — 2010 Google AI Challenge 重构版';
   }, [lang]);
   const [tab, setTab] = useState<Tab>('play');
-  const [modal, setModal] = useState<'login' | 'rules' | 'onboarding' | 'changelog' | null>(() => {
+  const [modal, setModal] = useState<'login' | 'rules' | 'onboarding' | 'changelog' | null>(null);
+  const [tutorialActive, setTutorialActive] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(ONBOARDED_KEY) ? null : 'onboarding';
+      return !localStorage.getItem(ONBOARDED_KEY);
     } catch {
-      return 'onboarding';
+      return false;
     }
   });
   const [user, setUser] = useState(loadUserProfile);
@@ -487,12 +496,57 @@ export default function App() {
       </button>
       <button className="login-pill" onClick={login}><span className="status-dot" />{user ? <>{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></> : t('指挥官登录', 'Commander Login')}</button>
       <button aria-pressed={muted} onClick={() => { soundEngine.setMuted(!muted); setMuted(!muted); if (muted) soundEngine.playClick(); }}>{muted ? t('音效：关', 'SFX: Off') : t('音效：开', 'SFX: On')}</button>
-      <button onClick={() => setModal('onboarding')}>{t('新手引导', 'Guide')}</button><button onClick={() => setModal('rules')}>{t('规则', 'Rules')}</button><button onClick={() => setModal('changelog')}>{t('更新日志', 'Changelog')}</button></div>
+      <button onClick={() => { setSpectate(undefined); setTab('play'); setTutorialActive(true); soundEngine.playClick(); }}>{t('新手引导', 'Guide')}</button><button onClick={() => setModal('rules')}>{t('规则', 'Rules')}</button><button onClick={() => setModal('changelog')}>{t('更新日志', 'Changelog')}</button></div>
   </div></header>
-  <main className="shell"><nav className="nav-tabs" aria-label={t('游戏模式', 'Game Modes')}>{tabs.map((item, idx) => <span key={item.id} style={{ display: 'inline-flex', alignItems: 'center' }}>{(idx === 3 || idx === 7) && <span className="nav-divider" aria-hidden="true" />}<button aria-current={item.id === tab ? 'page' : undefined} onClick={() => activate(item.id)}><span aria-hidden="true">{item.icon}</span> {tabText[item.id].title}</button></span>)}</nav>
+  <main className="shell">{(() => {
+    const activeGroup = NAV_GROUPS.find(g => g.tabs.includes(tab)) ?? NAV_GROUPS[0];
+    return (
+      <>
+        <nav className="nav-tabs" aria-label={t('游戏模式', 'Game Modes')}>
+          {NAV_GROUPS.map((g, idx) => (
+            <span key={g.id} style={{ display: 'inline-flex', alignItems: 'center' }}>
+              {idx === 4 && <span className="nav-divider" aria-hidden="true" />}
+              <button
+                aria-current={g.id === activeGroup.id ? 'page' : undefined}
+                onClick={() => activate(g.tabs[0])}
+              >
+                <span aria-hidden="true">{g.icon}</span> {t(g.labelZh, g.labelEn)}
+              </button>
+            </span>
+          ))}
+        </nav>
+        {activeGroup.tabs.length > 1 && (
+          <div className="sub-nav-strip" role="tablist" aria-label={t('子模式', 'Sub-modes')}>
+            {activeGroup.tabs.map(subId => {
+              const info = tabs.find(x => x.id === subId)!;
+              return (
+                <button
+                  key={subId}
+                  role="tab"
+                  aria-selected={tab === subId}
+                  className={tab === subId ? 'active' : undefined}
+                  onClick={() => activate(subId)}
+                >
+                  <span aria-hidden="true">{info.icon}</span> {tabText[subId].title}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </>
+    );
+  })()}
     <section className="page-heading"><div><p className="eyebrow">COMMAND CONSOLE / {page.label}</p><div className="heading-inline"><h2>{pageText.title}</h2><p>{pageText.detail}</p></div></div>
       <button className="rank-chip" onClick={() => activate('profile')}><span style={{ color: rank.color }}>🎖️ {getRankTitle(rank, lang)}</span><b className="mono">{progress.xp} XP</b></button></section>
-    {tab === 'play' && <PlayView cosmetics={cosmetics} onProgress={onProgress} />}
+    {tab === 'play' && (
+      <PlayView
+        cosmetics={cosmetics}
+        tutorialMode={tutorialActive}
+        onCompleteTutorial={() => { markOnboarded(); setTutorialActive(false); }}
+        onStartSpire={() => { markOnboarded(); setTutorialActive(false); activate('roguelike'); }}
+        onProgress={onProgress}
+      />
+    )}
     {tab === 'coop' && <CoopView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} playerColor={cosmetics.playerColor} backdropId={cosmetics.backdropId} onProgress={onProgress} />}
     {tab === 'roguelike' && <RoguelikeView themeId={cosmetics.themeId} fleetSkinId={cosmetics.fleetSkinId} planetSkinId={progress.equippedPlanetSkin} playerColor={cosmetics.playerColor} backdropId={cosmetics.backdropId} onProgress={onProgress} onAchievements={unlocked => { if (unlocked.length) setToasts(queue => [...queue, ...unlocked]); }} />}
     {tab === 'spectate' && <SpectateView initialConfig={spectate} cosmetics={cosmetics} onProgress={onProgress} />}

@@ -25,8 +25,8 @@ export function OnboardingModal({ onClose, onStartMode }: OnboardingModalProps) 
           </h3>
           <p style={{ margin: 0, lineHeight: 1.55 }}>
             {t(
-              '占领高产星扩兵 → 派遣舰队抢占战略要点 → 灭光敌军或 200 回合总兵力领先获胜。',
-              'Capture high-growth planets to build fleets → seize key choke points → eliminate all enemy ships or lead in total ships at Turn 200.',
+              '占领高产星扩兵 → 派遣舰队抢占战略要点 → 灭光敌军或 500 回合总兵力领先获胜。',
+              'Capture high-growth planets to build fleets → seize key choke points → eliminate all enemy ships or lead in total ships at Turn 500.',
             )}
           </p>
         </section>

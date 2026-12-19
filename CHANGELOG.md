@@ -2,6 +2,17 @@
 
 All notable changes to **Planet Wars Reborn** are documented in this file.
 
+## [v1.6.0] - 2026-12-19
+
+### Added
+- **3-Step Interactive Live Tutorial (`PlayView` + `SpaceCanvas`)**: First-time visitors jump straight into a playable star map with no text-wall modal. A pulsing animated guide arrow (`guideArrow`) on the canvas directs players through **1. Drag to Launch → 2. Capture & Grow → 3. Crush Enemy**, with a skip button and replayable via the header `新手引导 / Guide` button.
+- **Floating In-Battle Callouts & Ceremonial Mission Report**: Added animated pop-in callouts on the canvas (`canvas-callout`) for enemy planet captures, high-growth core captures, first tutorial capture, and fleet-power overtakes; upgraded the end-of-match overlay with a 3-card `.report-stats-grid` (`Turns`, `Captures`, `Ships Sent`) and a primary `Enter 35F Cosmic Spire` CTA on victory.
+
+### Changed
+- **Slim 5-Entry Navigation + Sub-Mode Strip (`App.tsx`)**: Consolidated the 9 top-level tabs into 5 game-first entries (`🚀 Quick Play | ⚔️ Cosmic Spire | 🏟️ Arena | 🏆 Ranks & Profile | 🧪 Geek Lab`) with a compact `.sub-nav-strip` underneath when switching sub-modes, tucking `Script Workshop` and `AI Benchmark` into `Geek Lab` without removing any feature.
+- **Streamlined Quick-Play Bar & Auto-Start (`PlayView.tsx`)**: Replaced the dense default toolbar with 4 one-click difficulty pills (`🟢 Rookie / 🔵 Standard / 🟣 Master / 🔴 Grandmaster`), a `🎲 New Map` button, and a collapsible `⚙️ Custom Match` drawer; first manual fleet launch on turn 0 now automatically starts real-time playback.
+- **Updated Guide Copy**: Fixed stale `200 turns` copy in `OnboardingModal.tsx` to `500 turns`.
+
 ## [v1.5.1] - 2026-12-19
 
 ### Added

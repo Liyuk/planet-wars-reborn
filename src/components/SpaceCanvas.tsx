@@ -27,6 +27,8 @@ interface Props {
   topology?: SpireTopology;
   planetHeatmap?: Readonly<Record<number, number>>;
   sendRatio?: number;
+  guideArrow?: { fromId: number; toId: number } | null;
+  callout?: { id: number; text: string; tone?: 'blue' | 'gold' | 'red' } | null;
   onSelect?: (ids: number[], additive: boolean) => void;
   onSend?: (sources: readonly number[], target: number, ratio: number) => void;
 }
@@ -819,7 +821,7 @@ export function SpaceCanvas(props: Props) {
       canvas.setAttribute('aria-label', langRef.current === 'en' ? 'Tactical Star Map' : '星图战术视图');
       canvas.tabIndex = -1;
       const world = new Container(), stars = new Container(), nebula = new Container(), planets = new Container(), fleets = new Container(), particles = new Container();
-      const ring = new Graphics(), topologyGfx = new Graphics(), orders = new Graphics(), gesture = new Graphics();
+      const ring = new Graphics(), topologyGfx = new Graphics(), orders = new Graphics(), guideGfx = new Graphics(), gesture = new Graphics();
       const fogLayer = new Container(), jammingOverlayGfx = new Graphics();
       const fogCanvas = document.createElement('canvas');
       fogCanvas.width = 320;
@@ -834,7 +836,7 @@ export function SpaceCanvas(props: Props) {
       fogLayer.visible = false;
       const routes = new Container(), hud = new Container();
       app.stage.addChild(nebula, stars, world, gesture, hud);
-      world.addChild(ring, topologyGfx, orders, routes, fleets, fogLayer, planets, jammingOverlayGfx, particles);
+      world.addChild(ring, topologyGfx, orders, routes, guideGfx, fleets, fogLayer, planets, jammingOverlayGfx, particles);
 
       const dot = texture(app, new Graphics().circle(0, 0, 8).fill(0xffffff));
       const ripple = texture(app, new Graphics().circle(0, 0, 32).stroke({ width: 2, color: 0xffffff }));
@@ -1780,6 +1782,38 @@ export function SpaceCanvas(props: Props) {
           route.pulse.x = phase * route.length;
           route.pulse.alpha = Math.min(1, phase * 9, (1 - phase) * 9);
         }
+        guideGfx.clear();
+        if (p.guideArrow) {
+          const src = p.snapshot.planets[p.guideArrow.fromId];
+          const dst = p.snapshot.planets[p.guideArrow.toId];
+          if (src && dst && src.id !== dst.id) {
+            const dx = dst.x - src.x, dy = dst.y - src.y;
+            const len = Math.hypot(dx, dy);
+            if (len > 0.5) {
+              const ux = dx / len, uy = dy / len;
+              const startOffset = radius(src) + 0.25;
+              const endOffset = radius(dst) + 0.45;
+              const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+              // Pulsing dashed trajectory
+              const dash = 0.55, gap = 0.45;
+              const scroll = (time * 1.4) % (dash + gap);
+              for (let d = startOffset - scroll; d < len - endOffset; d += dash + gap) {
+                const a = Math.max(startOffset, d);
+                const b = Math.min(len - endOffset, d + dash);
+                if (b <= a) continue;
+                guideGfx.moveTo(src.x + ux * a, src.y + uy * a).lineTo(src.x + ux * b, src.y + uy * b);
+              }
+              guideGfx.stroke({ color: 0xfacc15, width: 0.12, alpha: 0.65 + pulse * 0.3 });
+              // Animated traveling dot
+              const dotPos = startOffset + ((time * 3.2) % Math.max(0.5, len - startOffset - endOffset));
+              guideGfx.circle(src.x + ux * dotPos, src.y + uy * dotPos, 0.22)
+                .fill({ color: 0x38bdf8, alpha: 0.95 });
+              // Target beacon ring
+              guideGfx.circle(dst.x, dst.y, radius(dst) + 0.45 + pulse * 0.25)
+                .stroke({ color: 0xfacc15, width: 0.11, alpha: 0.55 + pulse * 0.4 });
+            }
+          }
+        }
         if (previewTarget) {
           const x = previewTarget.x * scale + cx, y = previewTarget.y * scale + cy;
           const offset = (radius(previewTarget) + 0.57) * scale + 9;
@@ -1840,6 +1874,15 @@ export function SpaceCanvas(props: Props) {
   return <div className="space-canvas" ref={host}>
     {error && <p className="canvas-error" role="alert">{t('无法启动 WebGL 星图。请检查浏览器的硬件加速设置。', 'Unable to initialize WebGL star map. Please check your browser hardware acceleration settings.')}</p>}
     <div className="canvas-tag"><span className="status-dot" /> {t('星图战术视图', 'Tactical Star Map')}</div>
+    {props.callout && (
+      <div
+        key={props.callout.id}
+        className={`canvas-callout tone-${props.callout.tone ?? 'blue'}`}
+        role="status"
+      >
+        {props.callout.text}
+      </div>
+    )}
     <div style={{
       position: 'absolute', top: 10, right: 10, zIndex: 2,
       display: 'flex', alignItems: 'center', gap: 4, padding: '3px 6px',
