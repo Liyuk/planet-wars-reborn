@@ -2,6 +2,20 @@
 
 All notable changes to **Planet Wars Reborn** are documented in this file.
 
+## [v1.4.0] - 2026-12-18
+
+### Added
+- **Starlight Talent Tree & Mercy Rule**: Added a 3-branch × 9-node Starlight Talent Tree (`econ-*`, `tac-*`, `nav-*`) with 100% refund reset, 0-talent Pure Mode toggle, relic rerolls & 4-choice draft, plus a 5-turn Mercy Rule (`>= 5x` ships & `>= 80%` planets) to end crushing Spire wins early.
+- **King of the Hill (`koth`) Mode**: Added a central 0-growth beacon planet mode where holding the beacon awards +1 capture point per turn (first to 60 points wins, or highest score at turn limit).
+- **Spire Ladder Leaderboard**: Added `GET/POST /api/spire-leaderboard` on the Cloudflare Worker and a dedicated 3-tab leaderboard switcher (`PVE`, `Spire Ladder`, `PVP`), with auto-submission on Spire clear and legacy `highestSpireFloor` backfill.
+- **2v2 Blue Pilot & Co-Pilot Override**: Added a Blue Pilot script selector in 2v2 Co-op and player-priority order merging (`manualOrders` take precedence while AI skips `manualSources`) across Play, Roguelike Spire, and 2v2.
+
+### Changed & Fixed
+- **Commander Skill Rebalance**: Tuned starting energy (`25`), per-turn energy (`8`), `stellar-bank` (`+4`), `warp-surge` (`65`, cd `8`), `emp-freeze` (`75`, cd `10`, top 3 largest enemy fleets), and `mobilize` (`85`, cd `12`, 3 lowest-ship planets).
+- **Own-Script-Only & Deduplication**: Restricted script selectors to the player's own scripts (`user.userId`) and deduplicated identical Workshop drafts vs. cloud scripts.
+- **Relic Tooltips & Act IV → Act V Progression**: Added instant hover `.relic-tooltip` cards, a `Continue to Floor X` button when draft choices are empty, and migration for legacy F20 completed saves.
+- **`T1–T9` Elo Recalibration & `growth-1.5` Stall Fix**: Recalibrated bot Elo ratings (`656`–`1764`), exposed effective `growth-1.5`/fortress growth in `createSpireBotView`, and added a `crushingAdvantage` finisher in `strategist.ts` to resolve late-game stalls.
+
 ## [v1.3.0] - 2026-12-18
 
 ### Added

@@ -55,6 +55,26 @@ const ONBOARDED_KEY = 'pw_onboarded_v1';
 
 const CHANGELOG_ENTRIES = [
   {
+    version: 'v1.4.0',
+    date: '2026-12-18',
+    titleZh: '压倒性提前判胜 · 星尘天赋树 · 占点夺旗模式 · 爬塔天梯榜',
+    titleEn: 'Mercy Rule · Starlight Talent Tree · King of the Hill · Spire Ladder',
+    itemsZh: [
+      '星海爬塔新增「星尘天赋树」（经济 / 战术 / 航道 3 系 9 节点，支持 100% 返还重置与零天赋纯净挑战）与 5 回合「压倒性提前判胜」机制。',
+      '人机对战与赛博斗蛐蛐新增「占点夺旗（King of the Hill）」模式：争夺中央 0 产信标星，每回合 +1 占领分，先达 60 分或回合上限分高者获胜。',
+      '战力榜升级为三榜切换（PVE 速通榜 / 爬塔天梯榜 / PVP 脚本榜），爬塔通关自动上榜并支持历史最高层数回填。',
+      '2v2 合作新增蓝方 1 号位脚本选择器，人机/爬塔/2v2 全部支持「玩家手动指令优先 + AI 协同补位」。',
+      '重平衡指挥官技能能耗与冷却，限制仅加载个人脚本并去重，修复遗物悬浮提示、Act IV→V 推进、T1–T9 Elo 定标与高产词缀僵局问题。',
+    ],
+    itemsEn: [
+      'Added 3-branch × 9-node Starlight Talent Tree (100% refund reset + 0-talent Pure Mode), relic rerolls, and 5-turn crushing Mercy Rule in Roguelike Spire.',
+      'Added King of the Hill (koth) mode in PvE & AI Spectate: hold the central 0-growth beacon planet (+1 pt/turn, first to 60 pts wins).',
+      'Upgraded Leaderboards to 3 tabs (PVE Speedrun / Spire Ladder / PVP Arena) with auto-submission on Spire clear and legacy floor backfill.',
+      'Added Blue Pilot script selector in 2v2 Co-op and player-priority co-pilot order merging across Play, Spire, and 2v2.',
+      'Rebalanced Commander skills, restricted script selectors to own scripts with deduplication, fixed relic hover tooltips, Act IV→V progression, T1–T9 Elo calibration, and growth-1.5 endgame stalls.',
+    ],
+  },
+  {
     version: 'v1.3.0',
     date: '2026-12-18',
     titleZh: '竞技场赛季地形 · 思考热力图 · 战报分享 · 迷雾情报',
