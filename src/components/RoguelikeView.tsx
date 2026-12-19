@@ -1141,8 +1141,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
           title={t('📖 星海爬塔玩法与 API 百科 (Act I–VII · 35 层)', '📖 Spire Rules & view.rules API Guide (Acts I–VII · 35F)')}
           onClose={() => setGuideOpen(false)}
         >
-          <div style={{ display: 'grid', gap: 12, fontSize: '0.88rem' }}>
-            <div className="opponent-card">
+          <div style={{ display: 'grid', gap: 12, fontSize: '0.88rem', minWidth: 0 }}>
+            <div className="opponent-card" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               <b>{t('🗺️ 七幕进阶路线（F1–F35 + 无限 NG+）', '🗺️ 7-Act Progression (F1–F35 + Infinite NG+)')}</b>
               <ul style={{ margin: '8px 0 0', paddingLeft: 18, lineHeight: 1.65 }}>
                 <li><b>ACT I–II (F1–F10)</b>：{t('经典规则与 2010 基准 AI，学习贪心、ROI、防守与时间线。', 'Classic rules & 2010 baselines: greedy, ROI, defense, timeline.')}</li>
