@@ -203,17 +203,6 @@ export function Replay({
           <span className="eyebrow">{isLive ? (complete ? t('LIVE · 已终局', 'LIVE · Finished') : t('LIVE · 实时演算', 'LIVE · Simulating')) : 'VS'}</span>
           <span className="red">{red}</span>
         </div>
-        {topology?.kingOfTheHill && (
-          <div className="wonder-banner" aria-label={t('占点夺旗比分', 'King of the Hill Score')}>
-            <span className="eyebrow">🚩 KING OF THE HILL</span>
-            <span className="wonder-pill blue mono">
-              {t('蓝方', 'Blue')} {topology.kingOfTheHill.p1Score} / {topology.kingOfTheHill.targetScore}
-            </span>
-            <span className="wonder-pill red mono">
-              {t('红方', 'Red')} {topology.kingOfTheHill.p2Score} / {topology.kingOfTheHill.targetScore}
-            </span>
-          </div>
-        )}
         <SpaceCanvas
           {...cosmetics}
           snapshot={snapshot}

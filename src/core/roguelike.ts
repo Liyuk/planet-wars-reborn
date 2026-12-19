@@ -26,7 +26,9 @@ import type {
 // Relics
 // ============================================================================
 
-export type RelicArchetype = 'warp' | 'economy' | 'fortress' | 'sniper';
+export type RelicArchetype = 'warp' | 'economy' | 'fortress' | 'sniper' | 'navigator' | 'commander';
+
+export const MAX_RELIC_LEVEL = 3;
 
 export interface RelicDef {
   id: string;
@@ -34,16 +36,81 @@ export interface RelicDef {
   archetype: RelicArchetype;
   archetypeLabel: string;
   description: string;
+  levelDescriptions: readonly [string, string, string];
   color: string;
 }
 
+export interface ArchetypeSynergyDef {
+  archetype: RelicArchetype;
+  label: string;
+  color: string;
+  tier1Desc: string;
+  tier2Desc: string;
+}
+
+export const ARCHETYPE_SYNERGIES: Record<RelicArchetype, ArchetypeSynergyDef> = {
+  warp: {
+    archetype: 'warp',
+    label: '曲速流',
+    color: '#38bdf8',
+    tier1Desc: '2级：进攻敌方星球额外 +8% 攻击力',
+    tier2Desc: '4级：进攻敌方星球 +16% 攻击力，航程 ≥ 3 回合的舰队额外 -1 回合',
+  },
+  economy: {
+    archetype: 'economy',
+    label: '经济流',
+    color: '#facc15',
+    tier1Desc: '2级：我方产能最高的星球每回合额外 +1 艘战舰',
+    tier2Desc: '4级：奇数回合我方所有星球额外 +1 艘战舰（叠加2级效果）',
+  },
+  fortress: {
+    archetype: 'fortress',
+    label: '堡垒流',
+    color: '#4ade80',
+    tier1Desc: '2级：我方星球驻军防御效能额外 +10%',
+    tier2Desc: '4级：防御效能 +22%，且击退敌军进攻时恢复 +5 能量',
+  },
+  sniper: {
+    archetype: 'sniper',
+    label: '狙击流',
+    color: '#f472b6',
+    tier1Desc: '2级：每次占领敌方星球立即返还 +8 艘战舰',
+    tier2Desc: '4级：占领敌方星球返还 +18 艘战舰并恢复 +10 能量',
+  },
+  navigator: {
+    archetype: 'navigator',
+    label: '航道流',
+    color: '#a78bfa',
+    tier1Desc: '2级：穿过陨石带的延迟 -1 回合（最低 0）',
+    tier2Desc: '4级：陨石延迟 -2 回合，友军增援飞行时间额外 -1 回合',
+  },
+  commander: {
+    archetype: 'commander',
+    label: '指挥官流',
+    color: '#fb923c',
+    tier1Desc: '2级：所有指挥官技能能耗 -10（最低 15）',
+    tier2Desc: '4级：所有技能能耗 -20（最低 15），且每回合额外 +3 能量',
+  },
+};
+
+export interface ActiveArchetypeSynergy extends ArchetypeSynergyDef {
+  points: number;
+  tier: 0 | 1 | 2;
+}
+
 export const RELICS: RelicDef[] = [
+  // warp (4)
   {
     id: 'warp-core',
     name: '曲速引擎核心',
     archetype: 'warp',
     archetypeLabel: '曲速流',
     description: '我方舰队飞行时间 -1 回合（最短 1 回合）',
+    levelDescriptions: [
+      '我方舰队飞行时间 -1 回合（最短 1 回合）',
+      '我方舰队飞行时间 -2 回合（最短 1 回合）',
+      '我方舰队飞行时间 -3 回合（最短 1 回合）',
+    ],
     color: '#38bdf8',
   },
   {
@@ -52,6 +119,11 @@ export const RELICS: RelicDef[] = [
     archetype: 'warp',
     archetypeLabel: '曲速流',
     description: '我方舰队抵达敌方或中立星球时，造成 +15% 有效冲击力',
+    levelDescriptions: [
+      '我方舰队抵达敌方或中立星球时，造成 +15% 有效冲击力',
+      '我方舰队抵达敌方或中立星球时，造成 +28% 有效冲击力',
+      '我方舰队抵达敌方或中立星球时，造成 +42% 有效冲击力',
+    ],
     color: '#0ea5e9',
   },
   {
@@ -60,6 +132,11 @@ export const RELICS: RelicDef[] = [
     archetype: 'warp',
     archetypeLabel: '曲速流',
     description: '我方航程 ≥ 5 回合的舰队飞行时间额外 -1 回合（最短 1 回合）',
+    levelDescriptions: [
+      '我方航程 ≥ 5 回合的舰队飞行时间额外 -1 回合（最短 1 回合）',
+      '我方航程 ≥ 5 回合的舰队飞行时间额外 -2 回合（最短 1 回合）',
+      '我方航程 ≥ 5 回合的舰队飞行时间额外 -3 回合（最短 1 回合）',
+    ],
     color: '#0284c7',
   },
   {
@@ -68,14 +145,25 @@ export const RELICS: RelicDef[] = [
     archetype: 'warp',
     archetypeLabel: '曲速流',
     description: '敌方派往我方星球的舰队飞行时间 +1 回合',
+    levelDescriptions: [
+      '敌方派往我方星球的舰队飞行时间 +1 回合',
+      '敌方派往我方星球的舰队飞行时间 +2 回合',
+      '敌方派往我方星球的舰队飞行时间 +3 回合',
+    ],
     color: '#7dd3fc',
   },
+  // economy (4)
   {
     id: 'colony-refund',
     name: '殖民返还协议',
     archetype: 'economy',
     archetypeLabel: '经济流',
     description: '每次成功占领中立星球时，立即返还 +12 艘战舰',
+    levelDescriptions: [
+      '每次成功占领中立星球时，立即返还 +12 艘战舰',
+      '每次成功占领中立星球时，立即返还 +22 艘战舰',
+      '每次成功占领中立星球时，立即返还 +35 艘战舰',
+    ],
     color: '#facc15',
   },
   {
@@ -84,6 +172,11 @@ export const RELICS: RelicDef[] = [
     archetype: 'economy',
     archetypeLabel: '经济流',
     description: '我方产能 ≥ 4 的星球每回合额外产出 +1 艘战舰',
+    levelDescriptions: [
+      '我方产能 ≥ 4 的星球每回合额外产出 +1 艘战舰',
+      '我方产能 ≥ 4 的星球每回合额外产出 +2 艘战舰',
+      '我方产能 ≥ 4 的星球每回合额外产出 +3 艘战舰',
+    ],
     color: '#eab308',
   },
   {
@@ -92,6 +185,11 @@ export const RELICS: RelicDef[] = [
     archetype: 'economy',
     archetypeLabel: '经济流',
     description: '每回合额外恢复 +4 指挥官能量',
+    levelDescriptions: [
+      '每回合额外恢复 +4 指挥官能量',
+      '每回合额外恢复 +7 指挥官能量',
+      '每回合额外恢复 +10 指挥官能量',
+    ],
     color: '#fde047',
   },
   {
@@ -100,14 +198,25 @@ export const RELICS: RelicDef[] = [
     archetype: 'economy',
     archetypeLabel: '经济流',
     description: '每次成功占领中立星球时，该星球永久 +1 产能',
+    levelDescriptions: [
+      '每次成功占领中立星球时，该星球永久 +1 产能',
+      '每次成功占领中立星球时，该星球永久 +2 产能',
+      '每次成功占领中立星球时，该星球永久 +3 产能',
+    ],
     color: '#ca8a04',
   },
+  // fortress (4)
   {
     id: 'bastion-plating',
     name: '行星堡垒化',
     archetype: 'fortress',
     archetypeLabel: '堡垒流',
     description: '我方星球获得 +25% 驻军防御效能',
+    levelDescriptions: [
+      '我方星球获得 +25% 驻军防御效能',
+      '我方星球获得 +45% 驻军防御效能',
+      '我方星球获得 +70% 驻军防御效能',
+    ],
     color: '#4ade80',
   },
   {
@@ -116,6 +225,11 @@ export const RELICS: RelicDef[] = [
     archetype: 'fortress',
     archetypeLabel: '堡垒流',
     description: '每当敌方对我方星球的进攻失败时，该星球获得 +15 艘战舰',
+    levelDescriptions: [
+      '每当敌方对我方星球的进攻失败时，该星球获得 +15 艘战舰',
+      '每当敌方对我方星球的进攻失败时，该星球获得 +28 艘战舰',
+      '每当敌方对我方星球的进攻失败时，该星球获得 +45 艘战舰',
+    ],
     color: '#22c55e',
   },
   {
@@ -124,6 +238,11 @@ export const RELICS: RelicDef[] = [
     archetype: 'fortress',
     archetypeLabel: '堡垒流',
     description: '开局时我方所有已占领星球额外获得 +15 艘战舰',
+    levelDescriptions: [
+      '开局时我方所有已占领星球额外获得 +15 艘战舰',
+      '开局时我方所有已占领星球额外获得 +30 艘战舰',
+      '开局时我方所有已占领星球额外获得 +50 艘战舰',
+    ],
     color: '#16a34a',
   },
   {
@@ -132,14 +251,25 @@ export const RELICS: RelicDef[] = [
     archetype: 'fortress',
     archetypeLabel: '堡垒流',
     description: '敌方进攻我方星球时，敌方抵达舰队有效战力降低 15%',
+    levelDescriptions: [
+      '敌方进攻我方星球时，敌方抵达舰队有效战力降低 15%',
+      '敌方进攻我方星球时，敌方抵达舰队有效战力降低 26%',
+      '敌方进攻我方星球时，敌方抵达舰队有效战力降低 38%',
+    ],
     color: '#86efac',
   },
+  // sniper (4)
   {
     id: 'vanguard-fleet',
     name: '先锋舰队',
     archetype: 'sniper',
     archetypeLabel: '狙击流',
     description: '我方初始母星开局额外获得 +40 艘战舰',
+    levelDescriptions: [
+      '我方初始母星开局额外获得 +40 艘战舰',
+      '我方初始母星开局额外获得 +75 艘战舰',
+      '我方初始母星开局额外获得 +115 艘战舰',
+    ],
     color: '#f472b6',
   },
   {
@@ -148,6 +278,11 @@ export const RELICS: RelicDef[] = [
     archetype: 'sniper',
     archetypeLabel: '狙击流',
     description: '我方进攻中立星球时获得 +25% 有效攻击力',
+    levelDescriptions: [
+      '我方进攻中立星球时获得 +25% 有效攻击力',
+      '我方进攻中立星球时获得 +45% 有效攻击力',
+      '我方进攻中立星球时获得 +70% 有效攻击力',
+    ],
     color: '#ec4899',
   },
   {
@@ -156,6 +291,11 @@ export const RELICS: RelicDef[] = [
     archetype: 'sniper',
     archetypeLabel: '狙击流',
     description: '航程 ≥ 4 回合的我方进攻舰队获得 +20% 有效攻击力',
+    levelDescriptions: [
+      '航程 ≥ 4 回合的我方进攻舰队获得 +20% 有效攻击力',
+      '航程 ≥ 4 回合的我方进攻舰队获得 +35% 有效攻击力',
+      '航程 ≥ 4 回合的我方进攻舰队获得 +55% 有效攻击力',
+    ],
     color: '#db2777',
   },
   {
@@ -164,12 +304,179 @@ export const RELICS: RelicDef[] = [
     archetype: 'sniper',
     archetypeLabel: '狙击流',
     description: '我方进攻敌方星球时获得 +20% 有效攻击力',
+    levelDescriptions: [
+      '我方进攻敌方星球时获得 +20% 有效攻击力',
+      '我方进攻敌方星球时获得 +35% 有效攻击力',
+      '我方进攻敌方星球时获得 +55% 有效攻击力',
+    ],
     color: '#f43f5e',
+  },
+  // navigator (4)
+  {
+    id: 'asteroid-shield',
+    name: '碎石偏导盾',
+    archetype: 'navigator',
+    archetypeLabel: '航道流',
+    description: '我方穿越陨石带损兵率降低 40%',
+    levelDescriptions: [
+      '我方穿越陨石带损兵率降低 40%',
+      '我方穿越陨石带损兵率降低 70%',
+      '我方免疫陨石带损兵（100% 减免），且延迟额外 -1 回合',
+    ],
+    color: '#a78bfa',
+  },
+  {
+    id: 'fuel-extender',
+    name: '外挂曲速油箱',
+    archetype: 'navigator',
+    archetypeLabel: '航道流',
+    description: '航程上限 +2；无上限时航程 ≥ 6 的舰队飞行时间 -1 回合',
+    levelDescriptions: [
+      '航程上限 +2；无上限时航程 ≥ 6 的舰队飞行时间 -1 回合',
+      '航程上限 +4；无上限时航程 ≥ 6 的舰队飞行时间 -1 回合',
+      '航程上限 +6；无上限时航程 ≥ 6 的舰队飞行时间 -2 回合',
+    ],
+    color: '#8b5cf6',
+  },
+  {
+    id: 'deep-radar',
+    name: '深空相控阵',
+    archetype: 'navigator',
+    archetypeLabel: '航道流',
+    description: '战争迷雾探测半径 +3，开局指挥官能量 +10',
+    levelDescriptions: [
+      '战争迷雾探测半径 +3，开局指挥官能量 +10',
+      '战争迷雾探测半径 +6，开局指挥官能量 +20',
+      '战争迷雾探测半径 +10，开局指挥官能量 +30',
+    ],
+    color: '#c4b5fd',
+  },
+  {
+    id: 'relay-booster',
+    name: '中继跃迁塔',
+    archetype: 'navigator',
+    archetypeLabel: '航道流',
+    description: '友军增援舰队抵达我方星球时额外获得 +10% 兵力（至少 +1）',
+    levelDescriptions: [
+      '友军增援舰队抵达我方星球时额外获得 +10% 兵力（至少 +1）',
+      '友军增援舰队抵达我方星球时额外获得 +20% 兵力（至少 +2）',
+      '友军增援舰队抵达我方星球时额外获得 +30% 兵力（至少 +3）',
+    ],
+    color: '#7c3aed',
+  },
+  // commander (4)
+  {
+    id: 'tactical-capacitor',
+    name: '战术电容',
+    archetype: 'commander',
+    archetypeLabel: '指挥官流',
+    description: '开局指挥官能量额外 +20',
+    levelDescriptions: [
+      '开局指挥官能量额外 +20',
+      '开局指挥官能量额外 +40',
+      '开局指挥官能量额外 +60',
+    ],
+    color: '#fb923c',
+  },
+  {
+    id: 'cooldown-overdrive',
+    name: '冷却超频器',
+    archetype: 'commander',
+    archetypeLabel: '指挥官流',
+    description: '所有指挥官技能冷却时间 -1 回合（最短 2 回合）',
+    levelDescriptions: [
+      '所有指挥官技能冷却时间 -1 回合（最短 2 回合）',
+      '所有指挥官技能冷却时间 -2 回合（最短 2 回合）',
+      '所有指挥官技能冷却时间 -3 回合（最短 2 回合）',
+    ],
+    color: '#f97316',
+  },
+  {
+    id: 'emp-amplifier',
+    name: 'EMP 谐振器',
+    archetype: 'commander',
+    archetypeLabel: '指挥官流',
+    description: 'EMP 冻结额外锁定 +2 支敌军舰队且能耗 -10',
+    levelDescriptions: [
+      'EMP 冻结额外锁定 +2 支敌军舰队且能耗 -10',
+      'EMP 冻结额外锁定 +4 支敌军舰队且能耗 -18',
+      'EMP 冻结额外锁定 +6 支敌军舰队且能耗 -25',
+    ],
+    color: '#fdba74',
+  },
+  {
+    id: 'war-drum',
+    name: '星海战鼓',
+    archetype: 'commander',
+    archetypeLabel: '指挥官流',
+    description: '每次释放指挥官技能，所有我方星球立即增援 +2 艘战舰',
+    levelDescriptions: [
+      '每次释放指挥官技能，所有我方星球立即增援 +2 艘战舰',
+      '每次释放指挥官技能，所有我方星球立即增援 +4 艘战舰',
+      '每次释放指挥官技能，所有我方星球立即增援 +7 艘战舰',
+    ],
+    color: '#ea580c',
   },
 ];
 
 export function getRelicById(id: string): RelicDef | undefined {
   return RELICS.find((r) => r.id === id);
+}
+
+export function getRelicLevels(relicIds: readonly string[]): Map<string, number> {
+  const levels = new Map<string, number>();
+  for (const id of relicIds) {
+    const prev = levels.get(id) ?? 0;
+    if (prev < MAX_RELIC_LEVEL) {
+      levels.set(id, prev + 1);
+    }
+  }
+  return levels;
+}
+
+export function getRelicLevel(relicIds: readonly string[], id: string): number {
+  return getRelicLevels(relicIds).get(id) ?? 0;
+}
+
+export function getRelicDescription(relic: RelicDef, level = 1): string {
+  const idx = Math.max(0, Math.min(MAX_RELIC_LEVEL - 1, Math.floor(level) - 1));
+  return relic.levelDescriptions[idx] ?? relic.description;
+}
+
+export function getActiveSynergies(relicIds: readonly string[]): ActiveArchetypeSynergy[] {
+  const levels = getRelicLevels(relicIds);
+  const pointsByArch = new Map<RelicArchetype, number>();
+  for (const [id, lv] of levels.entries()) {
+    const def = getRelicById(id);
+    if (!def) continue;
+    pointsByArch.set(def.archetype, (pointsByArch.get(def.archetype) ?? 0) + lv);
+  }
+  const order: RelicArchetype[] = ['warp', 'economy', 'fortress', 'sniper', 'navigator', 'commander'];
+  return order.map((archetype) => {
+    const meta = ARCHETYPE_SYNERGIES[archetype];
+    const points = pointsByArch.get(archetype) ?? 0;
+    const tier: 0 | 1 | 2 = points >= 4 ? 2 : points >= 2 ? 1 : 0;
+    return {
+      ...meta,
+      points,
+      tier,
+    };
+  });
+}
+
+function getSynergyTier(relicIds: readonly string[], archetype: RelicArchetype): 0 | 1 | 2 {
+  const levels = getRelicLevels(relicIds);
+  let pts = 0;
+  for (const [id, lv] of levels.entries()) {
+    const def = getRelicById(id);
+    if (def?.archetype === archetype) pts += lv;
+  }
+  return pts >= 4 ? 2 : pts >= 2 ? 1 : 0;
+}
+
+function getLevelValue(lv: number, vals: readonly [number, number, number]): number {
+  if (lv <= 0) return 0;
+  return vals[Math.min(MAX_RELIC_LEVEL, lv) - 1];
 }
 
 // ============================================================================
@@ -862,173 +1169,42 @@ export function createNewSpireRun(seed: number = Date.now()): SpireRunState {
   return run;
 }
 
-export type SpireTalentId =
-  | 'econ-fleet'
-  | 'econ-draft'
-  | 'econ-reroll'
-  | 'tac-energy'
-  | 'tac-regen'
-  | 'tac-radar'
-  | 'nav-shield'
-  | 'nav-fuel'
-  | 'nav-wonder';
-
-export type SpireTalentBranch = 'economy' | 'tactics' | 'navigation';
-
-export interface SpireTalentDef {
-  id: SpireTalentId;
-  branch: SpireTalentBranch;
-  branchLabel: string;
-  branchLabelEn: string;
-  name: string;
-  nameEn: string;
-  description: string;
-  descriptionEn: string;
-  maxLevel: number;
-  costs: readonly number[];
-  requires?: SpireTalentId;
-}
-
-export type SpireTalentLevels = Partial<Record<SpireTalentId, number>>;
-
-export const SPIRE_TALENTS: SpireTalentDef[] = [
-  {
-    id: 'econ-fleet',
-    branch: 'economy',
-    branchLabel: '经济后勤',
-    branchLabelEn: 'Economy',
-    name: '先锋补给',
-    nameEn: 'Vanguard Supply',
-    description: '每场爬塔开局我方母星初始兵力 +5 / +10 / +15',
-    descriptionEn: 'Start each Spire floor with +5 / +10 / +15 homeworld ships',
-    maxLevel: 3,
-    costs: [20, 40, 70],
-  },
-  {
-    id: 'econ-draft',
-    branch: 'economy',
-    branchLabel: '经济后勤',
-    branchLabelEn: 'Economy',
-    name: '广域寻宝',
-    nameEn: 'Expanded Draft',
-    description: '层间遗物选秀由 3 选 1 升级为 4 选 1',
-    descriptionEn: 'Upgrade between-floor relic draft from 3 choices to 4',
-    maxLevel: 1,
-    costs: [80],
-    requires: 'econ-fleet',
-  },
-  {
-    id: 'econ-reroll',
-    branch: 'economy',
-    branchLabel: '经济后勤',
-    branchLabelEn: 'Economy',
-    name: '命运重随',
-    nameEn: 'Fate Reroll',
-    description: '每轮爬塔获得 +1 / +2 次遗物选秀重随机会',
-    descriptionEn: 'Gain +1 / +2 relic draft rerolls per Spire run',
-    maxLevel: 2,
-    costs: [60, 120],
-    requires: 'econ-draft',
-  },
-  {
-    id: 'tac-energy',
-    branch: 'tactics',
-    branchLabel: '指挥官战术',
-    branchLabelEn: 'Tactics',
-    name: '反应堆预热',
-    nameEn: 'Reactor Precharge',
-    description: '每场开局初始指挥官能量 +5 / +10 / +15',
-    descriptionEn: 'Start each floor with +5 / +10 / +15 commander energy',
-    maxLevel: 3,
-    costs: [20, 40, 70],
-  },
-  {
-    id: 'tac-regen',
-    branch: 'tactics',
-    branchLabel: '指挥官战术',
-    branchLabelEn: 'Tactics',
-    name: '脉冲充能',
-    nameEn: 'Pulse Recharge',
-    description: '每回合额外恢复 +1 / +2 点指挥官能量',
-    descriptionEn: 'Recover +1 / +2 extra commander energy per turn',
-    maxLevel: 2,
-    costs: [50, 100],
-    requires: 'tac-energy',
-  },
-  {
-    id: 'tac-radar',
-    branch: 'tactics',
-    branchLabel: '指挥官战术',
-    branchLabelEn: 'Tactics',
-    name: '深空广域雷达',
-    nameEn: 'Deep-Space Radar',
-    description: '战争迷雾模式下己方探测半径 +1 / +2',
-    descriptionEn: 'Increase Fog of War sensor radius by +1 / +2',
-    maxLevel: 2,
-    costs: [60, 120],
-    requires: 'tac-regen',
-  },
-  {
-    id: 'nav-shield',
-    branch: 'navigation',
-    branchLabel: '深空导航',
-    branchLabelEn: 'Navigation',
-    name: '碎石偏导盾',
-    nameEn: 'Debris Deflector',
-    description: '我方舰队穿越陨石带的损兵率减免 30% / 60%',
-    descriptionEn: 'Reduce asteroid belt attrition for your fleets by 30% / 60%',
-    maxLevel: 2,
-    costs: [30, 60],
-  },
-  {
-    id: 'nav-fuel',
-    branch: 'navigation',
-    branchLabel: '深空导航',
-    branchLabelEn: 'Navigation',
-    name: '副油箱扩容',
-    nameEn: 'Auxiliary Fuel Tanks',
-    description: '单跳航程上限模式中我方航程额外 +1 / +2',
-    descriptionEn: 'Extend single-hop fuel range cap by +1 / +2',
-    maxLevel: 2,
-    costs: [50, 100],
-    requires: 'nav-shield',
-  },
-  {
-    id: 'nav-wonder',
-    branch: 'navigation',
-    branchLabel: '深空导航',
-    branchLabelEn: 'Navigation',
-    name: '奇观共振',
-    nameEn: 'Wonder Resonance',
-    description: '每次占领中立星球额外返还 +3 艘战舰',
-    descriptionEn: 'Refund +3 extra ships whenever you capture a neutral planet',
-    maxLevel: 1,
-    costs: [120],
-    requires: 'nav-fuel',
-  },
-];
-
 export function rollRelicDraft(ownedRelicIds: readonly string[], seed: number, count = 3): RelicDef[] {
-  const owned = new Set(ownedRelicIds);
-  const pool = RELICS.filter((r) => !owned.has(r.id));
-  if (pool.length <= count) return [...pool];
+  const levels = getRelicLevels(ownedRelicIds);
+  const candidates = RELICS.filter((r) => (levels.get(r.id) ?? 0) < MAX_RELIC_LEVEL);
+  if (candidates.length <= count) return [...candidates];
 
   const rng = createRng(seed);
-  const shuffled = [...pool];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    const tmp = shuffled[i];
-    shuffled[i] = shuffled[j];
-    shuffled[j] = tmp;
+  const shuffle = (arr: RelicDef[]) => {
+    const out = [...arr];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = out[i];
+      out[i] = out[j];
+      out[j] = tmp;
+    }
+    return out;
+  };
+
+  const upgradeable = shuffle(candidates.filter((r) => (levels.get(r.id) ?? 0) >= 1));
+  const unowned = shuffle(candidates.filter((r) => (levels.get(r.id) ?? 0) === 0));
+
+  const picked: RelicDef[] = [];
+  if (upgradeable.length > 0 && unowned.length > 0) {
+    picked.push(upgradeable[0]);
+    const rest = shuffle([...upgradeable.slice(1), ...unowned]);
+    picked.push(...rest.slice(0, count - 1));
+  } else {
+    picked.push(...shuffle(candidates).slice(0, count));
   }
-  return shuffled.slice(0, count);
+  return picked;
 }
 
 // ============================================================================
 // Battle State & Turn Engine (Roguelike wrapper around core types)
 // ============================================================================
 
-export type HazardMode = 'none' | 'asteroid' | 'blackhole' | 'fog' | 'koth';
+export type HazardMode = 'none' | 'asteroid' | 'blackhole' | 'fog';
 
 export interface ArenaSeasonInfo {
   seasonId: string;
@@ -1042,8 +1218,8 @@ export interface ArenaSeasonInfo {
 
 export function getArenaSeasonInfo(date: Date = new Date()): ArenaSeasonInfo {
   const weekIndex = Math.floor(date.getTime() / (7 * 86400 * 1000));
-  const rotation: HazardMode[] = ['none', 'asteroid', 'blackhole', 'fog', 'koth'];
-  const hazardMode = rotation[((weekIndex % 5) + 5) % 5];
+  const rotation: HazardMode[] = ['none', 'asteroid', 'blackhole', 'fog'];
+  const hazardMode = rotation[((weekIndex % 4) + 4) % 4];
   const seasonId = `S${weekIndex}`;
   switch (hazardMode) {
     case 'asteroid':
@@ -1075,16 +1251,6 @@ export function getArenaSeasonInfo(date: Date = new Date()): ArenaSeasonInfo {
         labelEn: 'Fog of War Season',
         summaryZh: '仅探测己方星球/舰队半径 9 格内的敌方舰队，考验侦察与产能反推。',
         summaryEn: 'Only enemy fleets within sensor radius 9 of friendly forces are visible.',
-      };
-    case 'koth':
-      return {
-        seasonId,
-        weekIndex,
-        hazardMode,
-        labelZh: '占点夺旗赛季',
-        labelEn: 'King of the Hill Season',
-        summaryZh: '中央信标星不产兵但每控制 1 回合 +1 分，先到 60 分直接获胜！',
-        summaryEn: 'Central beacon produces 0 ships but grants +1 pt/turn; first to 60 pts wins!',
       };
     default:
       return {
@@ -1184,12 +1350,6 @@ export interface SpireTopology {
   fuelRange?: number;
   wormholeShiftPeriod?: number;
   dynamicSeed?: number;
-  kingOfTheHill?: {
-    beaconPlanetIds: number[];
-    targetScore: number;
-    p1Score: number;
-    p2Score: number;
-  };
 }
 
 export interface RoguelikeBattleState {
@@ -1204,7 +1364,6 @@ export interface RoguelikeBattleState {
   skillCooldowns: Record<SkillId, number>;
   events: string[];
   mercyStreak?: number;
-  talents?: SpireTalentLevels;
 }
 
 export function segmentIntersectsCircle(
@@ -1460,31 +1619,6 @@ export function createTopologyForMode(
   };
 
   const minDistToPlanet = minDistFrom(cx, cy);
-
-  if (mode === 'koth') {
-    const neutrals = planets.filter((p) => p.owner === 0);
-    if (neutrals.length > 0) {
-      let central = neutrals[0];
-      let bestDist = Math.hypot(central.x - cx, central.y - cy);
-      for (const n of neutrals) {
-        const d = Math.hypot(n.x - cx, n.y - cy);
-        if (d < bestDist) {
-          bestDist = d;
-          central = n;
-        }
-      }
-      return {
-        hyperspaceLanes: [],
-        kingOfTheHill: {
-          beaconPlanetIds: [central.id],
-          targetScore: 60,
-          p1Score: 0,
-          p2Score: 0,
-        },
-      };
-    }
-    return { hyperspaceLanes: [] };
-  }
 
   if (mode === 'fog') {
     const hyperspaceLanes = pickHyperspaceLanes(planets, 1, cx, cy, seed);
@@ -1784,37 +1918,30 @@ export function initStageBattle(
   stage: number,
   relics: readonly string[],
   seed: number,
-  dailyMutator?: DailyMutator,
-  talents?: SpireTalentLevels
+  dailyMutator?: DailyMutator
 ): RoguelikeBattleState {
   const clampedStage = Math.max(1, Math.min(MAX_SPIRE_STAGE, stage));
   const stageDef = SPIRE_STAGES.find((s) => s.stage === clampedStage) ?? SPIRE_STAGES[0];
   const planets = getMapByPreset(stageDef.preset, seed);
 
-  const relicSet = new Set(relics);
+  const levels = getRelicLevels(relics);
 
-  // Relic: vanguard-fleet (+40 ships on P1 starting homeworld)
-  if (relicSet.has('vanguard-fleet')) {
+  // Relic: vanguard-fleet (+40 / +75 / +115 ships on P1 starting homeworld)
+  const vanguardLv = levels.get('vanguard-fleet') ?? 0;
+  if (vanguardLv > 0) {
     const p1Home = planets.find((p) => p.owner === 1);
     if (p1Home) {
-      p1Home.ships += 40;
+      p1Home.ships += getLevelValue(vanguardLv, [40, 75, 115]);
     }
   }
 
-  // Talent: econ-fleet (+5 / +10 / +15 starting homeworld ships)
-  const fleetLv = talents?.['econ-fleet'] ?? 0;
-  if (fleetLv > 0) {
-    const p1Home = planets.find((p) => p.owner === 1);
-    if (p1Home) {
-      p1Home.ships += 5 * fleetLv;
-    }
-  }
-
-  // Relic: aegis-matrix (+15 starting ships on all owned P1 planets)
-  if (relicSet.has('aegis-matrix')) {
+  // Relic: aegis-matrix (+15 / +30 / +50 starting ships on all owned P1 planets)
+  const aegisLv = levels.get('aegis-matrix') ?? 0;
+  if (aegisLv > 0) {
+    const bonus = getLevelValue(aegisLv, [15, 30, 50]);
     for (const p of planets) {
       if (p.owner === 1) {
-        p.ships += 15;
+        p.ships += bonus;
       }
     }
   }
@@ -1863,18 +1990,19 @@ export function initStageBattle(
   }
 
   const rawTopology = buildStageTopology(clampedStage, planets, seed);
-  const radarLv = talents?.['tac-radar'] ?? 0;
-  const fuelLv = talents?.['nav-fuel'] ?? 0;
+  const radarLv = levels.get('deep-radar') ?? 0;
+  const fuelLv = levels.get('fuel-extender') ?? 0;
   const topology: SpireTopology = {
     ...rawTopology,
     ...(rawTopology.fogOfWar && radarLv > 0
-      ? { fogOfWar: { sensorRadius: rawTopology.fogOfWar.sensorRadius + radarLv } }
+      ? { fogOfWar: { sensorRadius: rawTopology.fogOfWar.sensorRadius + getLevelValue(radarLv, [3, 6, 10]) } }
       : {}),
     ...(rawTopology.fuelRange !== undefined && fuelLv > 0
-      ? { fuelRange: rawTopology.fuelRange + fuelLv }
+      ? { fuelRange: rawTopology.fuelRange + getLevelValue(fuelLv, [2, 4, 6]) }
       : {}),
   };
-  const energyLv = talents?.['tac-energy'] ?? 0;
+  const capLv = levels.get('tactical-capacitor') ?? 0;
+  const startEnergyBonus = getLevelValue(capLv, [20, 40, 60]) + getLevelValue(radarLv, [10, 20, 30]);
 
   return {
     game: createInitialState(planets, DEFAULT_MAX_TURNS),
@@ -1884,7 +2012,7 @@ export function initStageBattle(
     wonders,
     topology,
     mutator: dailyMutator,
-    energy: Math.min(MAX_ENERGY, INITIAL_ENERGY + 5 * energyLv),
+    energy: Math.min(MAX_ENERGY, INITIAL_ENERGY + startEnergyBonus),
     skillCooldowns: {
       'warp-surge': 0,
       'emp-freeze': 0,
@@ -1892,8 +2020,30 @@ export function initStageBattle(
     },
     events: [],
     mercyStreak: 0,
-    talents,
   };
+}
+
+export function getEffectiveSkillStats(
+  battle: Pick<RoguelikeBattleState, 'relicIds'>,
+  skillId: SkillId
+): { cost: number; cooldown: number } {
+  const skill = COMMANDER_SKILLS.find((s) => s.id === skillId);
+  if (!skill) return { cost: 999, cooldown: 99 };
+  const levels = getRelicLevels(battle.relicIds);
+  const cmdTier = getSynergyTier(battle.relicIds, 'commander');
+  const cdLv = levels.get('cooldown-overdrive') ?? 0;
+  const empLv = levels.get('emp-amplifier') ?? 0;
+
+  let cost = skill.cost;
+  if (cmdTier === 2) cost -= 20;
+  else if (cmdTier === 1) cost -= 10;
+  if (skillId === 'emp-freeze' && empLv > 0) {
+    cost -= getLevelValue(empLv, [10, 18, 25]);
+  }
+  cost = Math.max(15, cost);
+
+  const cooldown = Math.max(2, skill.cooldown - cdLv);
+  return { cost, cooldown };
 }
 
 export function applyCommanderSkill(
@@ -1903,9 +2053,11 @@ export function applyCommanderSkill(
   if (battle.game.winner !== null) return battle;
   const skill = COMMANDER_SKILLS.find((s) => s.id === skillId);
   if (!skill) return battle;
-  if (battle.energy < skill.cost) return battle;
+  const { cost, cooldown } = getEffectiveSkillStats(battle, skillId);
+  if (battle.energy < cost) return battle;
   if (battle.skillCooldowns[skillId] > 0) return battle;
 
+  const levels = getRelicLevels(battle.relicIds);
   const planets = clonePlanets(battle.game.planets);
   const fleets = cloneFleets(battle.game.fleets);
   const events = [...battle.events];
@@ -1920,10 +2072,12 @@ export function applyCommanderSkill(
     }
     events.push(`指挥官技能【${skill.name}】：推进 ${count} 支我方舰队 1 回合`);
   } else if (skillId === 'emp-freeze') {
+    const empLv = levels.get('emp-amplifier') ?? 0;
+    const freezeCount = 3 + getLevelValue(empLv, [2, 4, 6]);
     const enemyFleets = fleets
       .filter((f) => f.owner === 2)
       .sort((a, b) => b.ships - a.ships)
-      .slice(0, 3);
+      .slice(0, freezeCount);
     for (const f of enemyFleets) {
       f.turnsRemaining += 1;
     }
@@ -1942,6 +2096,22 @@ export function applyCommanderSkill(
     events.push(`指挥官技能【${skill.name}】：支援 ${weakPlanets.length} 颗薄弱星球 +${totalGain} 战舰`);
   }
 
+  // Relic: war-drum (reinforce all P1 planets on any skill cast)
+  const drumLv = levels.get('war-drum') ?? 0;
+  if (drumLv > 0) {
+    const bonus = getLevelValue(drumLv, [2, 4, 7]);
+    let affected = 0;
+    for (const p of planets) {
+      if (p.owner === 1) {
+        p.ships += bonus;
+        affected++;
+      }
+    }
+    if (affected > 0) {
+      events.push(`星海战鼓：${affected} 颗我方星球各增援 +${bonus} 战舰`);
+    }
+  }
+
   return {
     ...battle,
     game: {
@@ -1949,10 +2119,10 @@ export function applyCommanderSkill(
       planets,
       fleets,
     },
-    energy: battle.energy - skill.cost,
+    energy: battle.energy - cost,
     skillCooldowns: {
       ...battle.skillCooldowns,
-      [skillId]: skill.cooldown,
+      [skillId]: cooldown,
     },
     events,
   };
@@ -1964,11 +2134,11 @@ function applyRoguelikeOrders(
   orders: readonly Order[],
   player: PlayerId,
   nextFleetIdRef: { value: number },
-  relicSet: Set<string>,
+  relicLevels: Map<string, number>,
+  synergyTiers: Record<RelicArchetype, 0 | 1 | 2>,
   wonderByPlanet: Map<number, PlanetWonder>,
   topology?: SpireTopology,
-  mutator?: DailyMutator,
-  talents?: SpireTalentLevels
+  mutator?: DailyMutator
 ): void {
   for (const order of orders) {
     const ships = Math.floor(order.ships);
@@ -2005,23 +2175,53 @@ function applyRoguelikeOrders(
       dist = Math.max(1, Math.ceil(dist * 0.67));
     }
 
-    if (player === 1 && relicSet.has('slipstream-drive') && dist >= 5) {
-      dist = Math.max(1, dist - 1);
+    if (player === 1) {
+      const slipLv = relicLevels.get('slipstream-drive') ?? 0;
+      if (slipLv > 0 && dist >= 5) {
+        dist = Math.max(1, dist - slipLv);
+      }
+
+      const fuelLv = relicLevels.get('fuel-extender') ?? 0;
+      if (fuelLv > 0 && topology?.fuelRange === undefined && dist >= 6) {
+        dist = Math.max(1, dist - getLevelValue(fuelLv, [1, 1, 2]));
+      }
+
+      const warpLv = relicLevels.get('warp-core') ?? 0;
+      if (warpLv > 0) {
+        dist = Math.max(1, dist - warpLv);
+      }
+
+      if (synergyTiers.warp === 2 && dist >= 3) {
+        dist = Math.max(1, dist - 1);
+      }
+
+      if (synergyTiers.navigator === 2 && dst.owner === 1) {
+        dist = Math.max(1, dist - 1);
+      }
     }
 
-    if (player === 1 && relicSet.has('warp-core')) {
-      dist = Math.max(1, dist - 1);
-    }
-
-    if (player === 2 && relicSet.has('phase-disruptor') && dst.owner === 1) {
-      dist += 1;
+    if (player === 2 && dst.owner === 1) {
+      const phaseLv = relicLevels.get('phase-disruptor') ?? 0;
+      if (phaseLv > 0) {
+        dist += phaseLv;
+      }
     }
 
     if (routeInfo.asteroidHazard && topology?.asteroidBelt) {
-      dist += topology.asteroidBelt.delayTurns;
-      const shieldLv = player === 1 ? (talents?.['nav-shield'] ?? 0) : 0;
-      const effectiveAttrition = topology.asteroidBelt.attritionRate * Math.max(0, 1 - 0.3 * shieldLv);
-      launchedShips = Math.max(1, Math.floor(launchedShips * (1 - effectiveAttrition)));
+      let delay = topology.asteroidBelt.delayTurns;
+      let attrition = topology.asteroidBelt.attritionRate;
+      if (player === 1) {
+        const shieldLv = relicLevels.get('asteroid-shield') ?? 0;
+        if (shieldLv > 0) {
+          const reduction = getLevelValue(shieldLv, [0.4, 0.7, 1.0]);
+          attrition = attrition * Math.max(0, 1 - reduction);
+          if (shieldLv >= 3) delay = Math.max(0, delay - 1);
+        }
+        if (synergyTiers.navigator === 2) delay = Math.max(0, delay - 2);
+        else if (synergyTiers.navigator === 1) delay = Math.max(0, delay - 1);
+      }
+      dist += delay;
+      launchedShips = Math.max(1, Math.floor(launchedShips * (1 - attrition)));
     }
 
     fleets.push({
@@ -2045,7 +2245,15 @@ export function stepRoguelikeTurn(
     return battle;
   }
 
-  const relicSet = new Set(battle.relicIds);
+  const relicLevels = getRelicLevels(battle.relicIds);
+  const synergyTiers: Record<RelicArchetype, 0 | 1 | 2> = {
+    warp: getSynergyTier(battle.relicIds, 'warp'),
+    economy: getSynergyTier(battle.relicIds, 'economy'),
+    fortress: getSynergyTier(battle.relicIds, 'fortress'),
+    sniper: getSynergyTier(battle.relicIds, 'sniper'),
+    navigator: getSynergyTier(battle.relicIds, 'navigator'),
+    commander: getSynergyTier(battle.relicIds, 'commander'),
+  };
   const planets = clonePlanets(battle.game.planets);
   const fleets = cloneFleets(battle.game.fleets);
   const wonders = battle.wonders.map((w) => ({ ...w }));
@@ -2055,12 +2263,15 @@ export function stepRoguelikeTurn(
   }
   const nextFleetIdRef = { value: battle.game.nextFleetId };
   const events: string[] = [];
+  let bonusEnergyFromEvents = 0;
 
   // 1. Departure
-  applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, relicSet, wonderByPlanet, battle.topology, battle.mutator, battle.talents);
-  applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, relicSet, wonderByPlanet, battle.topology, battle.mutator, battle.talents);
+  applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, relicLevels, synergyTiers, wonderByPlanet, battle.topology, battle.mutator);
+  applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, relicLevels, synergyTiers, wonderByPlanet, battle.topology, battle.mutator);
 
   // 2. Advancement
+  const overclockLv = relicLevels.get('overclock-forge') ?? 0;
+  let bestP1GrowthPlanet: Planet | null = null;
   for (const p of planets) {
     if (p.owner !== 0) {
       let growth = p.growthRate;
@@ -2071,10 +2282,21 @@ export function stepRoguelikeTurn(
       if (battle.mutator?.id === 'growth-1.5') {
         growth = Math.ceil(growth * 1.5);
       }
-      if (p.owner === 1 && relicSet.has('overclock-forge') && p.growthRate >= 4) {
-        growth += 1;
+      if (p.owner === 1 && overclockLv > 0 && p.growthRate >= 4) {
+        growth += overclockLv;
+      }
+      if (p.owner === 1 && (!bestP1GrowthPlanet || p.growthRate > bestP1GrowthPlanet.growthRate)) {
+        bestP1GrowthPlanet = p;
       }
       p.ships += growth;
+    }
+  }
+  if (synergyTiers.economy >= 1 && bestP1GrowthPlanet) {
+    bestP1GrowthPlanet.ships += 1;
+  }
+  if (synergyTiers.economy === 2 && (battle.game.turn + 1) % 2 === 1) {
+    for (const p of planets) {
+      if (p.owner === 1) p.ships += 1;
     }
   }
   for (const f of fleets) {
@@ -2094,6 +2316,17 @@ export function stepRoguelikeTurn(
       remainingFleets.push(f);
     }
   }
+
+  const warpImpactLv = relicLevels.get('warp-impact') ?? 0;
+  const armorPiercerLv = relicLevels.get('armor-piercer') ?? 0;
+  const executionerLv = relicLevels.get('executioner-core') ?? 0;
+  const opticsLv = relicLevels.get('long-range-optics') ?? 0;
+  const bastionLv = relicLevels.get('bastion-plating') ?? 0;
+  const thornsLv = relicLevels.get('thorns-grid') ?? 0;
+  const relayLv = relicLevels.get('relay-booster') ?? 0;
+  const refundLv = relicLevels.get('colony-refund') ?? 0;
+  const extractorLv = relicLevels.get('mineral-extractors') ?? 0;
+  const counterLv = relicLevels.get('counter-protocol') ?? 0;
 
   for (const [planetId, arriving] of arrivingByPlanet.entries()) {
     const planet = planets[planetId];
@@ -2117,26 +2350,40 @@ export function stepRoguelikeTurn(
       if (f.owner === 2) p2Arrived += f.ships;
     }
 
+    // Relic: relay-booster (+10% / +20% / +30% bonus ships on friendly reinforcement arrivals)
+    if (prevOwner === 1 && p1Arrived > 0 && relayLv > 0) {
+      const pct = getLevelValue(relayLv, [0.1, 0.2, 0.3]);
+      const bonus = Math.max(relayLv, Math.floor(p1Arrived * pct));
+      rawForces[1] += bonus;
+      p1Arrived += bonus;
+    }
+
     // Apply relic & wonder combat modifiers
     let p1AtkMult = 1;
     if (p1Arrived > 0 && prevOwner !== 1) {
-      if (relicSet.has('warp-impact')) p1AtkMult += 0.15;
-      if (prevOwner === 0 && relicSet.has('armor-piercer')) p1AtkMult += 0.25;
-      if (prevOwner === 2 && relicSet.has('executioner-core')) p1AtkMult += 0.2;
-      if (relicSet.has('long-range-optics') && p1LongRangeArrived > 0) {
-        p1AtkMult += 0.2 * (p1LongRangeArrived / p1Arrived);
+      if (warpImpactLv > 0) p1AtkMult += getLevelValue(warpImpactLv, [0.15, 0.28, 0.42]);
+      if (prevOwner === 0 && armorPiercerLv > 0) p1AtkMult += getLevelValue(armorPiercerLv, [0.25, 0.45, 0.7]);
+      if (prevOwner === 2 && executionerLv > 0) p1AtkMult += getLevelValue(executionerLv, [0.2, 0.35, 0.55]);
+      if (prevOwner === 2 && synergyTiers.warp >= 1) {
+        p1AtkMult += synergyTiers.warp === 2 ? 0.16 : 0.08;
+      }
+      if (opticsLv > 0 && p1LongRangeArrived > 0) {
+        p1AtkMult += getLevelValue(opticsLv, [0.2, 0.35, 0.55]) * (p1LongRangeArrived / p1Arrived);
       }
     }
 
     let p1DefMult = 1;
     if (prevOwner === 1 && p2Arrived > 0) {
-      if (relicSet.has('bastion-plating')) p1DefMult += 0.25;
+      if (bastionLv > 0) p1DefMult += getLevelValue(bastionLv, [0.25, 0.45, 0.7]);
+      if (synergyTiers.fortress >= 1) {
+        p1DefMult += synergyTiers.fortress === 2 ? 0.22 : 0.1;
+      }
       if (wonder?.type === 'fortress') p1DefMult += 0.25;
     }
 
     let p2AtkMult = 1;
-    if (prevOwner === 1 && p2Arrived > 0 && relicSet.has('thorns-grid')) {
-      p2AtkMult *= 0.85;
+    if (prevOwner === 1 && p2Arrived > 0 && thornsLv > 0) {
+      p2AtkMult *= 1 - getLevelValue(thornsLv, [0.15, 0.26, 0.38]);
     }
 
     let p2DefMult = 1;
@@ -2196,25 +2443,32 @@ export function stepRoguelikeTurn(
       }
     }
 
-    // Post-combat relic triggers
-    if (prevOwner === 0 && planet.owner === 1 && relicSet.has('colony-refund')) {
-      planet.ships += 12;
-      events.push(`殖民返还：星球 #${planet.id} 获得 +12 战舰`);
+    // Post-combat relic & synergy triggers
+    if (prevOwner === 0 && planet.owner === 1 && refundLv > 0) {
+      const refund = getLevelValue(refundLv, [12, 22, 35]);
+      planet.ships += refund;
+      events.push(`殖民返还：星球 #${planet.id} 获得 +${refund} 战舰`);
     }
 
-    if (prevOwner === 0 && planet.owner === 1 && relicSet.has('mineral-extractors')) {
-      planet.growthRate += 1;
-      events.push(`深度采矿机：星球 #${planet.id} 产能永久 +1`);
+    if (prevOwner === 0 && planet.owner === 1 && extractorLv > 0) {
+      planet.growthRate += extractorLv;
+      events.push(`深度采矿机：星球 #${planet.id} 产能永久 +${extractorLv}`);
     }
 
-    if (prevOwner === 0 && planet.owner === 1 && (battle.talents?.['nav-wonder'] ?? 0) >= 1) {
-      planet.ships += 3;
-      events.push(`奇观共振：星球 #${planet.id} 额外返还 +3 战舰`);
+    if (prevOwner === 2 && planet.owner === 1 && synergyTiers.sniper >= 1) {
+      const refund = synergyTiers.sniper === 2 ? 18 : 8;
+      planet.ships += refund;
+      if (synergyTiers.sniper === 2) bonusEnergyFromEvents += 10;
+      events.push(`狙击羁绊：攻占敌星 #${planet.id} 返还 +${refund} 战舰`);
     }
 
-    if (prevOwner === 1 && p2Arrived > 0 && planet.owner === 1 && relicSet.has('counter-protocol')) {
-      planet.ships += 15;
-      events.push(`反击协议：星球 #${planet.id} 击退敌军，获得 +15 战舰`);
+    if (prevOwner === 1 && p2Arrived > 0 && planet.owner === 1 && counterLv > 0) {
+      const reward = getLevelValue(counterLv, [15, 28, 45]);
+      planet.ships += reward;
+      events.push(`反击协议：星球 #${planet.id} 击退敌军，获得 +${reward} 战舰`);
+    }
+    if (prevOwner === 1 && p2Arrived > 0 && planet.owner === 1 && synergyTiers.fortress === 2) {
+      bonusEnergyFromEvents += 5;
     }
   }
 
@@ -2240,8 +2494,12 @@ export function stepRoguelikeTurn(
   }
 
   // 5. Energy & Cooldowns
-  const regenLv = battle.talents?.['tac-regen'] ?? 0;
-  const energyGain = ENERGY_PER_TURN + (relicSet.has('stellar-bank') ? 4 : 0) + regenLv;
+  const bankLv = relicLevels.get('stellar-bank') ?? 0;
+  const energyGain =
+    ENERGY_PER_TURN +
+    getLevelValue(bankLv, [4, 7, 10]) +
+    (synergyTiers.commander === 2 ? 3 : 0) +
+    bonusEnergyFromEvents;
   const nextEnergy = Math.min(MAX_ENERGY, battle.energy + energyGain);
   const nextCooldowns: Record<SkillId, number> = {
     'warp-surge': Math.max(0, battle.skillCooldowns['warp-surge'] - 1),
@@ -2303,7 +2561,15 @@ export function stepRoguelikeTurn(
 
 export const stepSpireTurn = stepRoguelikeTurn;
 
-const EMPTY_RELIC_SET = new Set<string>();
+const EMPTY_RELIC_LEVELS = new Map<string, number>();
+const EMPTY_SYNERGY_TIERS: Record<RelicArchetype, 0 | 1 | 2> = {
+  warp: 0,
+  economy: 0,
+  fortress: 0,
+  sniper: 0,
+  navigator: 0,
+  commander: 0,
+};
 const EMPTY_WONDER_MAP = new Map<number, PlanetWonder>();
 
 export function stepTurnWithTopology(
@@ -2324,14 +2590,12 @@ export function stepTurnWithTopology(
   const nextFleetIdRef = { value: state.nextFleetId };
 
   // 1. Departure (filters blocked orders, applies hyperspace half-time and asteroid delay/attrition)
-  applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, EMPTY_RELIC_SET, EMPTY_WONDER_MAP, topology);
-  applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, EMPTY_RELIC_SET, EMPTY_WONDER_MAP, topology);
+  applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, EMPTY_RELIC_LEVELS, EMPTY_SYNERGY_TIERS, EMPTY_WONDER_MAP, topology);
+  applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, EMPTY_RELIC_LEVELS, EMPTY_SYNERGY_TIERS, EMPTY_WONDER_MAP, topology);
 
-  // 2. Advancement (KOTH beacons produce 0 ships)
-  const koth = topology.kingOfTheHill;
-  const beaconSet = koth ? new Set(koth.beaconPlanetIds) : null;
+  // 2. Advancement
   for (const p of planets) {
-    if (p.owner !== 0 && !(beaconSet && beaconSet.has(p.id))) {
+    if (p.owner !== 0) {
       p.ships += p.growthRate;
     }
   }
@@ -2384,15 +2648,7 @@ export function stepTurnWithTopology(
     }
   }
 
-  // 4. Endgame check (+ KOTH scoring)
-  if (koth) {
-    for (const bid of koth.beaconPlanetIds) {
-      const bp = planets[bid];
-      if (bp?.owner === 1) koth.p1Score += 1;
-      else if (bp?.owner === 2) koth.p2Score += 1;
-    }
-  }
-
+  // 4. Endgame check
   const nextTurn = state.turn + 1;
   const stats = computeStats(planets, remainingFleets);
 
@@ -2403,16 +2659,8 @@ export function stepTurnWithTopology(
     winner = 2;
   } else if (stats.p2Ships === 0) {
     winner = 1;
-  } else if (koth && koth.p1Score >= koth.targetScore && koth.p2Score >= koth.targetScore) {
-    winner = koth.p1Score > koth.p2Score ? 1 : koth.p2Score > koth.p1Score ? 2 : 'draw';
-  } else if (koth && koth.p1Score >= koth.targetScore) {
-    winner = 1;
-  } else if (koth && koth.p2Score >= koth.targetScore) {
-    winner = 2;
   } else if (nextTurn >= state.maxTurns) {
-    if (koth && koth.p1Score !== koth.p2Score) {
-      winner = koth.p1Score > koth.p2Score ? 1 : 2;
-    } else if (stats.p1Ships > stats.p2Ships) winner = 1;
+    if (stats.p1Ships > stats.p2Ships) winner = 1;
     else if (stats.p2Ships > stats.p1Ships) winner = 2;
     else winner = 'draw';
   }

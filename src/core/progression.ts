@@ -1,5 +1,3 @@
-import { SPIRE_TALENTS, type SpireTalentId } from './roguelike';
-
 export type ThemeId = 'deep-space' | 'cyber-neon' | 'solar-gold' | 'emerald-nebula';
 export type FleetSkinId =
   | 'chevron'
@@ -104,9 +102,6 @@ export interface ProgressionState {
   arenaRuns: number;
   scriptsUploaded: number;
   highestSpireFloor: number;
-  starlight?: number;
-  spireTalents?: Record<string, number>;
-  spirePureMode?: boolean;
   skillsUsed: number;
   dailyClears: number;
   coopWins: number;
@@ -715,9 +710,6 @@ export function createDefaultProgression(): ProgressionState {
     arenaRuns: 0,
     scriptsUploaded: 0,
     highestSpireFloor: 0,
-    starlight: 0,
-    spireTalents: {},
-    spirePureMode: false,
     skillsUsed: 0,
     dailyClears: 0,
     coopWins: 0,
@@ -778,19 +770,6 @@ export function loadProgression(): ProgressionState {
         typeof parsed.highestSpireFloor === 'number' && Number.isFinite(parsed.highestSpireFloor)
           ? Math.max(0, parsed.highestSpireFloor)
           : 0,
-      starlight:
-        typeof parsed.starlight === 'number' && Number.isFinite(parsed.starlight)
-          ? Math.max(0, Math.floor(parsed.starlight))
-          : (typeof parsed.highestSpireFloor === 'number' && parsed.highestSpireFloor > 0
-              ? Math.floor(parsed.highestSpireFloor * 15)
-              : 0),
-      spireTalents:
-        parsed.spireTalents && typeof parsed.spireTalents === 'object' && !Array.isArray(parsed.spireTalents)
-          ? Object.fromEntries(
-              Object.entries(parsed.spireTalents).filter(([, v]) => typeof v === 'number' && Number.isFinite(v) && v > 0)
-            )
-          : {},
-      spirePureMode: parsed.spirePureMode === true,
       skillsUsed:
         typeof parsed.skillsUsed === 'number' && Number.isFinite(parsed.skillsUsed)
           ? Math.max(0, parsed.skillsUsed)
@@ -1133,14 +1112,12 @@ export function recordSpireStageWin(floor: number, isDaily = false): Progression
 
   if (isDaily) {
     state.dailyClears += 1;
-    state.starlight = (state.starlight ?? 0) + 20;
     xpGained += 120;
     if (state.dailyClears >= 1) {
       xpGained += grantAchievement(state, 'daily-clear', newlyUnlocked);
     }
   } else {
     state.highestSpireFloor = Math.max(state.highestSpireFloor, floor);
-    state.starlight = (state.starlight ?? 0) + 10 + floor * 2;
     xpGained += 60 + floor * 10;
     if (state.highestSpireFloor >= 5) {
       xpGained += grantAchievement(state, 'spire-act1', newlyUnlocked);
@@ -1333,19 +1310,6 @@ export function mergeProgressionState(
       safeRemote.highestSpireFloor,
       base.highestSpireFloor
     ),
-    starlight: maxCounter(local.starlight, safeRemote.starlight, base.starlight ?? 0),
-    spireTalents: (() => {
-      const mergedTalents: Record<string, number> = { ...(local.spireTalents ?? {}) };
-      if (safeRemote.spireTalents && typeof safeRemote.spireTalents === 'object') {
-        for (const [k, v] of Object.entries(safeRemote.spireTalents)) {
-          if (typeof v === 'number' && Number.isFinite(v) && v > (mergedTalents[k] ?? 0)) {
-            mergedTalents[k] = v;
-          }
-        }
-      }
-      return mergedTalents;
-    })(),
-    spirePureMode: local.spirePureMode ?? safeRemote.spirePureMode ?? false,
     skillsUsed: maxCounter(local.skillsUsed, safeRemote.skillsUsed, base.skillsUsed),
     dailyClears: maxCounter(local.dailyClears, safeRemote.dailyClears, base.dailyClears),
     coopWins: maxCounter(local.coopWins, safeRemote.coopWins, base.coopWins),
@@ -1405,57 +1369,4 @@ export function mergeProgressionState(
   syncCosmeticUnlocks(merged);
   saveProgressionState(merged);
   return merged;
-}
-
-export function upgradeSpireTalent(talentId: SpireTalentId): {
-  ok: boolean;
-  state: ProgressionState;
-  error?: string;
-} {
-  const state = loadProgression();
-  const def = SPIRE_TALENTS.find((t) => t.id === talentId);
-  if (!def) return { ok: false, state, error: 'Unknown talent' };
-
-  const talents = { ...(state.spireTalents ?? {}) };
-  const currentLv = talents[talentId] ?? 0;
-  if (currentLv >= def.maxLevel) {
-    return { ok: false, state, error: '已满级 / Max level reached' };
-  }
-  if (def.requires && (talents[def.requires] ?? 0) < 1) {
-    return { ok: false, state, error: '需先解锁前置天赋 / Prerequisite required' };
-  }
-  const cost = def.costs[currentLv] ?? 9999;
-  const starlight = state.starlight ?? 0;
-  if (starlight < cost) {
-    return { ok: false, state, error: '星尘不足 / Not enough Starlight' };
-  }
-
-  state.starlight = starlight - cost;
-  talents[talentId] = currentLv + 1;
-  state.spireTalents = talents;
-  saveProgression(state);
-  return { ok: true, state };
-}
-
-export function resetSpireTalents(): ProgressionState {
-  const state = loadProgression();
-  const talents = state.spireTalents ?? {};
-  let refunded = 0;
-  for (const def of SPIRE_TALENTS) {
-    const lv = talents[def.id] ?? 0;
-    for (let i = 0; i < lv; i++) {
-      refunded += def.costs[i] ?? 0;
-    }
-  }
-  state.starlight = (state.starlight ?? 0) + refunded;
-  state.spireTalents = {};
-  saveProgression(state);
-  return state;
-}
-
-export function setSpirePureMode(enabled: boolean): ProgressionState {
-  const state = loadProgression();
-  state.spirePureMode = enabled;
-  saveProgression(state);
-  return state;
 }

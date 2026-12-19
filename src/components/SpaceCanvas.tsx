@@ -1432,22 +1432,6 @@ export function SpaceCanvas(props: Props) {
                   .stroke({ color: i % 2 ? 0xf43f5e : 0xa855f7, width: 0.08, alpha: 0.82 });
               }
             }
-            if (topology.kingOfTheHill) {
-              for (const bid of topology.kingOfTheHill.beaconPlanetIds) {
-                const bp = getPlanet(bid);
-                if (!bp) continue;
-                const br = radius(bp) + 0.46;
-                topologyGfx.circle(bp.x, bp.y, br).fill({ color: 0xfacc15, alpha: 0.09 });
-                topologyGfx.circle(bp.x, bp.y, br).stroke({ color: 0xfacc15, width: 0.08, alpha: 0.85 });
-                topologyGfx.circle(bp.x, bp.y, br + 0.24).stroke({ color: 0xfde047, width: 0.035, alpha: 0.42 });
-                for (let k = 0; k < 4; k++) {
-                  const a = (k * Math.PI) / 2;
-                  topologyGfx.moveTo(bp.x + Math.cos(a) * (br + 0.05), bp.y + Math.sin(a) * (br + 0.05))
-                    .lineTo(bp.x + Math.cos(a) * (br + 0.36), bp.y + Math.sin(a) * (br + 0.36))
-                    .stroke({ color: 0xfacc15, width: 0.06, alpha: 0.8 });
-                }
-              }
-            }
           }
         }
         if (old !== snapshot || lastTheme !== themeId || lastPlanetSkin !== planetSkinId || lastPlayerColor !== playerColor ||

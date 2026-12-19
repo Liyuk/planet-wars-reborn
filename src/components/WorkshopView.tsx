@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { UserProfile } from '../core/auth';
 import { loadUserProfile } from '../core/auth';
-import { createStrategyBot, normalizeStrategyConfig, rollRandomStrategy, STARTER_SCRIPT_TEMPLATES, STRATEGY_PRESETS, validateCustomScript, type StrategyConfig } from '../core/customBot';
+import {
+  createStrategyBot,
+  enforceStrategyBudget,
+  normalizeStrategyConfig,
+  rollRandomStrategy,
+  STARTER_SCRIPT_TEMPLATES,
+  STRATEGY_BUDGET,
+  STRATEGY_PRESETS,
+  STRATEGY_WEIGHT_KEYS,
+  validateCustomScript,
+  type StrategyConfig,
+} from '../core/customBot';
 import { createInitialState, createSnapshot, type MatchResult } from '../core/engine';
 import { recordScriptUpload, type ProgressionUpdateResult } from '../core/progression';
 import type { CompactReplay } from '../core/replay';
@@ -76,7 +87,7 @@ export function WorkshopView({
   const [initialDraft] = useState<WorkshopDraft | null>(() => loadWorkshopDraft());
   const [mode, setMode] = useState<Mode>(() => initialDraft?.mode ?? 'preset');
   const [preset, setPreset] = useState(initial.id);
-  const [config, setConfig] = useState(() => initialDraft?.config ?? initial.config);
+  const [config, setConfig] = useState(() => normalizeStrategyConfig(initialDraft?.config ?? initial.config));
   const [name, setName] = useState(() => initialDraft?.name ?? initial.name);
   const [description, setDescription] = useState(initial.description);
   const [code, setCode] = useState(() => initialDraft?.code ?? STARTER_SCRIPT_TEMPLATES[0].code);
@@ -89,7 +100,14 @@ export function WorkshopView({
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [session, setSession] = useState(0);
-  const [live, setLive] = useState<{ bot: Bot; script: ScriptWithMeta }>();
+  const [live, setLive] = useState<{
+    bot: Bot;
+    script: ScriptWithMeta;
+    pilotBot?: Bot;
+    hazardMode: HazardMode;
+    seed: number;
+    myScriptId?: string;
+  }>();
   const [replay, setReplay] = useState<{
     result: MatchResult;
     blue: string;
@@ -253,7 +271,19 @@ export function WorkshopView({
   async function start(script?: UploadedScript) {
     const red = script ? await opponentBot(script) : ALL_BOTS[0];
     if (!mounted.current) return;
-    if (script && manual) { setReplay(undefined); setLive({ bot: red, script }); setSession(n => n + 1); return; }
+    if (script) {
+      const seed = Math.floor(Math.random() * 900000) + 100000;
+      const blue = manual ? undefined : await myBot();
+      if (!mounted.current) return;
+      const myScriptId =
+        !manual && published?.fingerprint === fingerprint && published.userId === loadUserProfile()?.userId
+          ? published.id
+          : undefined;
+      setReplay(undefined);
+      setLive({ bot: red, script, pilotBot: blue, hazardMode: arenaHazard, seed, myScriptId });
+      setSession(n => n + 1);
+      return;
+    }
     const blue = await myBot();
     if (!mounted.current) return;
     const sim = await simulate(blue, red, arenaHazard);
@@ -261,7 +291,6 @@ export function WorkshopView({
     setLive(undefined);
     setReplay({ ...sim, blue: blue.info.name, red: red.info.name });
     setSession(n => n + 1);
-    if (script) await report(script, sim.result.winner, published?.fingerprint === fingerprint && published.userId === loadUserProfile()?.userId ? published.id : undefined);
   }
   async function publish() {
     if (!user) { onLogin(); return; }
@@ -331,7 +360,7 @@ export function WorkshopView({
           </div>
           <div className="controls">
             <label>{t('对战方式', 'Match Mode')}<select value={manual ? 'manual' : 'script'} onChange={e => setManual(e.target.value === 'manual')}>
-              <option value="script">{t('我的脚本 vs 匹配对手', 'My Script vs Matched Opponent')}</option><option value="manual">{t('我亲自手操 vs 匹配对手', 'Manual Play vs Matched Opponent')}</option></select></label>
+              <option value="script">{t('🤖 我的脚本 + 随时人工干预 vs 对手', '🤖 My Script + Live Human Override vs Opponent')}</option><option value="manual">{t('我亲自手操 vs 匹配对手', 'Manual Play vs Matched Opponent')}</option></select></label>
             <label>{t('赛季地形', 'Season Terrain')}
               <select value={arenaHazard} onChange={e => setArenaHazard(e.target.value as HazardMode)}>
                 <option value={season.hazardMode}>{t(`本周赛季 (${season.labelZh})`, `Season (${season.labelEn})`)}</option>
@@ -339,7 +368,6 @@ export function WorkshopView({
                 <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
                 <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
                 <option value="fog">{t('🌫️ 战争迷雾 + ⚡ 航道', '🌫️ Fog of War + ⚡ Lanes')}</option>
-                <option value="koth">{t('🚩 占点夺旗 (中央信标 60 分)', '🚩 King of the Hill (60 pts)')}</option>
               </select>
             </label>
           </div>
@@ -386,7 +414,18 @@ export function WorkshopView({
             turnOrders={replay.turnOrders}
           />
         )}
-        {live && <PlayView key={session} opponent={live.bot} cosmetics={cosmetics} onFinish={winner => void report(live.script, winner).catch(() => setNotice(t('战果登记失败。', 'Failed to record match result.')))} />}
+        {live && (
+          <PlayView
+            key={session}
+            opponent={live.bot}
+            initialPilotBot={live.pilotBot}
+            initialAuto={Boolean(live.pilotBot)}
+            initialHazardMode={live.hazardMode}
+            initialSeed={live.seed}
+            cosmetics={cosmetics}
+            onFinish={winner => void report(live.script, winner, live.myScriptId).catch(() => setNotice(t('战果登记失败。', 'Failed to record match result.')))}
+          />
+        )}
 
         <section className="panel readout">
           <p className="eyebrow">SCRIPT LEADERBOARD</p>
@@ -426,8 +465,28 @@ export function WorkshopView({
       <div className="controls form-fields"><label>{t('策略名称', 'Script Name')}<input maxLength={40} value={name} onChange={e => setName(e.target.value)} /></label><label>{t('策略简介', 'Description')}<input maxLength={160} value={description} onChange={e => setDescription(e.target.value)} /></label></div>
       {mode !== 'js' ? <>
         {mode === 'preset' ? <label>{t('战术流派', 'Archetype')}<select value={preset} onChange={e => pick(e.target.value)}>{STRATEGY_PRESETS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label> : <button onClick={gacha}>{t('🎲 生成随机策略', '🎲 Roll Random Strategy')}</button>}
+        {(() => {
+          const budgetTotal = Math.round(STRATEGY_BUDGET * 100);
+          const usedPts = STRATEGY_WEIGHT_KEYS.reduce((acc, k) => acc + Math.round(config[k] * 100), 0);
+          const remainPts = Math.max(0, budgetTotal - usedPts);
+          return (
+            <p className="hint mono" role="status">
+              {t(
+                `🎯 战术属性点预算：已分配 ${usedPts} / ${budgetTotal}（剩余 ${remainPts} 点 · 出兵比例不占预算）`,
+                `🎯 Tactical Budget: ${usedPts} / ${budgetTotal} used (${remainPts} left · Send Ratio excluded)`
+              )}
+            </p>
+          );
+        })()}
         <div className="slider-grid">{(Object.keys(strategyNames) as (keyof StrategyConfig)[]).map(key => <label key={key}><span>{strategyLabels[key]} <b className="mono blue">{Math.round(config[key] * 100)}%</b></span>
-          <input type="range" min={key === 'sendRatio' ? 0.25 : 0} max={key === 'sendRatio' ? 0.95 : 1} step={0.01} value={config[key]} onChange={e => setConfig(c => ({ ...c, [key]: Number(e.target.value) }))} /></label>)}</div>
+          <input type="range" min={key === 'sendRatio' ? 0.25 : 0} max={key === 'sendRatio' ? 0.95 : 1} step={0.01} value={config[key]} onChange={e => {
+            const val = Number(e.target.value);
+            setConfig(c =>
+              (STRATEGY_WEIGHT_KEYS as readonly string[]).includes(key)
+                ? enforceStrategyBudget({ ...c, [key]: val }, key as (typeof STRATEGY_WEIGHT_KEYS)[number])
+                : { ...c, [key]: val }
+            );
+          }} /></label>)}</div>
         <p className="hint">{t('可视化/预设策略强度上限为 T5；想要冲刺 T6–T9 及全服榜首，请使用「自定义 JS 脚本」（强度无上限）', 'Visual/preset strategies are capped at T5; switch to Custom JS for uncapped strength.')}</p>
       </> : <><label>{t('加载模板', 'Load Template')}<select value="" onChange={e => { const template = STARTER_SCRIPT_TEMPLATES.find(t => t.id === e.target.value); if (template) { setCode(template.code); setName(template.name); setDescription(template.description); } }}>
         <option value="" disabled>{t('选择 JS 模板', 'Choose a JS template')}</option>{STARTER_SCRIPT_TEMPLATES.map(tmpl => <option key={tmpl.id} value={tmpl.id}>{tmpl.name}</option>)}</select></label>

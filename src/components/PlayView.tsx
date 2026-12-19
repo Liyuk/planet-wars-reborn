@@ -34,6 +34,10 @@ interface MatchConfig { bot: Bot; preset: Preset; seed: number; topology?: Spire
 interface PlayProps {
   cosmetics: Cosmetics;
   opponent?: Bot;
+  initialPilotBot?: Bot;
+  initialHazardMode?: HazardMode;
+  initialSeed?: number;
+  initialAuto?: boolean;
   onProgress?: (result: ProgressionUpdateResult) => void;
   onFinish?: (winner: Exclude<GameState['winner'], null>) => void;
 }
@@ -59,21 +63,32 @@ function downloadReplayJson(replayData: CompactReplay) {
   URL.revokeObjectURL(url);
 }
 
-export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProps) {
+export function PlayView({
+  cosmetics,
+  opponent,
+  initialPilotBot,
+  initialHazardMode,
+  initialSeed,
+  initialAuto,
+  onProgress,
+  onFinish,
+}: PlayProps) {
   const { t } = useI18n();
   const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
-  const [pilotId, setPilotId] = useState('manual');
+  const [pilotId, setPilotId] = useState(initialPilotBot ? '__arena_pilot__' : 'manual');
   const [botId, setBotId] = useState(ALL_BOTS[0].info.id);
   const [preset, setPreset] = useState<Preset>('random');
-  const [seed, setSeed] = useState(2010);
-  const [hazardMode, setHazardMode] = useState<HazardMode>('none');
+  const [seed, setSeed] = useState(initialSeed ?? 2010);
+  const [hazardMode, setHazardMode] = useState<HazardMode>(initialHazardMode ?? 'none');
   const [config, setConfig] = useState<MatchConfig>(() => {
-    const planets = makeMap(preset, seed);
+    const s = initialSeed ?? 2010;
+    const h = initialHazardMode ?? 'none';
+    const planets = makeMap(preset, s);
     return {
       bot: opponent ?? ALL_BOTS[0],
       preset,
-      seed,
-      topology: createTopologyForMode(planets, 'none', seed),
+      seed: s,
+      topology: createTopologyForMode(planets, h, s),
     };
   });
   const [initial] = useState(() => init(config));
@@ -81,7 +96,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
   const [ratio, setRatio] = useState(0.5);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [orders, setOrders] = useState<Order[]>([]);
-  const [auto, setAuto] = useState(false);
+  const [auto, setAuto] = useState(Boolean(initialAuto));
   const [speed, setSpeed] = useState(1.2);
   const [log, setLog] = useState<Log[]>([]);
   const [reward, setReward] = useState<ProgressionUpdateResult>();
@@ -92,7 +107,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
   const [round, setRound] = useState(0);
   const state = useRef(initial), queued = useRef<Order[]>([]), history = useRef<TurnSnapshot[]>([snapshot]);
   const prevSnapshotRef = useRef<TurnSnapshot | null>(null);
-  const pilotBotRef = useRef<Bot | null>(null);
+  const pilotBotRef = useRef<Bot | null>(initialPilotBot ?? null);
   const ordersLog = useRef<CompactReplay['orders']>([]);
   const logId = useRef(0), fleetMax = useRef(0), behind = useRef(false);
   const append = useCallback((message: string) => { const id = logId.current++; setLog(lines => [{ id, text: message }, ...lines].slice(0, 18)); }, []);
@@ -106,6 +121,10 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
   useEffect(() => {
     if (pilotId === 'manual') {
       pilotBotRef.current = null;
+      return;
+    }
+    if (pilotId === '__arena_pilot__') {
+      pilotBotRef.current = initialPilotBot ?? null;
       return;
     }
     let cancelled = false;
@@ -122,7 +141,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
         }
       });
     return () => { cancelled = true; };
-  }, [append, customScripts, pilotId, t]);
+  }, [append, customScripts, initialPilotBot, pilotId, t]);
   function makeConfig(bot: Bot, nextPreset: Preset, nextSeed: number, mode: HazardMode): MatchConfig {
     const planets = makeMap(nextPreset, nextSeed);
     return {
@@ -280,7 +299,6 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
           <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
           <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
           <option value="fog">{t('🌫️ 战争迷雾 + ⚡ 航道', '🌫️ Fog of War + ⚡ Lanes')}</option>
-          <option value="koth">{t('🚩 占点夺旗 (中央信标 60 分)', '🚩 King of the Hill (60 pts)')}</option>
         </select>
       </label>
       <button className="primary" onClick={() => begin(makeConfig(getBotById(botId), preset, seed, hazardMode))}>{t('部署新对局', 'Deploy Match')}</button></section>}
@@ -288,16 +306,22 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
       <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} topology={config.topology} replaySeed={config.seed} hazardMode={hazardMode} turnOrders={ordersLog.current} /></> :
     <div className="game-layout"><section className="panel battle-panel">
       <div className="battle-title"><span className="blue">{t('玩家指挥部', 'Player Command')}</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>
-      {config.topology?.kingOfTheHill && (
-        <div className="wonder-banner" aria-label={t('占点夺旗比分', 'King of the Hill Score')}>
-          <span className="eyebrow">🚩 KING OF THE HILL</span>
-          <span className="wonder-pill blue mono">
-            {t('蓝方占点', 'Blue')} {config.topology.kingOfTheHill.p1Score} / {config.topology.kingOfTheHill.targetScore}
+      {opponent && initialPilotBot && (
+        <div className="controls" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+          <span className="hint">
+            {pilotId === '__arena_pilot__'
+              ? t('🤖 脚本实时托管中：点击/拖拽星球即可随时人工干预，本回合优先执行你的指令。', '🤖 Script live pilot active: click/drag planets anytime to override this turn.')
+              : t('🖐️ 当前为纯手动接管模式。', '🖐️ Pure manual control active.')}
           </span>
-          <span className="wonder-pill red mono">
-            {t('红方占点', 'Red')} {config.topology.kingOfTheHill.p2Score} / {config.topology.kingOfTheHill.targetScore}
-          </span>
-          <span className="hint">{t('中央信标不产兵，先达 60 分即胜', 'Central beacon yields 0 ships; first to 60 pts wins')}</span>
+          <button
+            type="button"
+            aria-pressed={pilotId === '__arena_pilot__'}
+            onClick={() => setPilotId(p => (p === '__arena_pilot__' ? 'manual' : '__arena_pilot__'))}
+          >
+            {pilotId === '__arena_pilot__'
+              ? t('🖐️ 切换纯手动接管', '🖐️ Switch to Manual')
+              : t('🤖 恢复脚本托管', '🤖 Resume Script Pilot')}
+          </button>
         </div>
       )}
       {config.topology?.fogOfWar && (() => {

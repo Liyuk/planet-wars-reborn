@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { strategistBot } from './bots/strategist';
-import { createInitialState, createSnapshot, planetDistance } from './engine';
-import {
-  createDefaultProgression,
-  loadProgression,
-  resetSpireTalents,
-  saveProgression,
-  upgradeSpireTalent,
-} from './progression';
+import { enforceStrategyBudget, normalizeStrategyConfig, STRATEGY_BUDGET, STRATEGY_WEIGHT_KEYS } from './customBot';
+import { createSnapshot, planetDistance } from './engine';
 import { shipsNeededToCapture, simulatePlanetFuture } from './future';
 import {
   decodeShareReplayHash,
@@ -26,12 +20,17 @@ import {
   DAILY_MUTATORS,
   ENERGY_PER_TURN,
   FINAL_BOSS_BOT_IDS,
+  getActiveSynergies,
   getArenaSeasonInfo,
   getDailyChallenge,
+  getEffectiveSkillStats,
+  getRelicLevel,
+  getRelicLevels,
   getSpireRouteInfo,
   INITIAL_ENERGY,
   initStageBattle,
   loadSpireRun,
+  MAX_RELIC_LEVEL,
   MAX_SPIRE_STAGE,
   RELICS,
   rollRelicDraft,
@@ -39,19 +38,17 @@ import {
   segmentIntersectsCircle,
   SPIRE_STORAGE_KEY,
   SPIRE_STAGES,
-  SPIRE_TALENTS,
   stepRoguelikeTurn,
   stepSpireTurn,
-  stepTurnWithTopology,
   SUPERNOVA_COUNTDOWN,
   type RelicArchetype,
   type RoguelikeBattleState,
 } from './roguelike';
 
 describe('roguelike core', () => {
-  it('defines 16 relics (4 per archetype) and 25 spire stages across 5 acts and 5 daily mutators', () => {
-    expect(RELICS).toHaveLength(16);
-    const archetypes: RelicArchetype[] = ['warp', 'economy', 'fortress', 'sniper'];
+  it('defines 24 relics (4 per archetype) across 6 archetypes and 25 spire stages across 5 acts and 5 daily mutators', () => {
+    expect(RELICS).toHaveLength(24);
+    const archetypes: RelicArchetype[] = ['warp', 'economy', 'fortress', 'sniper', 'navigator', 'commander'];
     for (const arch of archetypes) {
       expect(RELICS.filter((r) => r.archetype === arch)).toHaveLength(4);
     }
@@ -423,13 +420,14 @@ describe('roguelike core', () => {
       expect(DAILY_MUTATORS.map((m) => m.id)).toContain(a.mutator.id);
     });
 
-    it('rollRelicDraft returns 3 unowned relics deterministically', () => {
+    it('rollRelicDraft returns 3 deterministic relics including upgradeable Lv.1 relics', () => {
       const draft1 = rollRelicDraft(['warp-core', 'vanguard-fleet'], 888);
       const draft2 = rollRelicDraft(['warp-core', 'vanguard-fleet'], 888);
 
       expect(draft1).toEqual(draft2);
       expect(draft1).toHaveLength(3);
-      expect(draft1.some((r) => r.id === 'warp-core' || r.id === 'vanguard-fleet')).toBe(false);
+      expect(new Set(draft1.map((r) => r.id)).size).toBe(3);
+      expect(draft1.some((r) => r.id === 'warp-core' || r.id === 'vanguard-fleet')).toBe(true);
     });
   });
 
@@ -643,20 +641,16 @@ describe('roguelike core', () => {
       expect(t20.events.length).toBe(2);
     });
 
-    it('getArenaSeasonInfo rotates across all 5 hazard modes weekly and createTopologyForMode supports fog & koth', () => {
+    it('getArenaSeasonInfo rotates across all 4 hazard modes weekly and createTopologyForMode supports fog', () => {
       const baseMs = Date.UTC(2026, 0, 1);
       const weekMs = 7 * 86400 * 1000;
-      const modes = new Set([0, 1, 2, 3, 4].map((w) => getArenaSeasonInfo(new Date(baseMs + w * weekMs)).hazardMode));
-      expect(modes).toEqual(new Set(['none', 'asteroid', 'blackhole', 'fog', 'koth']));
+      const modes = new Set([0, 1, 2, 3].map((w) => getArenaSeasonInfo(new Date(baseMs + w * weekMs)).hazardMode));
+      expect(modes).toEqual(new Set(['none', 'asteroid', 'blackhole', 'fog']));
 
       const battle = initStageBattle(1, [], 7001);
       const fogTopo = createTopologyForMode(battle.game.planets, 'fog', 7001);
       expect(fogTopo?.fogOfWar?.sensorRadius).toBe(9);
       expect(fogTopo?.hyperspaceLanes.length).toBe(1);
-
-      const kothTopo = createTopologyForMode(battle.game.planets, 'koth', 7001);
-      expect(kothTopo?.kingOfTheHill?.beaconPlanetIds).toHaveLength(1);
-      expect(kothTopo?.kingOfTheHill?.targetScore).toBe(60);
     });
 
     it('computeFogIntel detects suspected hidden launches when enemy garrison drops outside radar', () => {
@@ -706,8 +700,8 @@ describe('roguelike core', () => {
       expect(entries[1].floor).toBe(15);
     });
 
-    it('advances into Act V (F21-F25) even when all 16 relics are owned and migrates legacy F20 completed runs', () => {
-      const allRelics = RELICS.map((r) => r.id);
+    it('advances into Act V (F21-F25) even when all 24 relics are maxed at Lv.3 and migrates legacy F20 completed runs', () => {
+      const allRelics = RELICS.flatMap((r) => [r.id, r.id, r.id]);
       expect(rollRelicDraft(allRelics, 123)).toHaveLength(0);
 
       for (let stage = 21; stage <= 25; stage++) {
@@ -791,77 +785,81 @@ describe('roguelike core', () => {
       expect(state.events.some((e) => e.includes('敌军全线溃散'))).toBe(true);
     });
 
-    it('Starlight Talent Tree applies bonuses and supports prerequisite checks + 100% refund reset', () => {
-      expect(SPIRE_TALENTS).toHaveLength(9);
-      const battle = initStageBattle(24, [], 8803, undefined, {
-        'econ-fleet': 2,
-        'tac-energy': 2,
-        'tac-radar': 1,
-        'nav-fuel': 2,
-      });
-      const baseBattle = initStageBattle(24, [], 8803);
-      const p1Home = battle.game.planets.find((p) => p.owner === 1)!;
-      const baseHome = baseBattle.game.planets.find((p) => p.owner === 1)!;
-      expect(p1Home.ships).toBe(baseHome.ships + 10);
-      expect(battle.energy).toBe(INITIAL_ENERGY + 10);
-      expect(battle.topology!.fogOfWar!.sensorRadius).toBe(baseBattle.topology!.fogOfWar!.sensorRadius + 1);
-      expect(battle.topology!.fuelRange).toBe(baseBattle.topology!.fuelRange! + 2);
+    it('supports relic leveling (Lv.1 -> Lv.2 -> Lv.3) and excludes Lv.3 relics from drafts', () => {
+      const owned = ['warp-core', 'warp-core', 'warp-core', 'vanguard-fleet', 'vanguard-fleet'];
+      const levels = getRelicLevels(owned);
+      expect(levels.get('warp-core')).toBe(MAX_RELIC_LEVEL);
+      expect(levels.get('vanguard-fleet')).toBe(2);
+      expect(getRelicLevel(owned, 'deep-radar')).toBe(0);
 
-      const store = new Map<string, string>();
-      const prevStorage = globalThis.localStorage;
-      Object.defineProperty(globalThis, 'localStorage', {
-        configurable: true,
-        value: {
-          getItem: (k: string) => store.get(k) ?? null,
-          setItem: (k: string, v: string) => { store.set(k, v); },
-          removeItem: (k: string) => { store.delete(k); },
-        },
-      });
-      try {
-        const initProg = { ...createDefaultProgression(), starlight: 120 };
-        saveProgression(initProg);
+      const draft = rollRelicDraft(owned, 4242, 3);
+      expect(draft).toHaveLength(3);
+      expect(draft.some((r) => r.id === 'warp-core')).toBe(false);
+      expect(draft.some((r) => r.id === 'vanguard-fleet')).toBe(true);
 
-        // Prerequisite blocked
-        const blocked = upgradeSpireTalent('econ-draft');
-        expect(blocked.ok).toBe(false);
-
-        const up1 = upgradeSpireTalent('econ-fleet');
-        expect(up1.ok).toBe(true);
-        expect(up1.state.starlight).toBe(100);
-
-        const up2 = upgradeSpireTalent('econ-draft');
-        expect(up2.ok).toBe(true);
-        expect(up2.state.starlight).toBe(20);
-
-        const refunded = resetSpireTalents();
-        expect(refunded.starlight).toBe(120);
-        expect(loadProgression().spireTalents).toEqual({});
-      } finally {
-        Object.defineProperty(globalThis, 'localStorage', {
-          configurable: true,
-          value: prevStorage,
-        });
-      }
+      const base = initStageBattle(24, [], 8803);
+      const upgraded = initStageBattle(
+        24,
+        ['vanguard-fleet', 'vanguard-fleet', 'deep-radar', 'deep-radar', 'fuel-extender', 'fuel-extender', 'tactical-capacitor'],
+        8803
+      );
+      const baseHome = base.game.planets.find((p) => p.owner === 1)!;
+      const upHome = upgraded.game.planets.find((p) => p.owner === 1)!;
+      expect(upHome.ships).toBe(baseHome.ships + 75);
+      expect(upgraded.energy).toBe(Math.min(100, INITIAL_ENERGY + 40)); // +20 deep-radar Lv2 +20 tactical-capacitor Lv1
+      expect(upgraded.topology!.fogOfWar!.sensorRadius).toBe(base.topology!.fogOfWar!.sensorRadius + 6);
+      expect(upgraded.topology!.fuelRange).toBe(base.topology!.fuelRange! + 4);
     });
 
-    it('King of the Hill disables beacon production and awards victory at 60 points', () => {
-      const base = initStageBattle(1, [], 8804);
-      const topo = createTopologyForMode(base.game.planets, 'koth', 8804)!;
-      const beaconId = topo.kingOfTheHill!.beaconPlanetIds[0];
-      const planets = base.game.planets.map((p) => ({ ...p }));
-      planets[beaconId].owner = 1;
-      planets[beaconId].ships = 25;
-      planets[beaconId].growthRate = 5;
+    it('activates 2pt and 4pt archetype build synergies for commander and sniper builds', () => {
+      const cmdRelics = ['tactical-capacitor', 'tactical-capacitor', 'cooldown-overdrive', 'war-drum'];
+      const synMap = new Map(getActiveSynergies(cmdRelics).map((s) => [s.archetype, s]));
+      expect(synMap.get('commander')?.points).toBe(4);
+      expect(synMap.get('commander')?.tier).toBe(2);
 
-      let state = createInitialState(planets, 200);
-      for (let t = 0; t < 59; t++) {
-        state = stepTurnWithTopology(state, [], [], topo);
-        expect(state.winner).toBeNull();
-        expect(state.planets[beaconId].ships).toBe(25); // 0 production on beacon
-      }
-      state = stepTurnWithTopology(state, [], [], topo);
-      expect(topo.kingOfTheHill!.p1Score).toBe(60);
-      expect(state.winner).toBe(1);
+      const battle = initStageBattle(1, cmdRelics, 8805);
+      const warpStats = getEffectiveSkillStats(battle, 'warp-surge');
+      expect(warpStats.cost).toBe(45); // 65 - 20 (4pt commander synergy)
+      expect(warpStats.cooldown).toBe(7); // 8 - 1 (cooldown-overdrive Lv1)
+
+      const p1HomeBefore = battle.game.planets.find((p) => p.owner === 1)!.ships;
+      const afterSkill = applyCommanderSkill(battle, 'warp-surge');
+      const p1HomeAfter = afterSkill.game.planets.find((p) => p.owner === 1)!.ships;
+      expect(p1HomeAfter).toBe(p1HomeBefore + 2); // war-drum Lv1
+
+      // 2pt sniper synergy refunds +8 ships on capturing an enemy planet
+      const sniperBattle = initStageBattle(1, ['executioner-core', 'executioner-core'], 8806);
+      const src = sniperBattle.game.planets.find((p) => p.owner === 1)!;
+      const dst = sniperBattle.game.planets.find((p) => p.owner === 2)!;
+      src.ships = 200;
+      src.x = 10;
+      src.y = 10;
+      dst.x = 11;
+      dst.y = 10;
+      dst.ships = 10;
+      dst.growthRate = 0;
+      const stepped = stepRoguelikeTurn(sniperBattle, [{ sourceId: src.id, destinationId: dst.id, ships: 100 }], []);
+      expect(stepped.game.planets[dst.id].owner).toBe(1);
+      expect(stepped.events.some((e) => e.includes('狙击羁绊'))).toBe(true);
+    });
+
+    it('enforces the 340-point tactical budget in normalizeStrategyConfig and enforceStrategyBudget', () => {
+      const normalized = normalizeStrategyConfig({
+        aggression: 1,
+        expansion: 1,
+        defense: 1,
+        sniping: 1,
+        frontline: 1,
+        sendRatio: 0.95,
+      });
+      const sum = STRATEGY_WEIGHT_KEYS.reduce((acc, k) => acc + normalized[k], 0);
+      expect(sum).toBeLessThanOrEqual(STRATEGY_BUDGET + 1e-6);
+
+      const clamped = enforceStrategyBudget(
+        { aggression: 1, expansion: 0.9, defense: 0.9, sniping: 0.9, frontline: 0.5, sendRatio: 0.65 },
+        'aggression'
+      );
+      expect(clamped.aggression).toBeCloseTo(0.2, 2);
     });
   });
 });

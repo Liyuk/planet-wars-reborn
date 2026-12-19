@@ -1729,6 +1729,38 @@ footer a:hover {
   box-shadow: 0 0 18px rgba(250, 204, 21, 0.15);
 }
 
+.relic-draft-card.upgrade {
+  background: linear-gradient(165deg, rgba(56, 189, 248, 0.12), var(--surface-2));
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.22);
+}
+
+.relic-level-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.relic-level-badge.is-upgrade {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
+.relic-pill.maxed {
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.25);
+}
+
+.relic-pill.synergy-active {
+  background: rgba(255, 255, 255, 0.04);
+  font-weight: 700;
+}
+
 .relic-card-top {
   display: flex;
   flex-wrap: wrap;

@@ -116,15 +116,62 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+export const STRATEGY_WEIGHT_KEYS = [
+  'aggression',
+  'expansion',
+  'defense',
+  'sniping',
+  'frontline',
+] as const;
+
+export const STRATEGY_BUDGET = 3.4; // 340 tactical attribute points across the 5 core attributes
+
+export function enforceStrategyBudget(
+  rawCfg: StrategyConfig,
+  changedKey?: (typeof STRATEGY_WEIGHT_KEYS)[number]
+): StrategyConfig {
+  const cfg: StrategyConfig = {
+    aggression: Math.round(clamp(rawCfg.aggression, 0, 1) * 100) / 100,
+    expansion: Math.round(clamp(rawCfg.expansion, 0, 1) * 100) / 100,
+    defense: Math.round(clamp(rawCfg.defense, 0, 1) * 100) / 100,
+    sniping: Math.round(clamp(rawCfg.sniping, 0, 1) * 100) / 100,
+    frontline: Math.round(clamp(rawCfg.frontline, 0, 1) * 100) / 100,
+    sendRatio: Math.round(clamp(rawCfg.sendRatio, 0.25, 0.95) * 100) / 100,
+  };
+
+  const sum = STRATEGY_WEIGHT_KEYS.reduce((acc, k) => acc + cfg[k], 0);
+  if (sum <= STRATEGY_BUDGET + 1e-6) {
+    return cfg;
+  }
+
+  if (changedKey) {
+    const othersSum = sum - cfg[changedKey];
+    cfg[changedKey] = Math.round(clamp(STRATEGY_BUDGET - othersSum, 0, 1) * 100) / 100;
+    return cfg;
+  }
+
+  const scale = STRATEGY_BUDGET / sum;
+  for (const k of STRATEGY_WEIGHT_KEYS) {
+    cfg[k] = Math.round(clamp(cfg[k] * scale, 0, 1) * 100) / 100;
+  }
+  let adjustedSum = STRATEGY_WEIGHT_KEYS.reduce((acc, k) => acc + cfg[k], 0);
+  if (adjustedSum > STRATEGY_BUDGET + 1e-6) {
+    const excess = Math.round((adjustedSum - STRATEGY_BUDGET) * 100) / 100;
+    const largest = [...STRATEGY_WEIGHT_KEYS].sort((a, b) => cfg[b] - cfg[a])[0];
+    cfg[largest] = Math.round(clamp(cfg[largest] - excess, 0, 1) * 100) / 100;
+  }
+  return cfg;
+}
+
 export function normalizeStrategyConfig(raw: Partial<StrategyConfig>): StrategyConfig {
-  return {
+  return enforceStrategyBudget({
     aggression: clamp(raw.aggression ?? 0.6, 0, 1),
     expansion: clamp(raw.expansion ?? 0.6, 0, 1),
     defense: clamp(raw.defense ?? 0.5, 0, 1),
     sniping: clamp(raw.sniping ?? 0.5, 0, 1),
     frontline: clamp(raw.frontline ?? 0.6, 0, 1),
     sendRatio: clamp(raw.sendRatio ?? 0.65, 0.25, 0.95),
-  };
+  });
 }
 
 export function rollRandomStrategy(): {
