@@ -171,6 +171,7 @@ export function WorkshopView({
       if (!mounted.current) return;
       if (!rival) throw new Error(t('对手池为空。', 'Opponent pool is empty.'));
       setOpponent(rival as ScriptWithMeta);
+      await start(rival);
     } catch (err) {
       if (mounted.current) setNotice(err instanceof Error ? err.message : t('匹配失败，请重试。', 'Matchmaking failed, please retry.'));
     } finally {
@@ -379,8 +380,21 @@ export function WorkshopView({
             </label>
           </div>
           <div className="controls">
-            <button disabled={busy || matching} onClick={() => void findMatch()}>{matching ? t('📡 正在扫描星海…', '📡 Scanning…') : t('⚔️ 开始匹配对手', '⚔️ Find Match')}</button>
-            <button className="primary" disabled={busy || matching || !opponent || (!manual && validation?.ok === false)} onClick={() => void task(() => start(opponent))}>{t('开始对战', 'Start Match')}</button>
+            <button
+              className="primary"
+              disabled={busy || matching || (!manual && validation?.ok === false)}
+              onClick={() => void findMatch()}
+            >
+              {matching ? t('📡 正在扫描星海…', '📡 Scanning…') : t('⚔️ 匹配对手并开战', '⚔️ Find Match & Battle')}
+            </button>
+            {opponent && (
+              <button
+                disabled={busy || matching || (!manual && validation?.ok === false)}
+                onClick={() => void task(() => start(opponent))}
+              >
+                {t('↻ 再战当前对手', '↻ Rematch')}
+              </button>
+            )}
           </div>
           {matching && (
             <div className="matchmaking-radar" role="status" aria-live="polite">
