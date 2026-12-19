@@ -8,6 +8,7 @@ import {
   planetDistance,
   stepTurn,
 } from './engine';
+import { getBotById } from './bots';
 import { createRng, generateMegaGalaxyMap, getMapByPreset, MAP_PRESETS } from './mapGenerator';
 import type {
   BotGameView,
@@ -731,6 +732,70 @@ export interface SpireStageDef {
 }
 
 export const FINAL_BOSS_BOT_IDS = ['sol-champion', 'deepseek-blitz', 'hydrogen-minimax'] as const;
+
+export const NG_MID_BOT_IDS = [
+  'vulture-sniper',
+  'iron-counter',
+  'wave-synchronizer',
+  'voronoi-warden',
+  'tempo-crusher',
+  'endgame-reaper',
+] as const;
+
+export const NG_HIGH_BOT_IDS = [
+  'knapsack-econ',
+  'sol-voronoi',
+  'strategist',
+  'tactician',
+  'deepseek-bocsimacko',
+  'hydrogen-minimax',
+  'frontline-relay',
+  'overlord',
+] as const;
+
+export const NG_APEX_BOT_IDS = [
+  'deepseek-blitz',
+  'grok-champion',
+  'hydrogen-champion',
+  'sol-champion',
+] as const;
+
+export function resolveStageBotId(
+  stageDef: SpireStageDef,
+  ngPlus: number,
+  seed: number,
+  fallbackBossId?: string
+): string {
+  const safeNg = Math.max(0, Math.floor(ngPlus));
+  const rng = createRng((seed ^ Math.imul(stageDef.stage, 0x9e3779b1) ^ Math.imul(safeNg, 0x517cc1b7)) >>> 0);
+  if (stageDef.isBoss) {
+    if (safeNg >= 1) {
+      return NG_APEX_BOT_IDS[Math.floor(rng() * NG_APEX_BOT_IDS.length)];
+    }
+    return fallbackBossId ?? FINAL_BOSS_BOT_IDS[Math.floor(rng() * FINAL_BOSS_BOT_IDS.length)];
+  }
+  if (safeNg === 0) return stageDef.botId;
+  const lv = getBotById(stageDef.botId).info.level;
+  if (stageDef.stage <= 10) {
+    if (safeNg >= 1 && safeNg <= 3 && lv < 5) {
+      return NG_MID_BOT_IDS[Math.floor(rng() * NG_MID_BOT_IDS.length)];
+    }
+    if (safeNg >= 4 && lv < 7) {
+      return NG_HIGH_BOT_IDS[Math.floor(rng() * NG_HIGH_BOT_IDS.length)];
+    }
+    return stageDef.botId;
+  }
+  if (safeNg === 1 && lv < 5) {
+    return NG_MID_BOT_IDS[Math.floor(rng() * NG_MID_BOT_IDS.length)];
+  }
+  if (safeNg >= 2 && safeNg <= 3 && lv < 7) {
+    return NG_HIGH_BOT_IDS[Math.floor(rng() * NG_HIGH_BOT_IDS.length)];
+  }
+  if (safeNg >= 4 && lv < 8) {
+    return NG_APEX_BOT_IDS[Math.floor(rng() * NG_APEX_BOT_IDS.length)];
+  }
+  return stageDef.botId;
+}
 
 export const BOSS_BOT_IDS = [
   ...FINAL_BOSS_BOT_IDS,
@@ -1474,20 +1539,70 @@ export function getDailyChallenge(dateStr?: string): DailyChallenge {
 // ============================================================================
 
 export const SPIRE_STORAGE_KEY = 'pw_spire_run_v1';
+const SPIRE_HEIRLOOM_KEY = 'planet-wars-spire-heirlooms-v1';
 
 export const MAX_SPIRE_STAGE = SPIRE_STAGES.length;
 
 export interface SpireRunState {
   runId: string;
   seed: number;
-  currentStage: number; // 1..30
-  maxStage: number; // 30
+  currentStage: number; // 1..35
+  maxStage: number; // 35
   ownedRelicIds: string[];
+  inheritedRelicIds?: string[];
   bossBotId: string;
   ngPlus?: number;
   completed: boolean;
   failed: boolean;
   startedAt: number;
+}
+
+export function selectHeirloomRelics(ownedRelicIds: readonly string[], maxDistinct = 2): string[] {
+  const levels = getRelicLevels(ownedRelicIds);
+  const validIds = new Set(RELICS.map((r) => r.id));
+  const lastIndex = new Map<string, number>();
+  ownedRelicIds.forEach((id, idx) => {
+    if (validIds.has(id)) lastIndex.set(id, idx);
+  });
+  const picked = [...lastIndex.keys()]
+    .sort((a, b) => {
+      const la = levels.get(a) ?? 0;
+      const lb = levels.get(b) ?? 0;
+      if (lb !== la) return lb - la;
+      return (lastIndex.get(b) ?? 0) - (lastIndex.get(a) ?? 0);
+    })
+    .slice(0, Math.max(0, maxDistinct));
+  const result: string[] = [];
+  for (const id of picked) {
+    const lv = Math.min(MAX_RELIC_LEVEL, levels.get(id) ?? 1);
+    for (let i = 0; i < lv; i++) result.push(id);
+  }
+  return result;
+}
+
+export function saveHeirloomRelics(relicIds: readonly string[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const validIds = new Set(RELICS.map((r) => r.id));
+    const cleaned = relicIds.filter((id) => validIds.has(id));
+    localStorage.setItem(SPIRE_HEIRLOOM_KEY, JSON.stringify(cleaned));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadHeirloomRelics(): string[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(SPIRE_HEIRLOOM_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const validIds = new Set(RELICS.map((r) => r.id));
+    return parsed.filter((id): id is string => typeof id === 'string' && validIds.has(id));
+  } catch {
+    return [];
+  }
 }
 
 export function loadSpireRun(): SpireRunState | null {
@@ -1535,17 +1650,30 @@ export function clearSpireRun(): void {
   }
 }
 
-export function createNewSpireRun(seed: number = Date.now(), ngPlus = 0): SpireRunState {
+export function createNewSpireRun(
+  seed: number = Date.now(),
+  ngPlus = 0,
+  inheritedRelicIds?: readonly string[]
+): SpireRunState {
   const rng = createRng(seed);
   const bossBotId = FINAL_BOSS_BOT_IDS[Math.floor(rng() * FINAL_BOSS_BOT_IDS.length)];
   const safeNgPlus = Math.max(0, Math.floor(ngPlus));
-  const starterRelics = safeNgPlus >= 2 ? rollRelicDraft([], seed + 77, 1).map((r) => r.id) : [];
+  let starterRelics: string[] = [];
+  if (safeNgPlus >= 1) {
+    if (inheritedRelicIds && inheritedRelicIds.length > 0) {
+      starterRelics = [...inheritedRelicIds];
+    } else {
+      const saved = loadHeirloomRelics();
+      starterRelics = saved.length > 0 ? saved : rollRelicDraft([], seed + 77, 2).map((r) => r.id);
+    }
+  }
   const run: SpireRunState = {
     runId: `spire-${seed}`,
     seed,
     currentStage: 1,
     maxStage: MAX_SPIRE_STAGE,
     ownedRelicIds: starterRelics,
+    inheritedRelicIds: [...starterRelics],
     bossBotId,
     ngPlus: safeNgPlus,
     completed: false,
@@ -2513,32 +2641,54 @@ export function initStageBattle(
     }
   }
 
-  // P2 homeworld starting ships & transparent NG+ / multi-core escalation
+  // P2 homeworld starting ships & stage-progressive transparent NG+ / Boss escalation
+  const isBoss = !!stageDef.isBoss;
+  const stageScale = 0.35 + 0.65 * ((clampedStage - 1) / Math.max(1, MAX_SPIRE_STAGE - 1));
   const p2Home = planets.find((p) => p.owner === 2);
   if (p2Home) {
     const baseShips = stageDef.enemyStartingShips;
     if (dailyMutator?.id === 'boss-headstart-50') {
       p2Home.ships += 50;
+    } else if (isBoss) {
+      p2Home.ships = Math.round(
+        baseShips * (1 + (0.28 * safeNgPlus + 0.04 * safeNgPlus * safeNgPlus) * (0.65 + 0.65 * stageScale))
+      );
     } else {
-      p2Home.ships = Math.round(baseShips * (1 + 0.25 * safeNgPlus));
+      p2Home.ships = Math.round(baseShips * (1 + 0.14 * safeNgPlus * stageScale));
     }
-    const growthBonus = (stageDef.enemyHomeGrowthBonus ?? 0) + Math.min(4, safeNgPlus);
+    const growthBonus = isBoss
+      ? (stageDef.enemyHomeGrowthBonus ?? 0) + Math.min(14, Math.ceil(safeNgPlus * 1.4 * stageScale))
+      : (stageDef.enemyHomeGrowthBonus ?? 0) + Math.min(6, Math.ceil(safeNgPlus * 0.6 * stageScale));
     if (growthBonus > 0) {
       p2Home.growthRate += growthBonus;
     }
-    const extraColonies = Math.min(
-      3,
-      (stageDef.enemyExtraColonies ?? 0) + (safeNgPlus >= 1 && (clampedStage % 5 === 0 || safeNgPlus >= 2) ? 1 : 0)
-    );
+    const neutralPool = planets
+      .filter((p) => p.owner === 0)
+      .sort((a, b) => Math.hypot(a.x - p2Home.x, a.y - p2Home.y) - Math.hypot(b.x - p2Home.x, b.y - p2Home.y));
+    const targetColonies = isBoss
+      ? Math.min(10, (stageDef.enemyExtraColonies ?? 0) + Math.ceil((safeNgPlus * (0.5 + 0.5 * stageScale)) / 1.4))
+      : clampedStage < 11
+        ? (stageDef.enemyExtraColonies ?? 0)
+        : Math.min(4, (stageDef.enemyExtraColonies ?? 0) + Math.floor((safeNgPlus * stageScale + 0.35) / 1.8));
+    const extraColonies = Math.max(0, Math.min(targetColonies, neutralPool.length - 2));
     if (extraColonies > 0) {
-      const candidates = planets
-        .filter((p) => p.owner === 0)
-        .sort((a, b) => Math.hypot(a.x - p2Home.x, a.y - p2Home.y) - Math.hypot(b.x - p2Home.x, b.y - p2Home.y))
-        .slice(0, extraColonies);
+      const candidates = neutralPool.slice(0, extraColonies);
       for (const col of candidates) {
         col.owner = 2;
-        col.ships = Math.round((65 + clampedStage * 2) * (1 + 0.2 * safeNgPlus));
-        col.growthRate = Math.max(3, col.growthRate + Math.min(3, safeNgPlus));
+        if (isBoss) {
+          col.ships = Math.round((90 + clampedStage * 3) * (1 + 0.32 * safeNgPlus * stageScale));
+          col.growthRate = Math.max(5, col.growthRate + Math.min(8, Math.ceil(safeNgPlus * 0.9 * stageScale)));
+        } else {
+          col.ships = Math.round((65 + clampedStage * 2) * (1 + 0.14 * safeNgPlus * stageScale));
+          col.growthRate = Math.max(3, col.growthRate + Math.min(4, Math.floor((safeNgPlus * stageScale + 1) / 2)));
+        }
+      }
+    }
+  }
+  if (safeNgPlus >= 1) {
+    for (const p of planets) {
+      if (p.owner === 0) {
+        p.ships = Math.round(p.ships * (1 + 0.05 * safeNgPlus * stageScale));
       }
     }
   }
@@ -2552,11 +2702,7 @@ export function initStageBattle(
     wonders.push(...extra);
   }
 
-  let botId = stageDef.botId;
-  if (stageDef.isBoss) {
-    const rng = createRng(seed ^ 0x517cc1b7);
-    botId = FINAL_BOSS_BOT_IDS[Math.floor(rng() * FINAL_BOSS_BOT_IDS.length)];
-  }
+  const botId = resolveStageBotId(stageDef, safeNgPlus, seed);
 
   const rawTopology = buildStageTopology(clampedStage, planets, seed);
   const radarLv = levels.get('deep-radar') ?? 0;

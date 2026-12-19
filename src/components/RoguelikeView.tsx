@@ -35,9 +35,13 @@ import {
   getRelicLevels,
   getSpireRouteInfo,
   initStageBattle,
+  loadHeirloomRelics,
   loadSpireRun,
+  resolveStageBotId,
   rollRelicDraft,
+  saveHeirloomRelics,
   saveSpireRun,
+  selectHeirloomRelics,
   stepRoguelikeTurn,
   type DailyChallenge,
   type PlanetWonder,
@@ -160,7 +164,9 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   const [mode, setMode] = useState<RoguelikeMode>('spire');
   const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
   const [pilotId, setPilotId] = useState('manual');
-  const [run, setRun] = useState<SpireRunState>(() => loadSpireRun() ?? createNewSpireRun());
+  const [run, setRun] = useState<SpireRunState>(
+    () => loadSpireRun() ?? createNewSpireRun(Date.now(), loadProgression().highestNgPlus ?? 0)
+  );
   const [unlockedNgPlus, setUnlockedNgPlus] = useState(() => loadProgression().highestNgPlus ?? 0);
   const [selectedNgPlus, setSelectedNgPlus] = useState(() => run.ngPlus ?? 0);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -168,21 +174,20 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   const formatNgPlusTooltip = (n: number): string => {
     if (n <= 0) {
       return t(
-        '标准难度（NG+0）：通关第 30/35 层解锁更高周目。',
-        'Normal (NG+0): Clear F30/F35 to unlock higher NG+ cycles.'
+        '标准难度（NG+0）：通关第 30/35 层自动解锁并默认进入 NG+1（继承 2 件最高阶遗物）。',
+        'Normal (NG+0): Clear F30/F35 to unlock and auto-default into NG+1 (inherits top 2 relics).'
       );
     }
-    const shipsPct = n * 25;
-    const homeGrowth = Math.min(4, n);
-    const colShipsPct = n * 20;
-    const colGrowth = Math.min(3, n);
-    const colonyRule =
-      n >= 2
-        ? t('每层额外 +1 殖民星（上限 3 颗）', '+1 extra colony every floor (cap 3)')
-        : t('每 5 层（F5/F10…）额外 +1 殖民星（上限 3 颗）', '+1 extra colony every 5 floors (cap 3)');
+    const normShips = Math.round(n * 14);
+    const bossShips = Math.round((n * 28 + n * n * 4) * 1.3);
+    const normGrowth = Math.min(6, Math.ceil(n * 0.6));
+    const bossGrowth = Math.min(14, Math.ceil(n * 1.4));
+    const bossColonies = Math.min(10, Math.ceil(n / 1.4));
+    const neutralPct = Math.round(n * 5);
+    const aiFloor = n === 1 ? 'T5+' : n <= 3 ? 'T5–T7+' : 'T7–T9';
     return t(
-      `NG+${n}（透明强化）：敌方母星初始兵力 +${shipsPct}%、产能 +${homeGrowth}；${colonyRule}（初始兵力 +${colShipsPct}%、产能 +${colGrowth}）。`,
-      `NG+${n} (transparent): Enemy homeworld ships +${shipsPct}%, growth +${homeGrowth}; ${colonyRule} (ships +${colShipsPct}%, growth +${colGrowth}).`
+      `NG+${n}（传家宝继承 + 分段透明强化）：继承 2 件最高阶遗物；随层数递增（F1 温和起步 → F35 拉满）：普通关母星兵力最高 +${normShips}%/产能 +${normGrowth}；Boss 母星兵力最高 +${bossShips}%/产能 +${bossGrowth}/额外殖民星最高 +${bossColonies}（上限 10）；中立星最高 +${neutralPct}%；AI 升格 ${aiFloor}（Boss 必为 T9）。`,
+      `NG+${n} (Heirloom + Progressive Transparent): Inherits top 2 relics; scales smoothly from F1→F35: regular home ships up to +${normShips}%/growth +${normGrowth}; Boss home ships up to +${bossShips}%/growth +${bossGrowth}/extra colonies up to +${bossColonies} (cap 10); neutrals up to +${neutralPct}%; AI min ${aiFloor} (Boss T9).`
     );
   };
   const [rerollsLeft, setRerollsLeft] = useState(1);
@@ -301,9 +306,14 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     }
   };
 
-  const startNewRun = (ngOverride?: number) => {
+  const startNewRun = (ngOverride?: number, heirloomOverride?: readonly string[]) => {
     const ng = ngOverride ?? selectedNgPlus;
-    const fresh = createNewSpireRun(Date.now(), ng);
+    const inherited =
+      ng >= 1
+        ? heirloomOverride ??
+          (run.completed ? selectHeirloomRelics(run.ownedRelicIds, 2) : loadHeirloomRelics())
+        : [];
+    const fresh = createNewSpireRun(Date.now(), ng, inherited);
     setRun(fresh);
     setSelectedNgPlus(ng);
     setMode('spire');
@@ -464,6 +474,10 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               setRun(nextRun);
             }
           } else {
+            const heirlooms = selectHeirloomRelics(run.ownedRelicIds, 2);
+            saveHeirloomRelics(heirlooms);
+            const nextNg = (run.ngPlus ?? 0) + 1;
+            setSelectedNgPlus(nextNg);
             const completedRun: SpireRunState = { ...run, completed: true };
             saveSpireRun(completedRun);
             setRun(completedRun);
@@ -698,7 +712,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                         const cleared = run.completed || s.stage < run.currentStage;
                         const active = !run.completed && s.stage === run.currentStage;
                         const locked = !cleared && !active;
-                        const stageBot = getBotById(s.isBoss ? run.bossBotId : s.botId).info;
+                        const resolvedBotId = resolveStageBotId(s, run.ngPlus ?? 0, run.seed + s.stage * 131, run.bossBotId);
+                        const stageBot = getBotById(resolvedBotId).info;
                         const startShips = (s as SpireStageDef & { enemyStartingShips?: number }).enemyStartingShips;
                         const statusIcon = cleared ? '✓' : active ? (s.isBoss ? '👑' : '◈') : s.isBoss ? '👑' : '🔒';
                         return (
@@ -978,6 +993,22 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                         : t('平局 / DRAW', 'DRAW')}
                   </h2>
                   <p className="hint">{t('回合数：', 'Turns: ')}T{snapshot.turn}</p>
+                  {mode === 'spire' && run.completed && (() => {
+                    const previewIds = selectHeirloomRelics(run.ownedRelicIds, 2);
+                    const previewLevels = getRelicLevels(previewIds);
+                    if (previewLevels.size === 0) return null;
+                    return (
+                      <p className="hint" style={{ marginTop: 4 }}>
+                        {t('🏺 传家宝将继承：', '🏺 Heirlooms to carry over: ')}
+                        {[...previewLevels.entries()]
+                          .map(([id, lv]) => {
+                            const r = getRelicById(id);
+                            return r ? `${r.name} Lv.${lv}` : id;
+                          })
+                          .join(' · ')}
+                      </p>
+                    );
+                  })()}
                   <div className="controls">
                     {mode === 'spire' ? (
                       <>
@@ -986,6 +1017,15 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                             {t(`➡️ 进入第 ${run.currentStage} 层`, `➡️ Advance to Floor ${run.currentStage}`)}
                           </button>
                         )}
+                        {winner === 1 && run.completed && (() => {
+                          const nextNg = (run.ngPlus ?? 0) + 1;
+                          const heirloomIds = selectHeirloomRelics(run.ownedRelicIds, 2);
+                          return (
+                            <button className="primary" onClick={() => startNewRun(nextNg, heirloomIds)}>
+                              {t(`🔥 进入 NG+${nextNg} 周目（继承传家宝）`, `🔥 Start NG+${nextNg} (Keep Heirlooms)`)}
+                            </button>
+                          );
+                        })()}
                         {winner !== 1 && (
                           <button className="primary" onClick={retryCurrent}>
                             {t('重试本层', 'Retry Floor')}
@@ -1224,13 +1264,13 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               </p>
             </div>
             <div className="opponent-card" style={{ minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
-              <b>{t('🔥 无限周目（NG+）敌军强化规则（100% 透明）', '🔥 Infinite NG+ Escalation (100% Transparent)')}</b>
+              <b>{t('🔥 无限周目（NG+）传家宝继承 & 分段敌军强化（100% 透明）', '🔥 Infinite NG+ Heirlooms & Progressive Escalation (100% Transparent)')}</b>
               <ul style={{ margin: '8px 0 0', paddingLeft: 18, lineHeight: 1.65 }}>
-                <li>{t('解锁条件：通关第 30 或 35 层后解锁 NG+1、NG+2… 无限周目。', 'Unlock: Clear Floor 30 or 35 to unlock NG+1, NG+2, ...')}</li>
-                <li>{t('敌方母星初始兵力：基础兵力 × (1 + 25% × N)。', 'Enemy homeworld ships: base × (1 + 25% × N).')}</li>
-                <li>{t('敌方母星产能：额外 +min(4, N)（最高 +4）。', 'Enemy homeworld growth: +min(4, N) (cap +4).')}</li>
-                <li>{t('额外开局殖民星：NG+1 在每 5 层（F5/F10…）+1 颗，NG+2 起每层 +1 颗（与关卡原有多核叠加，最多 3 颗）；殖民星初始兵力 (65 + 层数×2) × (1 + 20% × N)，产能 +min(3, N)（保底 3）。', 'Extra starting colonies: NG+1 adds +1 every 5 floors (F5/F10…); NG+2+ adds +1 every floor (stacks up to 3 total). Colony ships: (65 + Floor×2) × (1 + 20% × N), growth +min(3, N) (min 3).')}</li>
-                <li>{t('透明原则：无任何隐藏免伤或加攻乘区，所有敌方兵力与产能均直接在 view.planets 中可见。', 'Transparency: zero hidden damage/defense multipliers — all enemy ships & growth rates are visible directly in view.planets.')}</li>
+                <li>{t('默认进阶与传家宝：通关 F30/F35 后默认进入下一周目（NG+1、NG+2…），并继承上一轮等级最高的 2 件核心遗物（保留 Lv.1–3 等级）。', 'Auto NG+ & Heirlooms: Clearing F30/F35 defaults you to the next NG+ cycle and carries over your top 2 highest-level relics (preserving Lv.1–3).')}</li>
+                <li>{t('分段递增系数（避免 F1 劝退）：强化强度随层数从 F1 的 0.35× 线性递增至 F35 的 1.0×；F1–F10 普通关不额外增加开局殖民星。', 'Stage-progressive scaling: Intensity ramps smoothly from 0.35× on F1 to 1.0× on F35; F1–F10 regular floors add no extra enemy colonies.')}</li>
+                <li>{t('Boss 关强化（终局真正高墙）：母星兵力随周目二次递增、产能最高 +14；额外殖民星最高扩展至 10 颗包围网（打破旧 3 星上限）；殖民星兵力与产能同步上调。', 'Boss floors: Homeworld ships scale quadratically with cycle, growth up to +14; extra starting colonies scale up to 10 (breaking the old 3-colony cap).')}</li>
+                <li>{t('中立星与 AI 升格：中立守军随层数微幅增厚；F1–F10 温和升格（NG+1–3 保底 T5+，NG+4+ 保底 T7+），F11+ 全塔加速升格至 T9；所有 Boss 必为 T9。', 'Neutrals & AI promotion: Neutral garrisons thicken gently; F1–F10 promote softly (T5+ → T7+), F11+ ramp up to T9; Bosses are always T9.')}</li>
+                <li>{t('透明原则：无任何隐藏免伤或加攻乘区，所有敌方兵力、殖民星与产能均直接在 view.planets 中可见。', 'Transparency: zero hidden damage/defense multipliers — all enemy ships, colonies & growth rates are visible directly in view.planets.')}</li>
               </ul>
             </div>
           </div>

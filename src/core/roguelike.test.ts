@@ -33,6 +33,11 @@ import {
   INITIAL_ENERGY,
   initStageBattle,
   isFleetVisibleToPlayer,
+  NG_APEX_BOT_IDS,
+  NG_HIGH_BOT_IDS,
+  NG_MID_BOT_IDS,
+  resolveStageBotId,
+  selectHeirloomRelics,
   isPointInPolygon,
   loadSpireRun,
   MAX_RELIC_LEVEL,
@@ -998,6 +1003,58 @@ describe('roguelike core', () => {
       b.energy = 100;
       const boosted = applyCommanderSkill(b, 'warp-surge');
       expect(boosted.darkMatterBoostTurns).toBe(1);
+    });
+
+    it('supports NG+ heirloom relic inheritance, AI tier promotion, and uncapped Boss scaling', () => {
+      const owned = [
+        'warp-core',
+        'vanguard-fleet',
+        'vanguard-fleet',
+        'aegis-matrix',
+        'aegis-matrix',
+        'aegis-matrix',
+        'warp-core',
+      ];
+      const heirlooms = selectHeirloomRelics(owned, 2);
+      const lvMap = getRelicLevels(heirlooms);
+      expect(lvMap.size).toBe(2);
+      expect(lvMap.get('aegis-matrix')).toBe(3);
+      expect(lvMap.get('warp-core')).toBe(2);
+
+      const ng0Run = createNewSpireRun(555, 0);
+      expect(ng0Run.ownedRelicIds).toEqual([]);
+      const ng1Run = createNewSpireRun(555, 1, heirlooms);
+      expect(ng1Run.ownedRelicIds).toEqual(heirlooms);
+      expect(ng1Run.inheritedRelicIds).toEqual(heirlooms);
+
+      const f1 = SPIRE_STAGES[0];
+      const f11 = SPIRE_STAGES[10];
+      const f35 = SPIRE_STAGES[34];
+      expect(resolveStageBotId(f1, 0, 123)).toBe(f1.botId);
+      expect(NG_MID_BOT_IDS as readonly string[]).toContain(resolveStageBotId(f1, 1, 123));
+      expect(NG_MID_BOT_IDS as readonly string[]).toContain(resolveStageBotId(f1, 2, 123));
+      expect(NG_HIGH_BOT_IDS as readonly string[]).toContain(resolveStageBotId(f1, 4, 123));
+      expect(NG_APEX_BOT_IDS as readonly string[]).toContain(resolveStageBotId(f11, 4, 123));
+      expect(NG_APEX_BOT_IDS as readonly string[]).toContain(resolveStageBotId(f35, 1, 123));
+
+      const boss0 = initStageBattle(35, [], 9900, undefined, 0);
+      const boss4 = initStageBattle(35, [], 9900, undefined, 4);
+      const boss8 = initStageBattle(35, [], 9900, undefined, 8);
+      const p2Count0 = boss0.game.planets.filter((p) => p.owner === 2).length;
+      const p2Count4 = boss4.game.planets.filter((p) => p.owner === 2).length;
+      const p2Count8 = boss8.game.planets.filter((p) => p.owner === 2).length;
+      expect(p2Count4).toBeGreaterThan(p2Count0);
+      expect(p2Count4).toBeGreaterThan(4); // breaks old 3-colony cap
+      expect(p2Count8).toBeGreaterThanOrEqual(p2Count4);
+      expect(boss8.game.planets.find((p) => p.id === 2)!.ships).toBeGreaterThan(
+        boss4.game.planets.find((p) => p.id === 2)!.ships
+      );
+      // Neutral garrison thickening
+      const sharedNeutral = boss0.game.planets.find(
+        (p) => p.owner === 0 && boss8.game.planets[p.id]?.owner === 0 && p.ships > 0
+      );
+      expect(sharedNeutral).toBeTruthy();
+      expect(boss8.game.planets[sharedNeutral!.id].ships).toBeGreaterThan(sharedNeutral!.ships);
     });
   });
 });
