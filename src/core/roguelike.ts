@@ -1274,15 +1274,129 @@ export interface FogIntelSummary {
   suspectedHiddenLaunches: Array<{ planetId: number; shipDrop: number }>;
 }
 
+export interface FogJammingCloud {
+  cx: number;
+  cy: number;
+  points: Array<{ x: number; y: number }>;
+}
+
+export const FOG_JAMMING_CLOSE_RANGE = 2.6;
+
+export function isPointInPolygon(
+  x: number,
+  y: number,
+  points: ReadonlyArray<{ x: number; y: number }>
+): boolean {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const xi = points[i].x;
+    const yi = points[i].y;
+    const xj = points[j].x;
+    const yj = points[j].y;
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+export function isPointInJammingCloud(
+  x: number,
+  y: number,
+  clouds?: readonly FogJammingCloud[]
+): boolean {
+  if (!clouds || clouds.length === 0) return false;
+  return clouds.some((c) => isPointInPolygon(x, y, c.points));
+}
+
+export function generateFogJammingClouds(
+  planets: readonly Planet[],
+  seed: number
+): FogJammingCloud[] {
+  if (planets.length === 0) return [];
+  const rng = createRng(seed ^ 0x4f67436c);
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  for (const p of planets) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const spanX = Math.max(8, maxX - minX);
+  const spanY = Math.max(8, maxY - minY);
+  const homeworlds = planets.filter((p) => p.owner === 1 || p.owner === 2);
+
+  const targetCount = rng() < 0.5 ? 2 : 3;
+  const clouds: FogJammingCloud[] = [];
+
+  for (let i = 0; i < targetCount; i++) {
+    let chosenX = cx;
+    let chosenY = cy;
+    let found = false;
+
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const ang = (i * Math.PI * 2) / targetCount + (rng() - 0.5) * 1.1;
+      const distFactor = attempt < 12 ? 0.16 + rng() * 0.24 : 0.1 + rng() * 0.32;
+      const tx = cx + Math.cos(ang) * spanX * distFactor;
+      const ty = cy + Math.sin(ang) * spanY * distFactor;
+
+      const farFromHomes = homeworlds.every((h) => Math.hypot(h.x - tx, h.y - ty) >= 5.0);
+      const farFromOthers = clouds.every((c) => Math.hypot(c.cx - tx, c.cy - ty) >= 5.8);
+      if (farFromHomes && farFromOthers) {
+        chosenX = tx;
+        chosenY = ty;
+        found = true;
+        break;
+      }
+    }
+
+    if (!found) {
+      const fallbackAng = (i * Math.PI * 2) / targetCount + 0.4;
+      chosenX = cx + Math.cos(fallbackAng) * spanX * 0.22;
+      chosenY = cy + Math.sin(fallbackAng) * spanY * 0.22;
+    }
+
+    const baseR = 3.4 + rng() * 1.4;
+    const p1 = rng() * Math.PI * 2;
+    const p2 = rng() * Math.PI * 2;
+    const p3 = rng() * Math.PI * 2;
+    const vertices = 12;
+    const points: Array<{ x: number; y: number }> = [];
+    for (let v = 0; v < vertices; v++) {
+      const theta = (v * Math.PI * 2) / vertices;
+      const mod =
+        1 +
+        0.22 * Math.sin(2 * theta + p1) +
+        0.14 * Math.cos(3 * theta + p2) +
+        0.08 * Math.sin(5 * theta + p3);
+      const r = baseR * mod;
+      points.push({
+        x: chosenX + Math.cos(theta) * r,
+        y: chosenY + Math.sin(theta) * r,
+      });
+    }
+    clouds.push({ cx: chosenX, cy: chosenY, points });
+  }
+
+  return clouds;
+}
+
 export function computeFogIntel(
   current: TurnSnapshot,
   previous: TurnSnapshot | null,
   player: PlayerId,
-  sensorRadius: number
+  sensorRadius: number,
+  jammingClouds?: readonly FogJammingCloud[]
 ): FogIntelSummary {
   const enemyOwner: Owner = player === 1 ? 2 : 1;
   const visibleEnemyFleets = current.fleets.filter(
-    (f) => f.owner === enemyOwner && isFleetVisibleToPlayer(f, current.planets, current.fleets, player, sensorRadius)
+    (f) =>
+      f.owner === enemyOwner &&
+      isFleetVisibleToPlayer(f, current.planets, current.fleets, player, sensorRadius, jammingClouds)
   );
   const visibleEnemyFleetShips = visibleEnemyFleets.reduce((sum, f) => sum + f.ships, 0);
 
@@ -1295,7 +1409,9 @@ export function computeFogIntel(
     if (p.owner !== enemyOwner) continue;
     totalEnemyPlanets++;
     enemyGrowth += p.growthRate;
-    if (myPlanets.some((mp) => Math.hypot(mp.x - p.x, mp.y - p.y) <= sensorRadius)) {
+    const inCloud = isPointInJammingCloud(p.x, p.y, jammingClouds);
+    const effectiveRadius = inCloud ? Math.min(sensorRadius, FOG_JAMMING_CLOSE_RANGE) : sensorRadius;
+    if (myPlanets.some((mp) => Math.hypot(mp.x - p.x, mp.y - p.y) <= effectiveRadius)) {
       radarPlanetsCount++;
     }
   }
@@ -1346,7 +1462,7 @@ export interface SpireTopology {
     };
   };
   hyperspaceLanes: Array<{ fromId: number; toId: number }>;
-  fogOfWar?: { sensorRadius: number };
+  fogOfWar?: { sensorRadius: number; jammingClouds?: FogJammingCloud[] };
   fuelRange?: number;
   wormholeShiftPeriod?: number;
   dynamicSeed?: number;
@@ -1393,7 +1509,8 @@ export function isFleetVisibleToPlayer(
   planets: readonly Planet[],
   allFleets: readonly Fleet[],
   player: PlayerId,
-  sensorRadius: number
+  sensorRadius: number,
+  jammingClouds?: readonly FogJammingCloud[]
 ): boolean {
   if (fleet.owner === player) return true;
   const src = planets[fleet.sourceId];
@@ -1402,9 +1519,11 @@ export function isFleetVisibleToPlayer(
   const progress = 1 - fleet.turnsRemaining / Math.max(1, fleet.totalTurns);
   const fx = src.x + (dst.x - src.x) * progress;
   const fy = src.y + (dst.y - src.y) * progress;
+  const inCloud = isPointInJammingCloud(fx, fy, jammingClouds);
+  const effectiveRadius = inCloud ? Math.min(sensorRadius, FOG_JAMMING_CLOSE_RANGE) : sensorRadius;
 
   for (const p of planets) {
-    if (p.owner === player && Math.hypot(p.x - fx, p.y - fy) <= sensorRadius) {
+    if (p.owner === player && Math.hypot(p.x - fx, p.y - fy) <= effectiveRadius) {
       return true;
     }
   }
@@ -1416,7 +1535,7 @@ export function isFleetVisibleToPlayer(
     const fProg = 1 - f.turnsRemaining / Math.max(1, f.totalTurns);
     const ox = fSrc.x + (fDst.x - fSrc.x) * fProg;
     const oy = fSrc.y + (fDst.y - fSrc.y) * fProg;
-    if (Math.hypot(ox - fx, oy - fy) <= sensorRadius) {
+    if (Math.hypot(ox - fx, oy - fy) <= effectiveRadius) {
       return true;
     }
   }
@@ -1510,13 +1629,14 @@ export function createTopologyBotView(
   const base = createBotView(state, player);
   if (!topology) return base;
   const fogRadius = topology.fogOfWar?.sensorRadius;
+  const fogClouds = topology.fogOfWar?.jammingClouds;
   const visibleFleets =
     fogRadius !== undefined
-      ? base.fleets.filter((f) => isFleetVisibleToPlayer(f, state.planets, state.fleets, player, fogRadius))
+      ? base.fleets.filter((f) => isFleetVisibleToPlayer(f, state.planets, state.fleets, player, fogRadius, fogClouds))
       : base.fleets;
   const visibleEnemyFleets =
     fogRadius !== undefined
-      ? base.enemyFleets.filter((f) => isFleetVisibleToPlayer(f, state.planets, state.fleets, player, fogRadius))
+      ? base.enemyFleets.filter((f) => isFleetVisibleToPlayer(f, state.planets, state.fleets, player, fogRadius, fogClouds))
       : base.enemyFleets;
   return {
     ...base,
@@ -1623,7 +1743,7 @@ export function createTopologyForMode(
   if (mode === 'fog') {
     const hyperspaceLanes = pickHyperspaceLanes(planets, 1, cx, cy, seed);
     return {
-      fogOfWar: { sensorRadius: 9 },
+      fogOfWar: { sensorRadius: 9, jammingClouds: generateFogJammingClouds(planets, seed) },
       hyperspaceLanes,
     };
   }
@@ -1808,7 +1928,7 @@ function buildStageTopology(
     blackHole: activeBlackHole,
     asteroidBelt,
     hyperspaceLanes,
-    fogOfWar: useFog ? { sensorRadius: 9 } : undefined,
+    fogOfWar: useFog ? { sensorRadius: 9, jammingClouds: generateFogJammingClouds(planets, seed) } : undefined,
     fuelRange: useFuel ? safeFuelRange : undefined,
     wormholeShiftPeriod: useWormholeShift ? 20 : undefined,
     dynamicSeed: useWormholeShift ? seed : undefined,
@@ -1995,7 +2115,12 @@ export function initStageBattle(
   const topology: SpireTopology = {
     ...rawTopology,
     ...(rawTopology.fogOfWar && radarLv > 0
-      ? { fogOfWar: { sensorRadius: rawTopology.fogOfWar.sensorRadius + getLevelValue(radarLv, [3, 6, 10]) } }
+      ? {
+          fogOfWar: {
+            ...rawTopology.fogOfWar,
+            sensorRadius: rawTopology.fogOfWar.sensorRadius + getLevelValue(radarLv, [3, 6, 10]),
+          },
+        }
       : {}),
     ...(rawTopology.fuelRange !== undefined && fuelLv > 0
       ? { fuelRange: rawTopology.fuelRange + getLevelValue(fuelLv, [2, 4, 6]) }

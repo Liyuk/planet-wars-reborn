@@ -826,7 +826,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               snapshot,
               battle.game.turn > 0 ? createSnapshot(battle.game) : null,
               1,
-              battle.topology.fogOfWar.sensorRadius
+              battle.topology.fogOfWar.sensorRadius,
+              battle.topology.fogOfWar.jammingClouds
             );
             return (
               <div className="wonder-banner" aria-label={t('迷雾情报辅助', 'Fog of War Intel')}>

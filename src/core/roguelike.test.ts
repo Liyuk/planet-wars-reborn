@@ -20,6 +20,8 @@ import {
   DAILY_MUTATORS,
   ENERGY_PER_TURN,
   FINAL_BOSS_BOT_IDS,
+  FOG_JAMMING_CLOSE_RANGE,
+  generateFogJammingClouds,
   getActiveSynergies,
   getArenaSeasonInfo,
   getDailyChallenge,
@@ -29,6 +31,8 @@ import {
   getSpireRouteInfo,
   INITIAL_ENERGY,
   initStageBattle,
+  isFleetVisibleToPlayer,
+  isPointInPolygon,
   loadSpireRun,
   MAX_RELIC_LEVEL,
   MAX_SPIRE_STAGE,
@@ -860,6 +864,53 @@ describe('roguelike core', () => {
         'aggression'
       );
       expect(clamped.aggression).toBeCloseTo(0.2, 2);
+    });
+
+    it('generates deterministic irregular jamming clouds and limits radar visibility inside them', () => {
+      const battle = initStageBattle(21, [], 9001);
+      const cloudsA = generateFogJammingClouds(battle.game.planets, 9001);
+      const cloudsB = generateFogJammingClouds(battle.game.planets, 9001);
+      expect(cloudsA).toEqual(cloudsB);
+      expect(cloudsA.length).toBeGreaterThanOrEqual(2);
+      expect(cloudsA.length).toBeLessThanOrEqual(3);
+      for (const c of cloudsA) {
+        expect(c.points.length).toBe(12);
+        expect(isPointInPolygon(c.cx, c.cy, c.points)).toBe(true);
+      }
+
+      const upgraded = initStageBattle(21, ['deep-radar'], 9001);
+      expect(upgraded.topology!.fogOfWar!.sensorRadius).toBe(battle.topology!.fogOfWar!.sensorRadius + 3);
+      expect(upgraded.topology!.fogOfWar!.jammingClouds?.length).toBe(battle.topology!.fogOfWar!.jammingClouds?.length);
+
+      // Enemy fleet inside a square cloud is hidden at distance 5 (< sensorRadius 9) and visible at <= FOG_JAMMING_CLOSE_RANGE
+      const cloud = {
+        cx: 15,
+        cy: 15,
+        points: [
+          { x: 12, y: 12 },
+          { x: 18, y: 12 },
+          { x: 18, y: 18 },
+          { x: 12, y: 18 },
+        ],
+      };
+      const testPlanets = [
+        { id: 0, x: 10, y: 15, owner: 1 as const, ships: 50, growthRate: 2 },
+        { id: 1, x: 15, y: 15, owner: 2 as const, ships: 50, growthRate: 2 },
+        { id: 2, x: 15, y: 15, owner: 2 as const, ships: 50, growthRate: 2 },
+      ];
+      const enemyFleet = {
+        id: 1,
+        owner: 2 as const,
+        ships: 20,
+        sourceId: 1,
+        destinationId: 2,
+        totalTurns: 5,
+        turnsRemaining: 5,
+      };
+      expect(isFleetVisibleToPlayer(enemyFleet, testPlanets, [enemyFleet], 1, 9, [cloud])).toBe(false);
+      // Move friendly planet within FOG_JAMMING_CLOSE_RANGE
+      testPlanets[0].x = 15 - (FOG_JAMMING_CLOSE_RANGE - 0.5);
+      expect(isFleetVisibleToPlayer(enemyFleet, testPlanets, [enemyFleet], 1, 9, [cloud])).toBe(true);
     });
   });
 });

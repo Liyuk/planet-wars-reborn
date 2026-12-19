@@ -2,7 +2,7 @@ import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { planetDistance } from '../core/engine';
 import { THEMES, type FleetSkinId, type PlanetSkinId, type ThemeId } from '../core/progression';
-import { getSpireRouteInfo, isFleetVisibleToPlayer, SUPERNOVA_COUNTDOWN, type PlanetWonder, type SpireTopology } from '../core/roguelike';
+import { FOG_JAMMING_CLOSE_RANGE, getSpireRouteInfo, isFleetVisibleToPlayer, SUPERNOVA_COUNTDOWN, type PlanetWonder, type SpireTopology } from '../core/roguelike';
 import type { Fleet, GameState, Order, Planet, TurnSnapshot } from '../core/types';
 import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
@@ -820,9 +820,21 @@ export function SpaceCanvas(props: Props) {
       canvas.tabIndex = -1;
       const world = new Container(), stars = new Container(), nebula = new Container(), planets = new Container(), fleets = new Container(), particles = new Container();
       const ring = new Graphics(), topologyGfx = new Graphics(), orders = new Graphics(), gesture = new Graphics();
+      const fogLayer = new Container(), jammingOverlayGfx = new Graphics();
+      const fogCanvas = document.createElement('canvas');
+      fogCanvas.width = 320;
+      fogCanvas.height = 320;
+      const fogCtx = fogCanvas.getContext('2d');
+      const fogTexture = Texture.from(fogCanvas);
+      const fogSprite = new Sprite(fogTexture);
+      fogSprite.position.set(-20, -20);
+      fogSprite.width = 70;
+      fogSprite.height = 70;
+      fogLayer.addChild(fogSprite);
+      fogLayer.visible = false;
       const routes = new Container(), hud = new Container();
       app.stage.addChild(nebula, stars, world, gesture, hud);
-      world.addChild(ring, topologyGfx, orders, routes, fleets, planets, particles);
+      world.addChild(ring, topologyGfx, orders, routes, fleets, fogLayer, planets, jammingOverlayGfx, particles);
 
       const dot = texture(app, new Graphics().circle(0, 0, 8).fill(0xffffff));
       const ripple = texture(app, new Graphics().circle(0, 0, 32).stroke({ width: 2, color: 0xffffff }));
@@ -1381,13 +1393,104 @@ export function SpaceCanvas(props: Props) {
             }
           }
           if (topology) {
-            if (topology.fogOfWar) {
+            if (topology.fogOfWar && fogCtx) {
               const sr = topology.fogOfWar.sensorRadius;
+              const clouds = topology.fogOfWar.jammingClouds ?? [];
+              const cw = fogCanvas.width;
+              const ch = fogCanvas.height;
+              const worldToPxX = (wx: number) => ((wx + 20) / 70) * cw;
+              const worldToPxY = (wy: number) => ((wy + 20) / 70) * ch;
+              const worldToPxR = (wr: number) => (wr / 70) * cw;
+
+              fogLayer.visible = true;
+              fogCtx.globalCompositeOperation = 'source-over';
+              fogCtx.clearRect(0, 0, cw, ch);
+              fogCtx.fillStyle = 'rgba(3, 7, 20, 0.76)';
+              fogCtx.fillRect(0, 0, cw, ch);
+
+              // Collect Player 1 vision emitters (planets + in-flight fleets)
+              const emitters: Array<{ x: number; y: number }> = [];
               for (const pl of snapshot.planets) {
-                if (pl.owner !== 1) continue;
-                topologyGfx.circle(pl.x, pl.y, sr).fill({ color: 0x38bdf8, alpha: 0.025 });
-                topologyGfx.circle(pl.x, pl.y, sr).stroke({ color: 0x38bdf8, width: 0.045, alpha: 0.24 });
+                if (pl.owner === 1) emitters.push({ x: pl.x, y: pl.y });
               }
+              for (const f of snapshot.fleets) {
+                if (f.owner !== 1) continue;
+                const src = snapshot.planets[f.sourceId];
+                const dst = snapshot.planets[f.destinationId];
+                if (!src || !dst) continue;
+                const prog = 1 - f.turnsRemaining / Math.max(1, f.totalTurns);
+                emitters.push({
+                  x: src.x + (dst.x - src.x) * prog,
+                  y: src.y + (dst.y - src.y) * prog,
+                });
+              }
+
+              // (A) Organic RTS vision cutout union
+              fogCtx.globalCompositeOperation = 'destination-out';
+              const pr = worldToPxR(sr);
+              for (const em of emitters) {
+                const px = worldToPxX(em.x);
+                const py = worldToPxY(em.y);
+                const grad = fogCtx.createRadialGradient(px, py, pr * 0.72, px, py, pr);
+                grad.addColorStop(0, 'rgba(0,0,0,1)');
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                fogCtx.fillStyle = grad;
+                fogCtx.beginPath();
+                fogCtx.arc(px, py, pr, 0, TAU);
+                fogCtx.fill();
+              }
+
+              // (B) Irregular jamming nebula polygons layered back on top
+              fogCtx.globalCompositeOperation = 'source-over';
+              jammingOverlayGfx.clear();
+              for (const cloud of clouds) {
+                if (cloud.points.length < 3) continue;
+                fogCtx.fillStyle = 'rgba(28, 12, 56, 0.68)';
+                fogCtx.beginPath();
+                cloud.points.forEach((pt, idx) => {
+                  const px = worldToPxX(pt.x);
+                  const py = worldToPxY(pt.y);
+                  if (idx === 0) fogCtx.moveTo(px, py);
+                  else fogCtx.lineTo(px, py);
+                });
+                fogCtx.closePath();
+                fogCtx.fill();
+
+                jammingOverlayGfx.moveTo(cloud.points[0].x, cloud.points[0].y);
+                for (let idx = 1; idx < cloud.points.length; idx++) {
+                  jammingOverlayGfx.lineTo(cloud.points[idx].x, cloud.points[idx].y);
+                }
+                jammingOverlayGfx.closePath().fill({ color: 0x7e22ce, alpha: 0.14 });
+                jammingOverlayGfx.stroke({ color: 0xa855f7, width: 0.16, alpha: 0.22 });
+                jammingOverlayGfx.moveTo(cloud.points[0].x, cloud.points[0].y);
+                for (let idx = 1; idx < cloud.points.length; idx++) {
+                  jammingOverlayGfx.lineTo(cloud.points[idx].x, cloud.points[idx].y);
+                }
+                jammingOverlayGfx.closePath().stroke({ color: 0xd8b4fe, width: 0.045, alpha: 0.56 });
+              }
+
+              // Close-range scout cutouts inside jamming clouds
+              if (clouds.length > 0) {
+                fogCtx.globalCompositeOperation = 'destination-out';
+                const closeR = worldToPxR(FOG_JAMMING_CLOSE_RANGE);
+                for (const em of emitters) {
+                  const px = worldToPxX(em.x);
+                  const py = worldToPxY(em.y);
+                  const grad = fogCtx.createRadialGradient(px, py, closeR * 0.6, px, py, closeR);
+                  grad.addColorStop(0, 'rgba(0,0,0,0.92)');
+                  grad.addColorStop(1, 'rgba(0,0,0,0)');
+                  fogCtx.fillStyle = grad;
+                  fogCtx.beginPath();
+                  fogCtx.arc(px, py, closeR, 0, TAU);
+                  fogCtx.fill();
+                }
+              }
+
+              fogCtx.globalCompositeOperation = 'source-over';
+              fogTexture.source.update();
+            } else {
+              fogLayer.visible = false;
+              jammingOverlayGfx.clear();
             }
             if (topology.fuelRange) {
               const fr = topology.fuelRange;
@@ -1499,10 +1602,11 @@ export function SpaceCanvas(props: Props) {
           for (const f of snapshot.fleets) next.set(f.id, f);
           let impact = false, capture = false, launch = false;
           const fogRadius = topology?.fogOfWar?.sensorRadius;
+          const fogClouds = topology?.fogOfWar?.jammingClouds;
           if (forward) {
             for (const [id, f] of prior) {
               if (next.has(id) || f.turnsRemaining !== 1) continue;
-              if (fogRadius !== undefined && f.owner === 2 && old && !isFleetVisibleToPlayer(f, old.planets, old.fleets, 1, fogRadius)) {
+              if (fogRadius !== undefined && f.owner === 2 && old && !isFleetVisibleToPlayer(f, old.planets, old.fleets, 1, fogRadius, fogClouds)) {
                 continue;
               }
               const dest = getPlanet(f.destinationId);
@@ -1522,7 +1626,7 @@ export function SpaceCanvas(props: Props) {
           }
           activeFlights.length = 0;
           for (const f of next.values()) {
-            if (fogRadius !== undefined && f.owner === 2 && !isFleetVisibleToPlayer(f, snapshot.planets, snapshot.fleets, 1, fogRadius)) {
+            if (fogRadius !== undefined && f.owner === 2 && !isFleetVisibleToPlayer(f, snapshot.planets, snapshot.fleets, 1, fogRadius, fogClouds)) {
               continue;
             }
             if (forward && !prior.has(f.id)) launch = true;
@@ -1530,7 +1634,7 @@ export function SpaceCanvas(props: Props) {
           }
           if (forward) for (const f of prior.values()) {
             if (!next.has(f.id) && f.turnsRemaining === 1) {
-              if (fogRadius !== undefined && f.owner === 2 && old && !isFleetVisibleToPlayer(f, old.planets, old.fleets, 1, fogRadius)) {
+              if (fogRadius !== undefined && f.owner === 2 && old && !isFleetVisibleToPlayer(f, old.planets, old.fleets, 1, fogRadius, fogClouds)) {
                 continue;
               }
               stageFlight(f, true, true);
@@ -1669,6 +1773,7 @@ export function SpaceCanvas(props: Props) {
       cleanup = () => {
         events.abort(); resizeObserver.disconnect(); app.destroy(true, { children: true });
         dot.destroy(true); ripple.destroy(true); glow.destroy(true);
+        fogTexture.destroy(true);
         backdropTex?.destroy(true);
         for (const tex of [...Object.values(skinSurfaces).flat(), halo, factionRing, crown, pip, arrow, ...Object.values(shipTextures), ...Object.values(wonderTextures)]) tex.destroy(true);
       };

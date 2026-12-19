@@ -325,7 +325,13 @@ export function PlayView({
         </div>
       )}
       {config.topology?.fogOfWar && (() => {
-        const intel = computeFogIntel(snapshot, prevSnapshotRef.current, 1, config.topology.fogOfWar.sensorRadius);
+        const intel = computeFogIntel(
+          snapshot,
+          prevSnapshotRef.current,
+          1,
+          config.topology.fogOfWar.sensorRadius,
+          config.topology.fogOfWar.jammingClouds
+        );
         return (
           <div className="wonder-banner" aria-label={t('迷雾情报辅助', 'Fog of War Intel')}>
             <span className="eyebrow">FOG INTEL</span>
