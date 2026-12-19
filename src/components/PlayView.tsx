@@ -152,7 +152,10 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
           append(t('蓝方脚本正在加载或编译失败。', 'Blue pilot script is loading or failed to compile.'));
           return;
         }
-        p1Orders = pilotBotRef.current.decideOrders(createTopologyBotView(previous, 1, config.topology));
+        const manualOrders = queued.current;
+        const aiOrders = pilotBotRef.current.decideOrders(createTopologyBotView(previous, 1, config.topology));
+        const manualSources = new Set(manualOrders.map(o => o.sourceId));
+        p1Orders = [...manualOrders, ...aiOrders.filter(o => !manualSources.has(o.sourceId))];
       }
       p2Orders = config.bot.decideOrders(createTopologyBotView(previous, 2, config.topology));
       next = stepTurnWithTopology(previous, p1Orders, p2Orders, config.topology);
@@ -277,6 +280,7 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
           <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
           <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
           <option value="fog">{t('🌫️ 战争迷雾 + ⚡ 航道', '🌫️ Fog of War + ⚡ Lanes')}</option>
+          <option value="koth">{t('🚩 占点夺旗 (中央信标 60 分)', '🚩 King of the Hill (60 pts)')}</option>
         </select>
       </label>
       <button className="primary" onClick={() => begin(makeConfig(getBotById(botId), preset, seed, hazardMode))}>{t('部署新对局', 'Deploy Match')}</button></section>}
@@ -284,6 +288,18 @@ export function PlayView({ cosmetics, opponent, onProgress, onFinish }: PlayProp
       <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} topology={config.topology} replaySeed={config.seed} hazardMode={hazardMode} turnOrders={ordersLog.current} /></> :
     <div className="game-layout"><section className="panel battle-panel">
       <div className="battle-title"><span className="blue">{t('玩家指挥部', 'Player Command')}</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>
+      {config.topology?.kingOfTheHill && (
+        <div className="wonder-banner" aria-label={t('占点夺旗比分', 'King of the Hill Score')}>
+          <span className="eyebrow">🚩 KING OF THE HILL</span>
+          <span className="wonder-pill blue mono">
+            {t('蓝方占点', 'Blue')} {config.topology.kingOfTheHill.p1Score} / {config.topology.kingOfTheHill.targetScore}
+          </span>
+          <span className="wonder-pill red mono">
+            {t('红方占点', 'Red')} {config.topology.kingOfTheHill.p2Score} / {config.topology.kingOfTheHill.targetScore}
+          </span>
+          <span className="hint">{t('中央信标不产兵，先达 60 分即胜', 'Central beacon yields 0 ships; first to 60 pts wins')}</span>
+        </div>
+      )}
       {config.topology?.fogOfWar && (() => {
         const intel = computeFogIntel(snapshot, prevSnapshotRef.current, 1, config.topology.fogOfWar.sensorRadius);
         return (

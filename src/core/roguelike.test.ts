@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { strategistBot } from './bots/strategist';
-import { createSnapshot, planetDistance } from './engine';
+import { createInitialState, createSnapshot, planetDistance } from './engine';
+import {
+  createDefaultProgression,
+  loadProgression,
+  resetSpireTalents,
+  saveProgression,
+  upgradeSpireTalent,
+} from './progression';
 import { shipsNeededToCapture, simulatePlanetFuture } from './future';
 import {
   decodeShareReplayHash,
@@ -32,8 +39,10 @@ import {
   segmentIntersectsCircle,
   SPIRE_STORAGE_KEY,
   SPIRE_STAGES,
+  SPIRE_TALENTS,
   stepRoguelikeTurn,
   stepSpireTurn,
+  stepTurnWithTopology,
   SUPERNOVA_COUNTDOWN,
   type RelicArchetype,
   type RoguelikeBattleState,
@@ -634,16 +643,20 @@ describe('roguelike core', () => {
       expect(t20.events.length).toBe(2);
     });
 
-    it('getArenaSeasonInfo rotates across all 4 hazard modes weekly and createTopologyForMode supports fog', () => {
+    it('getArenaSeasonInfo rotates across all 5 hazard modes weekly and createTopologyForMode supports fog & koth', () => {
       const baseMs = Date.UTC(2026, 0, 1);
       const weekMs = 7 * 86400 * 1000;
-      const modes = new Set([0, 1, 2, 3].map((w) => getArenaSeasonInfo(new Date(baseMs + w * weekMs)).hazardMode));
-      expect(modes).toEqual(new Set(['none', 'asteroid', 'blackhole', 'fog']));
+      const modes = new Set([0, 1, 2, 3, 4].map((w) => getArenaSeasonInfo(new Date(baseMs + w * weekMs)).hazardMode));
+      expect(modes).toEqual(new Set(['none', 'asteroid', 'blackhole', 'fog', 'koth']));
 
       const battle = initStageBattle(1, [], 7001);
       const fogTopo = createTopologyForMode(battle.game.planets, 'fog', 7001);
       expect(fogTopo?.fogOfWar?.sensorRadius).toBe(9);
       expect(fogTopo?.hyperspaceLanes.length).toBe(1);
+
+      const kothTopo = createTopologyForMode(battle.game.planets, 'koth', 7001);
+      expect(kothTopo?.kingOfTheHill?.beaconPlanetIds).toHaveLength(1);
+      expect(kothTopo?.kingOfTheHill?.targetScore).toBe(60);
     });
 
     it('computeFogIntel detects suspected hidden launches when enemy garrison drops outside radar', () => {
@@ -755,6 +768,100 @@ describe('roguelike core', () => {
         state = stepSpireTurn(state, [], o2);
       }
       expect(state.game.winner).toBe(2);
+    });
+
+    it('Mercy Rule ends the match on the 5th consecutive dominant turn', () => {
+      let state = initStageBattle(1, [], 8802);
+      for (const p of state.game.planets) {
+        p.owner = 1;
+        p.ships = 120;
+      }
+      const lastEnemy = state.game.planets[state.game.planets.length - 1];
+      lastEnemy.owner = 2;
+      lastEnemy.ships = 10;
+      lastEnemy.growthRate = 0;
+
+      for (let t = 0; t < 4; t++) {
+        state = stepSpireTurn(state, [], []);
+        expect(state.game.winner).toBeNull();
+        expect(state.mercyStreak).toBe(t + 1);
+      }
+      state = stepSpireTurn(state, [], []);
+      expect(state.game.winner).toBe(1);
+      expect(state.events.some((e) => e.includes('敌军全线溃散'))).toBe(true);
+    });
+
+    it('Starlight Talent Tree applies bonuses and supports prerequisite checks + 100% refund reset', () => {
+      expect(SPIRE_TALENTS).toHaveLength(9);
+      const battle = initStageBattle(24, [], 8803, undefined, {
+        'econ-fleet': 2,
+        'tac-energy': 2,
+        'tac-radar': 1,
+        'nav-fuel': 2,
+      });
+      const baseBattle = initStageBattle(24, [], 8803);
+      const p1Home = battle.game.planets.find((p) => p.owner === 1)!;
+      const baseHome = baseBattle.game.planets.find((p) => p.owner === 1)!;
+      expect(p1Home.ships).toBe(baseHome.ships + 10);
+      expect(battle.energy).toBe(INITIAL_ENERGY + 10);
+      expect(battle.topology!.fogOfWar!.sensorRadius).toBe(baseBattle.topology!.fogOfWar!.sensorRadius + 1);
+      expect(battle.topology!.fuelRange).toBe(baseBattle.topology!.fuelRange! + 2);
+
+      const store = new Map<string, string>();
+      const prevStorage = globalThis.localStorage;
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => { store.set(k, v); },
+          removeItem: (k: string) => { store.delete(k); },
+        },
+      });
+      try {
+        const initProg = { ...createDefaultProgression(), starlight: 120 };
+        saveProgression(initProg);
+
+        // Prerequisite blocked
+        const blocked = upgradeSpireTalent('econ-draft');
+        expect(blocked.ok).toBe(false);
+
+        const up1 = upgradeSpireTalent('econ-fleet');
+        expect(up1.ok).toBe(true);
+        expect(up1.state.starlight).toBe(100);
+
+        const up2 = upgradeSpireTalent('econ-draft');
+        expect(up2.ok).toBe(true);
+        expect(up2.state.starlight).toBe(20);
+
+        const refunded = resetSpireTalents();
+        expect(refunded.starlight).toBe(120);
+        expect(loadProgression().spireTalents).toEqual({});
+      } finally {
+        Object.defineProperty(globalThis, 'localStorage', {
+          configurable: true,
+          value: prevStorage,
+        });
+      }
+    });
+
+    it('King of the Hill disables beacon production and awards victory at 60 points', () => {
+      const base = initStageBattle(1, [], 8804);
+      const topo = createTopologyForMode(base.game.planets, 'koth', 8804)!;
+      const beaconId = topo.kingOfTheHill!.beaconPlanetIds[0];
+      const planets = base.game.planets.map((p) => ({ ...p }));
+      planets[beaconId].owner = 1;
+      planets[beaconId].ships = 25;
+      planets[beaconId].growthRate = 5;
+
+      let state = createInitialState(planets, 200);
+      for (let t = 0; t < 59; t++) {
+        state = stepTurnWithTopology(state, [], [], topo);
+        expect(state.winner).toBeNull();
+        expect(state.planets[beaconId].ships).toBe(25); // 0 production on beacon
+      }
+      state = stepTurnWithTopology(state, [], [], topo);
+      expect(topo.kingOfTheHill!.p1Score).toBe(60);
+      expect(state.winner).toBe(1);
     });
   });
 });

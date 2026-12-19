@@ -862,10 +862,156 @@ export function createNewSpireRun(seed: number = Date.now()): SpireRunState {
   return run;
 }
 
-export function rollRelicDraft(ownedRelicIds: readonly string[], seed: number): RelicDef[] {
+export type SpireTalentId =
+  | 'econ-fleet'
+  | 'econ-draft'
+  | 'econ-reroll'
+  | 'tac-energy'
+  | 'tac-regen'
+  | 'tac-radar'
+  | 'nav-shield'
+  | 'nav-fuel'
+  | 'nav-wonder';
+
+export type SpireTalentBranch = 'economy' | 'tactics' | 'navigation';
+
+export interface SpireTalentDef {
+  id: SpireTalentId;
+  branch: SpireTalentBranch;
+  branchLabel: string;
+  branchLabelEn: string;
+  name: string;
+  nameEn: string;
+  description: string;
+  descriptionEn: string;
+  maxLevel: number;
+  costs: readonly number[];
+  requires?: SpireTalentId;
+}
+
+export type SpireTalentLevels = Partial<Record<SpireTalentId, number>>;
+
+export const SPIRE_TALENTS: SpireTalentDef[] = [
+  {
+    id: 'econ-fleet',
+    branch: 'economy',
+    branchLabel: '经济后勤',
+    branchLabelEn: 'Economy',
+    name: '先锋补给',
+    nameEn: 'Vanguard Supply',
+    description: '每场爬塔开局我方母星初始兵力 +5 / +10 / +15',
+    descriptionEn: 'Start each Spire floor with +5 / +10 / +15 homeworld ships',
+    maxLevel: 3,
+    costs: [20, 40, 70],
+  },
+  {
+    id: 'econ-draft',
+    branch: 'economy',
+    branchLabel: '经济后勤',
+    branchLabelEn: 'Economy',
+    name: '广域寻宝',
+    nameEn: 'Expanded Draft',
+    description: '层间遗物选秀由 3 选 1 升级为 4 选 1',
+    descriptionEn: 'Upgrade between-floor relic draft from 3 choices to 4',
+    maxLevel: 1,
+    costs: [80],
+    requires: 'econ-fleet',
+  },
+  {
+    id: 'econ-reroll',
+    branch: 'economy',
+    branchLabel: '经济后勤',
+    branchLabelEn: 'Economy',
+    name: '命运重随',
+    nameEn: 'Fate Reroll',
+    description: '每轮爬塔获得 +1 / +2 次遗物选秀重随机会',
+    descriptionEn: 'Gain +1 / +2 relic draft rerolls per Spire run',
+    maxLevel: 2,
+    costs: [60, 120],
+    requires: 'econ-draft',
+  },
+  {
+    id: 'tac-energy',
+    branch: 'tactics',
+    branchLabel: '指挥官战术',
+    branchLabelEn: 'Tactics',
+    name: '反应堆预热',
+    nameEn: 'Reactor Precharge',
+    description: '每场开局初始指挥官能量 +5 / +10 / +15',
+    descriptionEn: 'Start each floor with +5 / +10 / +15 commander energy',
+    maxLevel: 3,
+    costs: [20, 40, 70],
+  },
+  {
+    id: 'tac-regen',
+    branch: 'tactics',
+    branchLabel: '指挥官战术',
+    branchLabelEn: 'Tactics',
+    name: '脉冲充能',
+    nameEn: 'Pulse Recharge',
+    description: '每回合额外恢复 +1 / +2 点指挥官能量',
+    descriptionEn: 'Recover +1 / +2 extra commander energy per turn',
+    maxLevel: 2,
+    costs: [50, 100],
+    requires: 'tac-energy',
+  },
+  {
+    id: 'tac-radar',
+    branch: 'tactics',
+    branchLabel: '指挥官战术',
+    branchLabelEn: 'Tactics',
+    name: '深空广域雷达',
+    nameEn: 'Deep-Space Radar',
+    description: '战争迷雾模式下己方探测半径 +1 / +2',
+    descriptionEn: 'Increase Fog of War sensor radius by +1 / +2',
+    maxLevel: 2,
+    costs: [60, 120],
+    requires: 'tac-regen',
+  },
+  {
+    id: 'nav-shield',
+    branch: 'navigation',
+    branchLabel: '深空导航',
+    branchLabelEn: 'Navigation',
+    name: '碎石偏导盾',
+    nameEn: 'Debris Deflector',
+    description: '我方舰队穿越陨石带的损兵率减免 30% / 60%',
+    descriptionEn: 'Reduce asteroid belt attrition for your fleets by 30% / 60%',
+    maxLevel: 2,
+    costs: [30, 60],
+  },
+  {
+    id: 'nav-fuel',
+    branch: 'navigation',
+    branchLabel: '深空导航',
+    branchLabelEn: 'Navigation',
+    name: '副油箱扩容',
+    nameEn: 'Auxiliary Fuel Tanks',
+    description: '单跳航程上限模式中我方航程额外 +1 / +2',
+    descriptionEn: 'Extend single-hop fuel range cap by +1 / +2',
+    maxLevel: 2,
+    costs: [50, 100],
+    requires: 'nav-shield',
+  },
+  {
+    id: 'nav-wonder',
+    branch: 'navigation',
+    branchLabel: '深空导航',
+    branchLabelEn: 'Navigation',
+    name: '奇观共振',
+    nameEn: 'Wonder Resonance',
+    description: '每次占领中立星球额外返还 +3 艘战舰',
+    descriptionEn: 'Refund +3 extra ships whenever you capture a neutral planet',
+    maxLevel: 1,
+    costs: [120],
+    requires: 'nav-fuel',
+  },
+];
+
+export function rollRelicDraft(ownedRelicIds: readonly string[], seed: number, count = 3): RelicDef[] {
   const owned = new Set(ownedRelicIds);
   const pool = RELICS.filter((r) => !owned.has(r.id));
-  if (pool.length <= 3) return [...pool];
+  if (pool.length <= count) return [...pool];
 
   const rng = createRng(seed);
   const shuffled = [...pool];
@@ -875,14 +1021,14 @@ export function rollRelicDraft(ownedRelicIds: readonly string[], seed: number): 
     shuffled[i] = shuffled[j];
     shuffled[j] = tmp;
   }
-  return shuffled.slice(0, 3);
+  return shuffled.slice(0, count);
 }
 
 // ============================================================================
 // Battle State & Turn Engine (Roguelike wrapper around core types)
 // ============================================================================
 
-export type HazardMode = 'none' | 'asteroid' | 'blackhole' | 'fog';
+export type HazardMode = 'none' | 'asteroid' | 'blackhole' | 'fog' | 'koth';
 
 export interface ArenaSeasonInfo {
   seasonId: string;
@@ -896,8 +1042,8 @@ export interface ArenaSeasonInfo {
 
 export function getArenaSeasonInfo(date: Date = new Date()): ArenaSeasonInfo {
   const weekIndex = Math.floor(date.getTime() / (7 * 86400 * 1000));
-  const rotation: HazardMode[] = ['none', 'asteroid', 'blackhole', 'fog'];
-  const hazardMode = rotation[((weekIndex % 4) + 4) % 4];
+  const rotation: HazardMode[] = ['none', 'asteroid', 'blackhole', 'fog', 'koth'];
+  const hazardMode = rotation[((weekIndex % 5) + 5) % 5];
   const seasonId = `S${weekIndex}`;
   switch (hazardMode) {
     case 'asteroid':
@@ -929,6 +1075,16 @@ export function getArenaSeasonInfo(date: Date = new Date()): ArenaSeasonInfo {
         labelEn: 'Fog of War Season',
         summaryZh: '仅探测己方星球/舰队半径 9 格内的敌方舰队，考验侦察与产能反推。',
         summaryEn: 'Only enemy fleets within sensor radius 9 of friendly forces are visible.',
+      };
+    case 'koth':
+      return {
+        seasonId,
+        weekIndex,
+        hazardMode,
+        labelZh: '占点夺旗赛季',
+        labelEn: 'King of the Hill Season',
+        summaryZh: '中央信标星不产兵但每控制 1 回合 +1 分，先到 60 分直接获胜！',
+        summaryEn: 'Central beacon produces 0 ships but grants +1 pt/turn; first to 60 pts wins!',
       };
     default:
       return {
@@ -1028,6 +1184,12 @@ export interface SpireTopology {
   fuelRange?: number;
   wormholeShiftPeriod?: number;
   dynamicSeed?: number;
+  kingOfTheHill?: {
+    beaconPlanetIds: number[];
+    targetScore: number;
+    p1Score: number;
+    p2Score: number;
+  };
 }
 
 export interface RoguelikeBattleState {
@@ -1041,6 +1203,8 @@ export interface RoguelikeBattleState {
   energy: number;
   skillCooldowns: Record<SkillId, number>;
   events: string[];
+  mercyStreak?: number;
+  talents?: SpireTalentLevels;
 }
 
 export function segmentIntersectsCircle(
@@ -1161,7 +1325,22 @@ export function getSpireRouteInfo(
 }
 
 export function createSpireBotView(state: RoguelikeBattleState, player: PlayerId): BotGameView {
-  return createTopologyBotView(state.game, player, state.topology);
+  const hasGrowthMutator = state.mutator?.id === 'growth-1.5';
+  const hasFortress = state.wonders.some((w) => w.type === 'fortress');
+  if (!hasGrowthMutator && !hasFortress) {
+    return createTopologyBotView(state.game, player, state.topology);
+  }
+  const fortressIds = hasFortress
+    ? new Set(state.wonders.filter((w) => w.type === 'fortress').map((w) => w.planetId))
+    : null;
+  const adjustedPlanets = state.game.planets.map((p) => {
+    let effGrowth = p.growthRate + (fortressIds?.has(p.id) ? 1 : 0);
+    if (hasGrowthMutator) {
+      effGrowth = Math.ceil(effGrowth * 1.5);
+    }
+    return effGrowth === p.growthRate ? p : { ...p, growthRate: effGrowth };
+  });
+  return createTopologyBotView({ ...state.game, planets: adjustedPlanets }, player, state.topology);
 }
 
 export function createTopologyBotView(
@@ -1281,6 +1460,31 @@ export function createTopologyForMode(
   };
 
   const minDistToPlanet = minDistFrom(cx, cy);
+
+  if (mode === 'koth') {
+    const neutrals = planets.filter((p) => p.owner === 0);
+    if (neutrals.length > 0) {
+      let central = neutrals[0];
+      let bestDist = Math.hypot(central.x - cx, central.y - cy);
+      for (const n of neutrals) {
+        const d = Math.hypot(n.x - cx, n.y - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          central = n;
+        }
+      }
+      return {
+        hyperspaceLanes: [],
+        kingOfTheHill: {
+          beaconPlanetIds: [central.id],
+          targetScore: 60,
+          p1Score: 0,
+          p2Score: 0,
+        },
+      };
+    }
+    return { hyperspaceLanes: [] };
+  }
 
   if (mode === 'fog') {
     const hyperspaceLanes = pickHyperspaceLanes(planets, 1, cx, cy, seed);
@@ -1580,7 +1784,8 @@ export function initStageBattle(
   stage: number,
   relics: readonly string[],
   seed: number,
-  dailyMutator?: DailyMutator
+  dailyMutator?: DailyMutator,
+  talents?: SpireTalentLevels
 ): RoguelikeBattleState {
   const clampedStage = Math.max(1, Math.min(MAX_SPIRE_STAGE, stage));
   const stageDef = SPIRE_STAGES.find((s) => s.stage === clampedStage) ?? SPIRE_STAGES[0];
@@ -1593,6 +1798,15 @@ export function initStageBattle(
     const p1Home = planets.find((p) => p.owner === 1);
     if (p1Home) {
       p1Home.ships += 40;
+    }
+  }
+
+  // Talent: econ-fleet (+5 / +10 / +15 starting homeworld ships)
+  const fleetLv = talents?.['econ-fleet'] ?? 0;
+  if (fleetLv > 0) {
+    const p1Home = planets.find((p) => p.owner === 1);
+    if (p1Home) {
+      p1Home.ships += 5 * fleetLv;
     }
   }
 
@@ -1648,7 +1862,19 @@ export function initStageBattle(
     botId = FINAL_BOSS_BOT_IDS[Math.floor(rng() * FINAL_BOSS_BOT_IDS.length)];
   }
 
-  const topology = buildStageTopology(clampedStage, planets, seed);
+  const rawTopology = buildStageTopology(clampedStage, planets, seed);
+  const radarLv = talents?.['tac-radar'] ?? 0;
+  const fuelLv = talents?.['nav-fuel'] ?? 0;
+  const topology: SpireTopology = {
+    ...rawTopology,
+    ...(rawTopology.fogOfWar && radarLv > 0
+      ? { fogOfWar: { sensorRadius: rawTopology.fogOfWar.sensorRadius + radarLv } }
+      : {}),
+    ...(rawTopology.fuelRange !== undefined && fuelLv > 0
+      ? { fuelRange: rawTopology.fuelRange + fuelLv }
+      : {}),
+  };
+  const energyLv = talents?.['tac-energy'] ?? 0;
 
   return {
     game: createInitialState(planets, DEFAULT_MAX_TURNS),
@@ -1658,13 +1884,15 @@ export function initStageBattle(
     wonders,
     topology,
     mutator: dailyMutator,
-    energy: INITIAL_ENERGY,
+    energy: Math.min(MAX_ENERGY, INITIAL_ENERGY + 5 * energyLv),
     skillCooldowns: {
       'warp-surge': 0,
       'emp-freeze': 0,
       mobilize: 0,
     },
     events: [],
+    mercyStreak: 0,
+    talents,
   };
 }
 
@@ -1739,7 +1967,8 @@ function applyRoguelikeOrders(
   relicSet: Set<string>,
   wonderByPlanet: Map<number, PlanetWonder>,
   topology?: SpireTopology,
-  mutator?: DailyMutator
+  mutator?: DailyMutator,
+  talents?: SpireTalentLevels
 ): void {
   for (const order of orders) {
     const ships = Math.floor(order.ships);
@@ -1790,7 +2019,9 @@ function applyRoguelikeOrders(
 
     if (routeInfo.asteroidHazard && topology?.asteroidBelt) {
       dist += topology.asteroidBelt.delayTurns;
-      launchedShips = Math.max(1, Math.floor(launchedShips * (1 - topology.asteroidBelt.attritionRate)));
+      const shieldLv = player === 1 ? (talents?.['nav-shield'] ?? 0) : 0;
+      const effectiveAttrition = topology.asteroidBelt.attritionRate * Math.max(0, 1 - 0.3 * shieldLv);
+      launchedShips = Math.max(1, Math.floor(launchedShips * (1 - effectiveAttrition)));
     }
 
     fleets.push({
@@ -1826,8 +2057,8 @@ export function stepRoguelikeTurn(
   const events: string[] = [];
 
   // 1. Departure
-  applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, relicSet, wonderByPlanet, battle.topology, battle.mutator);
-  applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, relicSet, wonderByPlanet, battle.topology, battle.mutator);
+  applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, relicSet, wonderByPlanet, battle.topology, battle.mutator, battle.talents);
+  applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, relicSet, wonderByPlanet, battle.topology, battle.mutator, battle.talents);
 
   // 2. Advancement
   for (const p of planets) {
@@ -1976,6 +2207,11 @@ export function stepRoguelikeTurn(
       events.push(`深度采矿机：星球 #${planet.id} 产能永久 +1`);
     }
 
+    if (prevOwner === 0 && planet.owner === 1 && (battle.talents?.['nav-wonder'] ?? 0) >= 1) {
+      planet.ships += 3;
+      events.push(`奇观共振：星球 #${planet.id} 额外返还 +3 战舰`);
+    }
+
     if (prevOwner === 1 && p2Arrived > 0 && planet.owner === 1 && relicSet.has('counter-protocol')) {
       planet.ships += 15;
       events.push(`反击协议：星球 #${planet.id} 击退敌军，获得 +15 战舰`);
@@ -2004,7 +2240,8 @@ export function stepRoguelikeTurn(
   }
 
   // 5. Energy & Cooldowns
-  const energyGain = ENERGY_PER_TURN + (relicSet.has('stellar-bank') ? 4 : 0);
+  const regenLv = battle.talents?.['tac-regen'] ?? 0;
+  const energyGain = ENERGY_PER_TURN + (relicSet.has('stellar-bank') ? 4 : 0) + regenLv;
   const nextEnergy = Math.min(MAX_ENERGY, battle.energy + energyGain);
   const nextCooldowns: Record<SkillId, number> = {
     'warp-surge': Math.max(0, battle.skillCooldowns['warp-surge'] - 1),
@@ -2021,16 +2258,28 @@ export function stepRoguelikeTurn(
   const stats = computeStats(planets, remainingFleets);
 
   let winner: MatchWinner = null;
+  let nextMercy = battle.mercyStreak ?? 0;
   if (stats.p1Ships === 0 && stats.p2Ships === 0) {
     winner = 'draw';
   } else if (stats.p1Ships === 0) {
     winner = 2;
   } else if (stats.p2Ships === 0) {
     winner = 1;
-  } else if (nextTurn >= battle.game.maxTurns) {
-    if (stats.p1Ships > stats.p2Ships) winner = 1;
-    else if (stats.p2Ships > stats.p1Ships) winner = 2;
-    else winner = 'draw';
+  } else {
+    const p1Dominant =
+      stats.p2Ships > 0 &&
+      stats.p1Ships >= stats.p2Ships * 5 &&
+      planets.length > 0 &&
+      stats.p1Planets / planets.length >= 0.8;
+    nextMercy = p1Dominant ? nextMercy + 1 : 0;
+    if (nextMercy >= 5) {
+      winner = 1;
+      events.push('🏳️ 敌军全线溃散！达成压倒性优势，提前获胜！');
+    } else if (nextTurn >= battle.game.maxTurns) {
+      if (stats.p1Ships > stats.p2Ships) winner = 1;
+      else if (stats.p2Ships > stats.p1Ships) winner = 2;
+      else winner = 'draw';
+    }
   }
 
   return {
@@ -2048,6 +2297,7 @@ export function stepRoguelikeTurn(
     energy: nextEnergy,
     skillCooldowns: nextCooldowns,
     events,
+    mercyStreak: nextMercy,
   };
 }
 
@@ -2077,9 +2327,11 @@ export function stepTurnWithTopology(
   applyRoguelikeOrders(planets, fleets, p1Orders, 1, nextFleetIdRef, EMPTY_RELIC_SET, EMPTY_WONDER_MAP, topology);
   applyRoguelikeOrders(planets, fleets, p2Orders, 2, nextFleetIdRef, EMPTY_RELIC_SET, EMPTY_WONDER_MAP, topology);
 
-  // 2. Advancement
+  // 2. Advancement (KOTH beacons produce 0 ships)
+  const koth = topology.kingOfTheHill;
+  const beaconSet = koth ? new Set(koth.beaconPlanetIds) : null;
   for (const p of planets) {
-    if (p.owner !== 0) {
+    if (p.owner !== 0 && !(beaconSet && beaconSet.has(p.id))) {
       p.ships += p.growthRate;
     }
   }
@@ -2132,7 +2384,15 @@ export function stepTurnWithTopology(
     }
   }
 
-  // 4. Endgame check
+  // 4. Endgame check (+ KOTH scoring)
+  if (koth) {
+    for (const bid of koth.beaconPlanetIds) {
+      const bp = planets[bid];
+      if (bp?.owner === 1) koth.p1Score += 1;
+      else if (bp?.owner === 2) koth.p2Score += 1;
+    }
+  }
+
   const nextTurn = state.turn + 1;
   const stats = computeStats(planets, remainingFleets);
 
@@ -2143,8 +2403,16 @@ export function stepTurnWithTopology(
     winner = 2;
   } else if (stats.p2Ships === 0) {
     winner = 1;
+  } else if (koth && koth.p1Score >= koth.targetScore && koth.p2Score >= koth.targetScore) {
+    winner = koth.p1Score > koth.p2Score ? 1 : koth.p2Score > koth.p1Score ? 2 : 'draw';
+  } else if (koth && koth.p1Score >= koth.targetScore) {
+    winner = 1;
+  } else if (koth && koth.p2Score >= koth.targetScore) {
+    winner = 2;
   } else if (nextTurn >= state.maxTurns) {
-    if (stats.p1Ships > stats.p2Ships) winner = 1;
+    if (koth && koth.p1Score !== koth.p2Score) {
+      winner = koth.p1Score > koth.p2Score ? 1 : 2;
+    } else if (stats.p1Ships > stats.p2Ships) winner = 1;
     else if (stats.p2Ships > stats.p1Ships) winner = 2;
     else winner = 'draw';
   }

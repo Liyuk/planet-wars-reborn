@@ -339,6 +339,7 @@ export function WorkshopView({
                 <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
                 <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
                 <option value="fog">{t('🌫️ 战争迷雾 + ⚡ 航道', '🌫️ Fog of War + ⚡ Lanes')}</option>
+                <option value="koth">{t('🚩 占点夺旗 (中央信标 60 分)', '🚩 King of the Hill (60 pts)')}</option>
               </select>
             </label>
           </div>

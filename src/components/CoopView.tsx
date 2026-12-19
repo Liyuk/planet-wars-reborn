@@ -219,7 +219,10 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
           append(t('我方脚本正在加载或编译失败。', 'Blue pilot script is loading or failed to compile.'));
           return;
         }
-        slot1Orders = pilotBotRef.current.decideOrders(createCoopBotView(prev, 1));
+        const manualOrders = queuedRef.current;
+        const aiOrders = pilotBotRef.current.decideOrders(createCoopBotView(prev, 1));
+        const manualSources = new Set(manualOrders.map((o) => o.sourceId));
+        slot1Orders = [...manualOrders, ...aiOrders.filter((o) => !manualSources.has(o.sourceId))];
       }
       slot2Orders = currentAllyBot.decideOrders(createCoopBotView(prev, 2));
       slot3Orders = enemyABot.decideOrders(createCoopBotView(prev, 3));
@@ -457,7 +460,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
               selected={selected}
               orders={orders}
               sendRatio={ratio}
-              onSelect={winnerTeam === null && !watchAllAi && pilotId === 'manual' ? select : undefined}
+              onSelect={winnerTeam === null && !watchAllAi ? select : undefined}
               onSend={send}
             />
 

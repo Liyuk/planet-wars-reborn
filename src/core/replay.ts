@@ -348,7 +348,10 @@ export function decodeShareReplayHash(hash: string): ShareReplayPayload | null {
       return null;
     }
     const hazard: HazardMode =
-      parsed.hazardMode === 'asteroid' || parsed.hazardMode === 'blackhole' || parsed.hazardMode === 'fog'
+      parsed.hazardMode === 'asteroid' ||
+      parsed.hazardMode === 'blackhole' ||
+      parsed.hazardMode === 'fog' ||
+      parsed.hazardMode === 'koth'
         ? parsed.hazardMode
         : 'none';
     return {

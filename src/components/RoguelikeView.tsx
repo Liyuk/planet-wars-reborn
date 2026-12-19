@@ -4,8 +4,12 @@ import { getBotById } from '../core/bots';
 import { createInitialState, createSnapshot } from '../core/engine';
 import { createRng, getMapByPreset } from '../core/mapGenerator';
 import {
+  loadProgression,
   recordSkillUsed,
   recordSpireStageWin,
+  resetSpireTalents,
+  setSpirePureMode,
+  upgradeSpireTalent,
   type AchievementDef,
   type BackdropId,
   type FleetSkinId,
@@ -19,6 +23,7 @@ import {
   MAX_ENERGY,
   RELICS,
   SPIRE_STAGES,
+  SPIRE_TALENTS,
   SUPERNOVA_COUNTDOWN,
   applyCommanderSkill,
   computeFogIntel,
@@ -39,6 +44,8 @@ import {
   type SkillId,
   type SpireRunState,
   type SpireStageDef,
+  type SpireTalentId,
+  type SpireTalentLevels,
 } from '../core/roguelike';
 import type { Bot, Order } from '../core/types';
 import { useI18n } from '../utils/i18n';
@@ -154,10 +161,20 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
   const [pilotId, setPilotId] = useState('manual');
   const [run, setRun] = useState<SpireRunState>(() => loadSpireRun() ?? createNewSpireRun());
+  const [prog, setProg] = useState(() => loadProgression());
+  const [talentsOpen, setTalentsOpen] = useState(false);
+  const [rerollsLeft, setRerollsLeft] = useState(() =>
+    prog.spirePureMode ? 0 : (prog.spireTalents?.['econ-reroll'] ?? 0)
+  );
   const daily = useMemo(() => getDailyChallenge(), []);
 
+  const effectiveTalents = useMemo<SpireTalentLevels>(
+    () => (prog.spirePureMode ? {} : (prog.spireTalents as SpireTalentLevels) ?? {}),
+    [prog.spirePureMode, prog.spireTalents]
+  );
+
   const [battle, setBattle] = useState<RoguelikeBattleState>(() =>
-    initStageBattle(run.currentStage, run.ownedRelicIds, run.seed + run.currentStage * 131)
+    initStageBattle(run.currentStage, run.ownedRelicIds, run.seed + run.currentStage * 131, undefined, prog.spirePureMode ? {} : (prog.spireTalents as SpireTalentLevels))
   );
   const [ratio, setRatio] = useState(0.5);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
@@ -259,7 +276,9 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
         initStageBattle(
           activeRun.currentStage,
           activeRun.ownedRelicIds,
-          activeRun.seed + activeRun.currentStage * 131
+          activeRun.seed + activeRun.currentStage * 131,
+          undefined,
+          effectiveTalents
         )
       );
     } else {
@@ -271,7 +290,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     const fresh = createNewSpireRun(Date.now());
     setRun(fresh);
     setMode('spire');
-    resetBattleUi(initStageBattle(fresh.currentStage, fresh.ownedRelicIds, fresh.seed + 131));
+    setRerollsLeft(effectiveTalents['econ-reroll'] ?? 0);
+    resetBattleUi(initStageBattle(fresh.currentStage, fresh.ownedRelicIds, fresh.seed + 131, undefined, effectiveTalents));
   };
 
   const retryCurrent = () => {
@@ -283,13 +303,13 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     saveSpireRun(updated);
     setRun(updated);
     resetBattleUi(
-      initStageBattle(updated.currentStage, updated.ownedRelicIds, updated.seed + updated.currentStage * 131)
+      initStageBattle(updated.currentStage, updated.ownedRelicIds, updated.seed + updated.currentStage * 131, undefined, effectiveTalents)
     );
   };
 
   const enterCurrentStage = () => {
     resetBattleUi(
-      initStageBattle(run.currentStage, run.ownedRelicIds, run.seed + run.currentStage * 131)
+      initStageBattle(run.currentStage, run.ownedRelicIds, run.seed + run.currentStage * 131, undefined, effectiveTalents)
     );
   };
 
@@ -325,7 +345,10 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     let p1Orders: Order[] = queuedRef.current;
     if (pilotId !== 'manual' && pilotBotRef.current) {
       try {
-        p1Orders = pilotBotRef.current.decideOrders(createSpireBotView(current, 1));
+        const manualOrders = queuedRef.current;
+        const aiOrders = pilotBotRef.current.decideOrders(createSpireBotView(current, 1));
+        const manualSources = new Set(manualOrders.map((o) => o.sourceId));
+        p1Orders = [...manualOrders, ...aiOrders.filter((o) => !manualSources.has(o.sourceId))];
       } catch (err) {
         appendLogs([err instanceof Error ? err.message : t('自动发兵脚本执行异常', 'Auto-pilot script execution error')]);
         p1Orders = queuedRef.current;
@@ -356,12 +379,15 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     }
     appendLogs(turnLogs);
 
+    const mercyEvent = next.events.find((ev) => ev.includes('敌军全线溃散'));
     const eruptingEvent = next.events.find((ev) => ev.includes('超新星爆发'));
     const relicEvent = next.events.find((ev) => ev.includes('殖民返还') || ev.includes('反击协议'));
     const nearSupernova = next.wonders.find(
       (w) => w.type === 'supernova' && w.countdown !== undefined && w.countdown > 0 && w.countdown <= 5
     );
-    if (eruptingEvent) {
+    if (mercyEvent) {
+      showBanner(`🏳️ ${mercyEvent}`, 'relic');
+    } else if (eruptingEvent) {
       showBanner(`💥 ${eruptingEvent}`, 'warning');
     } else if (nearSupernova) {
       showBanner(
@@ -383,6 +409,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
       if (next.game.winner === 1) {
         soundEngine.playVictory();
         const progressRes = recordSpireStageWin(current.stage, mode === 'daily');
+        setProg(progressRes.state);
         if (onProgress) {
           onProgress(progressRes);
         } else if (progressRes.newlyUnlocked.length > 0) {
@@ -404,7 +431,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
             pilotName,
           });
           if (run.currentStage < SPIRE_STAGES.length) {
-            const draft = rollRelicDraft(run.ownedRelicIds, run.seed + run.currentStage * 97);
+            const draftCount = (effectiveTalents['econ-draft'] ?? 0) >= 1 ? 4 : 3;
+            const draft = rollRelicDraft(run.ownedRelicIds, run.seed + run.currentStage * 97, draftCount);
             if (draft.length > 0) {
               setDraftRelics(draft);
             } else {
@@ -531,7 +559,19 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
     };
     saveSpireRun(nextRun);
     setRun(nextRun);
-    resetBattleUi(initStageBattle(nextStage, nextRun.ownedRelicIds, nextRun.seed + nextStage * 131));
+    resetBattleUi(initStageBattle(nextStage, nextRun.ownedRelicIds, nextRun.seed + nextStage * 131, undefined, effectiveTalents));
+  };
+
+  const rerollDraft = () => {
+    if (rerollsLeft <= 0) return;
+    const draftCount = (effectiveTalents['econ-draft'] ?? 0) >= 1 ? 4 : 3;
+    const nextDraft = rollRelicDraft(
+      run.ownedRelicIds,
+      run.seed + run.currentStage * 97 + rerollsLeft * 7919,
+      draftCount
+    );
+    setRerollsLeft((n) => Math.max(0, n - 1));
+    setDraftRelics(nextDraft);
   };
 
   const snapshot = useMemo(() => createSnapshot(battle.game), [battle.game]);
@@ -586,6 +626,9 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
             {mode === 'spire' && (
               <>
                 <span className="mono hint">Seed #{run.seed}</span>
+                <button type="button" onClick={() => setTalentsOpen(true)}>
+                  {t(`🌌 天赋树 (✨ ${prog.starlight ?? 0})`, `🌌 Talents (✨ ${prog.starlight ?? 0})`)}
+                </button>
                 <button onClick={startNewRun}>{t('↻ 重开爬塔', '↻ New Spire Run')}</button>
               </>
             )}
@@ -958,10 +1001,17 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
       {/* Relic Draft Modal */}
       {draftRelics && draftRelics.length > 0 && (
         <Modal
-          title={t(`第 ${run.currentStage} 层胜利 · 遗物三选一`, `Floor ${run.currentStage} Cleared · Draft a Relic`)}
+          title={t(`第 ${run.currentStage} 层胜利 · 遗物选秀 (${draftRelics.length} 选 1)`, `Floor ${run.currentStage} Cleared · Draft a Relic`)}
           onClose={() => pickRelic(draftRelics[0])}
         >
-          <p className="hint">{t(`选择一件遗物加入你的星海构筑，随后自动进入第 ${run.currentStage + 1} 层。`, `Choose 1 relic to add to your build and advance to Floor ${run.currentStage + 1}.`)}</p>
+          <div className="controls" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+            <p className="hint">{t(`选择一件遗物加入你的星海构筑，随后自动进入第 ${run.currentStage + 1} 层。`, `Choose 1 relic to add to your build and advance to Floor ${run.currentStage + 1}.`)}</p>
+            {rerollsLeft > 0 && (
+              <button type="button" onClick={rerollDraft}>
+                {t(`🎲 换一批遗物 (剩余 ${rerollsLeft} 次)`, `🎲 Reroll Relics (${rerollsLeft} left)`)}
+              </button>
+            )}
+          </div>
           <div className="relic-draft-grid">
             {draftRelics.map((relic) => {
               const hasSynergy = ownedArchetypes.has(relic.archetype);
@@ -981,6 +1031,91 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                   <strong className="relic-card-title">{relic.name}</strong>
                   <span className="hint">{relic.description}</span>
                 </button>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
+
+      {/* Starlight Talent Tree Modal */}
+      {talentsOpen && (
+        <Modal
+          title={t('🌌 星尘天赋树 · 局外永久成长', '🌌 Starlight Talent Tree')}
+          onClose={() => setTalentsOpen(false)}
+        >
+          <div className="controls" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+            <span className="mono blue" style={{ fontWeight: 700 }}>
+              ✨ {t('可用星尘：', 'Starlight: ')}{prog.starlight ?? 0}
+            </span>
+            <div className="controls">
+              <button
+                type="button"
+                aria-pressed={Boolean(prog.spirePureMode)}
+                onClick={() => setProg(setSpirePureMode(!prog.spirePureMode))}
+              >
+                {prog.spirePureMode
+                  ? t('⚡ 零天赋纯净模式：开', '⚡ Pure 0-Talent Mode: ON')
+                  : t('⚡ 零天赋纯净模式：关', '⚡ Pure 0-Talent Mode: OFF')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setProg(resetSpireTalents())}
+              >
+                {t('↺ 重置天赋 (全额返还)', '↺ Reset Talents (100% Refund)')}
+              </button>
+            </div>
+          </div>
+          <p className="hint" style={{ marginBottom: 12 }}>
+            {t(
+              '每次爬塔过关都会自动获得星尘（✨）。升级天赋将在「开启新一轮爬塔 / 进入下一层」时生效；硬核速通玩家可开启零天赋纯净模式。',
+              'Earn Starlight (✨) on every Spire floor clear. Talents take effect on your next floor or new run; toggle Pure Mode for 0-talent speedruns.'
+            )}
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            {(['economy', 'tactics', 'navigation'] as const).map((branch) => {
+              const branchNodes = SPIRE_TALENTS.filter((n) => n.branch === branch);
+              const branchTitle = lang === 'en' ? branchNodes[0].branchLabelEn : branchNodes[0].branchLabel;
+              return (
+                <div key={branch} className="panel readout" style={{ display: 'grid', gap: 8 }}>
+                  <b className="blue">{branchTitle}</b>
+                  {branchNodes.map((node) => {
+                    const lv = prog.spireTalents?.[node.id] ?? 0;
+                    const maxed = lv >= node.maxLevel;
+                    const reqMet = !node.requires || (prog.spireTalents?.[node.requires] ?? 0) >= 1;
+                    const reqNode = node.requires ? SPIRE_TALENTS.find((n) => n.id === node.requires) : undefined;
+                    const cost = maxed ? 0 : node.costs[lv];
+                    const canAfford = !maxed && reqMet && (prog.starlight ?? 0) >= cost;
+                    return (
+                      <div key={node.id} className="opponent-card" style={{ padding: 10 }}>
+                        <div className="opponent-card-head">
+                          <b>{lang === 'en' ? node.nameEn : node.name}</b>
+                          <span className="uid-badge mono">Lv.{lv}/{node.maxLevel}</span>
+                        </div>
+                        <p className="hint" style={{ fontSize: '0.76rem', margin: '4px 0 8px' }}>
+                          {lang === 'en' ? node.descriptionEn : node.description}
+                        </p>
+                        {!reqMet && reqNode && (
+                          <p className="hint red" style={{ fontSize: '0.72rem', marginBottom: 6 }}>
+                            🔒 {t(`需先解锁：${reqNode.name}`, `Requires: ${reqNode.nameEn}`)}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          className={canAfford ? 'primary' : undefined}
+                          disabled={!canAfford}
+                          onClick={() => {
+                            const res = upgradeSpireTalent(node.id as SpireTalentId);
+                            if (res.ok) setProg(res.state);
+                          }}
+                        >
+                          {maxed
+                            ? t('✓ 已满级', '✓ Maxed')
+                            : t(`升级 · ✨ ${cost}`, `Upgrade · ✨ ${cost}`)}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               );
             })}
           </div>
