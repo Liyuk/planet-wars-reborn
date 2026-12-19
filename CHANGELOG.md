@@ -2,6 +2,18 @@
 
 All notable changes to **Planet Wars Reborn** are documented in this file.
 
+## [v1.5.1] - 2026-12-19
+
+### Added
+- **NG+ Heirloom Relic Inheritance & Auto-Default to Next Cycle**: Clearing Floor 35 now persists and carries over your top 2 highest-level core relics (preserving Lv.1–3) into the next cycle, defaults the cycle selector & victory CTA directly to `NG+1` / `NG+(N+1)`, and previews inherited heirlooms on the clear screen.
+- **Stage-Progressive NG+ & Uncapped Boss Escalation**: Calibrated transparent NG+ scaling (`stageScale` from `0.35×` on F1 to `1.0×` on F35) so early floors stay clearable while late-act Bosses scale quadratically in ships, gain up to `+14` growth and up to **10 starting colonies** (breaking the previous 3-colony cap), thicken neutral garrisons, and promote AI tiers up to `T9` (calibrated for an ~NG+8–10 wall for top bots).
+- **NG+ Scaling Documentation & Tooltips**: Added hover tooltips on the Spire cycle selector and `🔥 NG+N` badge, plus a dedicated NG+ heirloom & transparent escalation card in the `📖 玩法与 API 百科` modal.
+
+### Fixed
+- **Mega-Galaxy Auto-Fit Camera & Zoom Controls (`SpaceCanvas.tsx`)**: Replaced hardcoded `(15, 15)` / `33` camera framing with dynamic planet bounding-box calculation (`updateMapBounds`) so 36–52 planet Mega-Galaxy maps fit completely inside the viewport at default `100%` zoom, centered decorative rings, scaled pan limits proportionally, and aligned `−`/`+` buttons to `65%–250%`.
+- **Rules & API Guide Modal Overflow (`RoguelikeView.tsx`)**: Constrained the modal grid track to `minmax(0, 1fr)`, applied `minWidth: 0; maxWidth: 100%; overflowWrap: anywhere` across all cards, and wrapped the long `orders.push(...)` snippet line so content no longer clips past the right modal edge.
+- **Invalid F23/F24 Bot IDs**: Replaced invalid `hydrogen-lance` / `deepseek-bocchi` references on F23/F24 with `hydrogen-minimax` / `deepseek-bocsimacko`.
+
 ## [v1.5.0] - 2026-12-19
 
 ### Added
