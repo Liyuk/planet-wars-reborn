@@ -3,7 +3,7 @@ import { loadUserProfile } from '../core/auth';
 import { ACHIEVEMENTS, equipFleetSkin, equipPlanetSkin, equipTheme, FLEET_SKINS, getRankForXp, getRankTitle, PLANET_SKINS, PLAYER_COLORS, RANKS, setPlayerColor, setSpaceBackdrop, SPACE_BACKDROPS, THEMES, type AchievementCategory, type FleetSkinId, type PlanetSkinId, type ProgressionState } from '../core/progression';
 import { MAX_SPIRE_STAGE } from '../core/roguelike';
 import { useI18n } from '../utils/i18n';
-import { fetchLeaderboard, fetchScripts, fetchSpireLeaderboard, isWorkerConfigured, type LeaderboardEntry, type SpireLeaderboardEntry, type UploadedScript } from '../utils/workerApi';
+import { fetchLeaderboard, fetchScripts, fetchSpireLeaderboard, isWorkerConfigured, submitSpireScore, type LeaderboardEntry, type SpireLeaderboardEntry, type UploadedScript } from '../utils/workerApi';
 import { ALL_BOTS } from './gameSetup';
 import { loadHall, type HallEntry } from './PlayView';
 import { Modal } from './Modal';
@@ -220,8 +220,25 @@ export function ProgressionModal({
     let ignore = false;
     setSpireError(false);
     void fetchSpireLeaderboard()
-      .then(entries => {
-        if (!ignore) setSpireList(entries.slice(0, 100));
+      .then(async entries => {
+        if (ignore) return;
+        const sliced = entries.slice(0, 100);
+        setSpireList(sliced);
+        if (user && state.highestSpireFloor > 0) {
+          const existing = entries.find(e => e.userId === user.userId);
+          if (!existing || existing.floor < state.highestSpireFloor) {
+            const updated = await submitSpireScore({
+              userId: user.userId,
+              token: user.token,
+              nickname: user.nickname,
+              floor: state.highestSpireFloor,
+              turns: 100,
+              relicCount: Math.min(16, Math.max(0, state.highestSpireFloor - 1)),
+              pilotName: t('历史记录同步', 'Synced Record'),
+            });
+            if (!ignore) setSpireList(updated.slice(0, 100));
+          }
+        }
       })
       .catch(() => {
         if (!ignore) {
@@ -230,7 +247,7 @@ export function ProgressionModal({
         }
       });
     return () => { ignore = true; };
-  }, [activeTab]);
+  }, [activeTab, state.highestSpireFloor, t, user]);
 
   useEffect(() => {
     if (activeTab !== 'pvp') return;
