@@ -15,45 +15,45 @@ import { strategistBot } from './strategist';
 import { tacticianBot } from './tactician';
 
 const ELO_CALIBRATION: Record<string, { level: number; elo: number }> = {
-  // Lv.1
-  random: { level: 1, elo: 755 },
-  'pacifist-turtle': { level: 1, elo: 777 },
-  // Lv.2
-  'bully-2010': { level: 2, elo: 822 },
-  rage: { level: 2, elo: 834 },
-  'dual-2010': { level: 2, elo: 838 },
-  'expand-2010': { level: 2, elo: 839 },
-  // Lv.3
-  'greed-miner': { level: 3, elo: 900 },
-  prospector: { level: 3, elo: 914 },
-  // Lv.4
-  'fortress-keeper': { level: 4, elo: 1004 },
-  'wave-synchronizer': { level: 4, elo: 1093 },
-  'flank-raider': { level: 4, elo: 1123 },
-  // Lv.5
-  'vulture-sniper': { level: 5, elo: 1132 },
-  'shadow-poacher': { level: 5, elo: 1171 },
-  'sol-voronoi': { level: 5, elo: 1198 },
-  // Lv.6
-  'swarm-rusher': { level: 6, elo: 1207 },
-  'voronoi-warden': { level: 6, elo: 1233 },
-  'tempo-crusher': { level: 6, elo: 1250 },
-  'iron-counter': { level: 6, elo: 1280 },
-  // Lv.7
-  'endgame-reaper': { level: 7, elo: 1346 },
-  strategist: { level: 7, elo: 1359 },
-  'knapsack-econ': { level: 7, elo: 1370 },
-  overlord: { level: 7, elo: 1406 },
-  // Lv.8
-  'deepseek-bocsimacko': { level: 8, elo: 1418 },
-  tactician: { level: 8, elo: 1443 },
-  'grok-champion': { level: 8, elo: 1468 },
-  'hydrogen-champion': { level: 8, elo: 1491 },
-  // Lv.9
-  'hydrogen-minimax': { level: 9, elo: 1496 },
-  'frontline-relay': { level: 9, elo: 1497 },
-  'deepseek-blitz': { level: 9, elo: 1620 },
-  'sol-champion': { level: 9, elo: 1717 },
+  // T1
+  random: { level: 1, elo: 656 },
+  'pacifist-turtle': { level: 1, elo: 708 },
+  // T2
+  'expand-2010': { level: 2, elo: 754 },
+  'bully-2010': { level: 2, elo: 771 },
+  'dual-2010': { level: 2, elo: 781 },
+  'greed-miner': { level: 2, elo: 830 },
+  // T3
+  rage: { level: 3, elo: 866 },
+  'fortress-keeper': { level: 3, elo: 929 },
+  prospector: { level: 3, elo: 945 },
+  // T4
+  'shadow-poacher': { level: 4, elo: 1023 },
+  'flank-raider': { level: 4, elo: 1073 },
+  'swarm-rusher': { level: 4, elo: 1126 },
+  // T5
+  'vulture-sniper': { level: 5, elo: 1149 },
+  'iron-counter': { level: 5, elo: 1182 },
+  'wave-synchronizer': { level: 5, elo: 1205 },
+  // T6
+  'voronoi-warden': { level: 6, elo: 1227 },
+  'tempo-crusher': { level: 6, elo: 1273 },
+  'endgame-reaper': { level: 6, elo: 1314 },
+  // T7
+  'knapsack-econ': { level: 7, elo: 1340 },
+  'sol-voronoi': { level: 7, elo: 1356 },
+  strategist: { level: 7, elo: 1365 },
+  tactician: { level: 7, elo: 1428 },
+  // T8
+  'deepseek-bocsimacko': { level: 8, elo: 1452 },
+  'hydrogen-minimax': { level: 8, elo: 1484 },
+  'frontline-relay': { level: 8, elo: 1553 },
+  overlord: { level: 8, elo: 1590 },
+  // T9
+  'deepseek-blitz': { level: 9, elo: 1611 },
+  'grok-champion': { level: 9, elo: 1612 },
+  'hydrogen-champion': { level: 9, elo: 1634 },
+  'sol-champion': { level: 9, elo: 1764 },
 };
 
 const RAW_BOTS: Bot[] = [
