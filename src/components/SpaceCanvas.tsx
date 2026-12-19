@@ -760,7 +760,7 @@ export function SpaceCanvas(props: Props) {
   const handleZoomIn = () => {
     const cam = cameraRef.current;
     const prevZoom = cam.targetZoom;
-    const nextZoom = Math.min(2.4, Number((prevZoom + 0.25).toFixed(2)));
+    const nextZoom = Math.min(2.5, Number((prevZoom + 0.25).toFixed(2)));
     const ratio = nextZoom / prevZoom;
     cam.targetZoom = nextZoom;
     cam.targetPanX *= ratio;
@@ -772,8 +772,8 @@ export function SpaceCanvas(props: Props) {
   const handleZoomOut = () => {
     const cam = cameraRef.current;
     const prevZoom = cam.targetZoom;
-    const nextZoom = Math.max(1, Number((prevZoom - 0.25).toFixed(2)));
-    if (nextZoom <= 1.001) {
+    const nextZoom = Math.max(0.65, Number((prevZoom - 0.25).toFixed(2)));
+    if (Math.abs(nextZoom - 1) < 0.001) {
       cam.targetZoom = 1;
       cam.targetPanX = 0;
       cam.targetPanY = 0;
@@ -952,8 +952,37 @@ export function SpaceCanvas(props: Props) {
       badge.addChild(badgeBg, badgeText); hud.addChild(badge); badge.visible = false;
       let elapsed = 0, sparkTime = 0, shake = 0;
       let width = 1, height = 1, fit = 1;
-      const centerX = 15, centerY = 15;
+      let centerX = 15, centerY = 15, worldW = 33, worldH = 33;
+      let lastBoundsKey = '';
       let cx = 0, cy = 0, scale = 1;
+      const updateMapBounds = (planetsList: Planet[]) => {
+        let nextCx = 15, nextCy = 15, nextW = 33, nextH = 33;
+        if (planetsList.length > 0) {
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+          for (const pl of planetsList) {
+            const r = radius(pl);
+            if (pl.x - r < minX) minX = pl.x - r;
+            if (pl.x + r > maxX) maxX = pl.x + r;
+            if (pl.y - r < minY) minY = pl.y - r;
+            if (pl.y + r > maxY) maxY = pl.y + r;
+          }
+          nextCx = (minX + maxX) / 2;
+          nextCy = (minY + maxY) / 2;
+          nextW = Math.max(28, (maxX - minX) + 6.4);
+          nextH = Math.max(28, (maxY - minY) + 7.2);
+        }
+        const key = `${nextCx.toFixed(2)}|${nextCy.toFixed(2)}|${nextW.toFixed(2)}|${nextH.toFixed(2)}`;
+        centerX = nextCx;
+        centerY = nextCy;
+        worldW = nextW;
+        worldH = nextH;
+        fit = Math.min(width / worldW, height / worldH);
+        if (key !== lastBoundsKey) {
+          lastBoundsKey = key;
+          return true;
+        }
+        return false;
+      };
       let drag: { id: number; button: number; x: number; y: number; lastX: number; lastY: number; source?: Planet; moved: boolean; mode: 'action' | 'pan' } | null = null;
       function updateBackdrop(themeId: ThemeId, preset: Preset | undefined, seedVal: number | undefined, backdropId?: string) {
         const theme = THEMES[themeId];
@@ -1000,8 +1029,8 @@ export function SpaceCanvas(props: Props) {
               const t0 = s / 14, t1 = (s + 1) / 14;
               const r0 = 1.8 + t0 * 11.5, r1 = 1.8 + t1 * 11.5;
               const a0 = start + t0 * 2.1, a1 = start + t1 * 2.1;
-              ring.moveTo(15 + Math.cos(a0) * r0, 15 + Math.sin(a0) * r0)
-                .lineTo(15 + Math.cos(a1) * r1, 15 + Math.sin(a1) * r1);
+              ring.moveTo(centerX + Math.cos(a0) * r0, centerY + Math.sin(a0) * r0)
+                .lineTo(centerX + Math.cos(a1) * r1, centerY + Math.sin(a1) * r1);
             }
           }
           ring.stroke({ color: theme.p1, width: 0.06, alpha: 0.20 });
@@ -1020,8 +1049,8 @@ export function SpaceCanvas(props: Props) {
               haze[i].tint = palette[i % palette.length]; haze[i].alpha = 0.08;
             }
           }
-          ring.circle(15, 15, 8.6).stroke({ color: theme.p1, width: 0.07, alpha: 0.18 })
-            .circle(15, 15, 10.8).stroke({ color: theme.p2, width: 0.05, alpha: 0.14 });
+          ring.circle(centerX, centerY, 8.6).stroke({ color: theme.p1, width: 0.07, alpha: 0.18 })
+            .circle(centerX, centerY, 10.8).stroke({ color: theme.p2, width: 0.05, alpha: 0.14 });
         } else if (preset === 'twin-archipelago') {
           const tilt = (nextRand() - 0.5) * 0.6;
           for (let i = 0; i < haze.length; i++) {
@@ -1034,7 +1063,7 @@ export function SpaceCanvas(props: Props) {
             haze[i].tint = side < 0 ? (i % 2 ? 0x38bdf8 : theme.p1) : (i % 2 ? 0xa855f7 : theme.p2);
             haze[i].alpha = 0.07;
           }
-          ring.moveTo(15, 2).lineTo(15, 28).stroke({ color: 0x64748b, width: 0.05, alpha: 0.14 });
+          ring.moveTo(centerX, centerY - worldH * 0.4).lineTo(centerX, centerY + worldH * 0.4).stroke({ color: 0x64748b, width: 0.05, alpha: 0.14 });
         } else if (preset === 'singularity-void') {
           const palette = [theme.p2, 0x6e43df, theme.p1, 0x4c1d95];
           for (let i = 0; i < haze.length; i++) {
@@ -1046,9 +1075,9 @@ export function SpaceCanvas(props: Props) {
             haze[i].tint = palette[i % palette.length];
             haze[i].alpha = i < 4 ? 0.09 : 0.06;
           }
-          for (let i = 0; i < 8; i++) ring.ellipse(15, 15, 1.8 + i * 0.27, 0.85 + i * 0.19)
+          for (let i = 0; i < 8; i++) ring.ellipse(centerX, centerY, 1.8 + i * 0.27, 0.85 + i * 0.19)
             .stroke({ color: i % 2 ? theme.p1 : 0xb492ff, width: 0.07, alpha: 0.65 / (1 + i * 0.35) });
-          ring.circle(15, 15, 0.8).fill(0x010207).stroke({ color: 0xb492ff, alpha: 0.45, width: 0.06 });
+          ring.circle(centerX, centerY, 0.8).fill(0x010207).stroke({ color: 0xb492ff, alpha: 0.45, width: 0.06 });
         } else {
           // random / default seeded nebula
           const palette = [theme.p1, 0x6e43df, theme.p2, 0x0ea5e9];
@@ -1073,7 +1102,7 @@ export function SpaceCanvas(props: Props) {
       const resize = () => {
         width = Math.max(1, node.clientWidth); height = Math.max(1, node.clientHeight);
         app.renderer.resize(width, height);
-        fit = Math.min(width, height) / 33;
+        fit = Math.min(width / worldW, height / worldH);
         updateCameraTransform();
         sky.clear();
         let skySeed = 781;
@@ -1086,6 +1115,7 @@ export function SpaceCanvas(props: Props) {
         }
         updateBackdrop(latest.current.themeId, latest.current.preset, latest.current.seed, latest.current.backdropId);
       };
+      updateMapBounds(latest.current.snapshot.planets);
       resize();
       const resizeObserver = new ResizeObserver(resize); resizeObserver.observe(node);
 
@@ -1138,8 +1168,8 @@ export function SpaceCanvas(props: Props) {
           if (!drag.moved && Math.hypot(dx, dy) > 4) drag.moved = true;
           if (drag.moved) {
             const cam = cameraRef.current;
-            const maxPanX = Math.max(width * 0.35, 16 * fit * cam.targetZoom);
-            const maxPanY = Math.max(height * 0.35, 16 * fit * cam.targetZoom);
+            const maxPanX = Math.max(width * 0.35, (worldW * 0.55) * fit * cam.targetZoom);
+            const maxPanY = Math.max(height * 0.35, (worldH * 0.55) * fit * cam.targetZoom);
             cam.targetPanX = Math.max(-maxPanX, Math.min(maxPanX, cam.targetPanX + (x - drag.lastX)));
             cam.targetPanY = Math.max(-maxPanY, Math.min(maxPanY, cam.targetPanY + (y - drag.lastY)));
             cam.panX = cam.targetPanX;
@@ -1207,8 +1237,8 @@ export function SpaceCanvas(props: Props) {
         const nextZoom = Math.max(0.65, Math.min(2.5, Number((prevZoom * factor).toFixed(4))));
         if (Math.abs(nextZoom - prevZoom) < 0.0001) return;
         const ratio = nextZoom / prevZoom;
-        const maxPanX = Math.max(width * 0.35, 16 * fit * nextZoom);
-        const maxPanY = Math.max(height * 0.35, 16 * fit * nextZoom);
+        const maxPanX = Math.max(width * 0.35, (worldW * 0.55) * fit * nextZoom);
+        const maxPanY = Math.max(height * 0.35, (worldH * 0.55) * fit * nextZoom);
         const nextPanX = (x - width / 2) * (1 - ratio) + cam.targetPanX * ratio;
         const nextPanY = (y - height / 2) * (1 - ratio) + cam.targetPanY * ratio;
         cam.targetZoom = nextZoom;
@@ -1372,7 +1402,22 @@ export function SpaceCanvas(props: Props) {
           const slot = fleetSlots?.[fleet.id];
           return slot !== undefined ? slotColor(slot) : ownerColor(fleet.owner);
         };
-        if (themeId !== lastTheme || preset !== lastPreset || seed !== lastSeed || backdropId !== lastBackdropId || !old) {
+        const boundsChanged = updateMapBounds(snapshot.planets);
+        if (boundsChanged) {
+          if (old) {
+            const cam = cameraRef.current;
+            cam.targetZoom = 1;
+            cam.targetPanX = 0;
+            cam.targetPanY = 0;
+            cam.zoom = 1;
+            cam.panX = 0;
+            cam.panY = 0;
+            setZoom(1);
+            setIsPanned(false);
+          }
+          updateCameraTransform();
+        }
+        if (boundsChanged || themeId !== lastTheme || preset !== lastPreset || seed !== lastSeed || backdropId !== lastBackdropId || !old) {
           updateBackdrop(themeId, preset, seed, backdropId);
         }
         if (lastWonders !== wonders) {
@@ -1803,22 +1848,22 @@ export function SpaceCanvas(props: Props) {
       boxShadow: '0 4px 12px rgba(2, 6, 23, 0.45)',
       font: '12px/1 system-ui, sans-serif', color: '#cbd5e1',
     }}>
-      <button type="button" aria-label={t('缩小星图', 'Zoom out')} title={t('缩小 (-0.25x)', 'Zoom out (-0.25x)')} disabled={zoom <= 1.001}
+      <button type="button" aria-label={t('缩小星图', 'Zoom out')} title={t('缩小 (-0.25x)', 'Zoom out (-0.25x)')} disabled={zoom <= 0.651}
         onClick={handleZoomOut}
         style={{
           minWidth: 26, height: 24, padding: '0 6px', borderRadius: 999, border: 'none',
-          background: 'transparent', color: zoom <= 1.001 ? '#475569' : '#e2e8f0',
-          cursor: zoom <= 1.001 ? 'default' : 'pointer', fontSize: 15, fontWeight: 700,
+          background: 'transparent', color: zoom <= 0.651 ? '#475569' : '#e2e8f0',
+          cursor: zoom <= 0.651 ? 'default' : 'pointer', fontSize: 15, fontWeight: 700,
         }}>−</button>
       <span style={{ minWidth: 34, textAlign: 'center', fontVariantNumeric: 'tabular-nums', fontSize: 11, color: '#94a3b8' }}>
         {Math.round(zoom * 100)}%
       </span>
-      <button type="button" aria-label={t('放大星图', 'Zoom in')} title={t('放大 (+0.25x)', 'Zoom in (+0.25x)')} disabled={zoom >= 2.399}
+      <button type="button" aria-label={t('放大星图', 'Zoom in')} title={t('放大 (+0.25x)', 'Zoom in (+0.25x)')} disabled={zoom >= 2.499}
         onClick={handleZoomIn}
         style={{
           minWidth: 26, height: 24, padding: '0 6px', borderRadius: 999, border: 'none',
-          background: 'transparent', color: zoom >= 2.399 ? '#475569' : '#e2e8f0',
-          cursor: zoom >= 2.399 ? 'default' : 'pointer', fontSize: 15, fontWeight: 700,
+          background: 'transparent', color: zoom >= 2.499 ? '#475569' : '#e2e8f0',
+          cursor: zoom >= 2.499 ? 'default' : 'pointer', fontSize: 15, fontWeight: 700,
         }}>+</button>
       {(Math.abs(zoom - 1) > 0.001 || isPanned) && <button type="button" aria-label={t('重置视角', 'Reset camera')} title={t('重置缩放与位置', 'Reset zoom & pan')}
         onClick={handleResetCamera}
