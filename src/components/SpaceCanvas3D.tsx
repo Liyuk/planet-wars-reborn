@@ -642,6 +642,8 @@ interface PlanetNode {
   tether: Mesh;
   baseRing: Mesh;
   skinId: PlanetSkinId;
+  hitPulse: number;
+  baseRadius: number;
 }
 
 function createPlanetNode(id: number, skin: PlanetSkinId, color: number): PlanetNode {
@@ -854,6 +856,8 @@ function createPlanetNode(id: number, skin: PlanetSkinId, color: number): Planet
     tether,
     baseRing,
     skinId: skin,
+    hitPulse: 0,
+    baseRadius: 1,
   };
 }
 
@@ -1558,7 +1562,6 @@ export default function SpaceCanvas3D(props: Props) {
 
     let frame = 0;
     let elapsed = 0;
-    let shake = 0;
     let lastSkillEffectId = 0;
     let lastFrameTime = performance.now();
     let lastSnapshot: TurnSnapshot | null = null;
@@ -1923,6 +1926,7 @@ export default function SpaceCanvas3D(props: Props) {
         node.atmoMat.uniforms.uIntensity.value = visible ? (selected.has(planet.id) ? 1.05 : 0.72) : 0.22;
 
         const radius = planetRadius(planet);
+        node.baseRadius = radius;
         node.group.scale.setScalar(radius);
         node.group.position.set(planet.x, alt, planet.y);
 
@@ -2041,7 +2045,8 @@ export default function SpaceCanvas3D(props: Props) {
             hasImpact = true;
             spawnShockwave(dst.x, dstAlt, dst.y, tint, pf.ships, 1.65, 440);
             spawnSparks(dst.x, dstAlt, dst.y, tint, 10, 0.0085, 420, 0.085);
-            shake = Math.min(0.4, shake + 0.12);
+            const dstNode = planetNodes.get(dst.id);
+            if (dstNode) dstNode.hitPulse = Math.max(dstNode.hitPulse, 0.75);
           }
           let fnode = fleetNodes.get(id);
           if (fnode && (fnode.skinId !== fleetSkin || fnode.tint !== tint)) {
@@ -2081,7 +2086,8 @@ export default function SpaceCanvas3D(props: Props) {
             const capColor = colorOf(planet.owner, current.slotOwners?.[planet.id]);
             spawnShockwave(planet.x, alt, planet.y, capColor, 60, 2.9, 640);
             spawnSparks(planet.x, alt, planet.y, capColor, 18, 0.011, 560, 0.1);
-            shake = Math.min(0.55, shake + 0.22);
+            const capNode = planetNodes.get(planet.id);
+            if (capNode) capNode.hitPulse = 1.0;
           }
         }
       }
@@ -2098,7 +2104,6 @@ export default function SpaceCanvas3D(props: Props) {
           spawnShockwave(ev.x, ev.z ?? 0, ev.y, evColor, ev.destroyed);
           spawnSparks(ev.x, ev.z ?? 0, ev.y, evColor, 12, 0.009, 420, 0.085);
         }
-        shake = Math.min(0.4, shake + 0.1);
       }
 
       if (hasLaunch) soundEngine.playLaunch();
@@ -2154,7 +2159,7 @@ export default function SpaceCanvas3D(props: Props) {
       if (current.snapshot !== lastSnapshot) {
         const forward = current.animate !== false && lastSnapshot !== null && current.snapshot.turn === lastSnapshot.turn + 1;
         if (!forward) {
-          shake = 0;
+          for (const node of planetNodes.values()) node.hitPulse = 0;
           for (const sp of sparkPool) {
             sp.life = 0;
             sp.mesh.visible = false;
@@ -2184,9 +2189,6 @@ export default function SpaceCanvas3D(props: Props) {
             : current.skillEffect.type === 'emp-freeze'
               ? 0xa855f7
               : 0x22c55e;
-        if (current.skillEffect.type === 'emp-freeze') {
-          shake = Math.min(0.4, shake + 0.16);
-        }
         for (const target of current.skillEffect.targets) {
           let ty = target.z;
           if (ty === undefined) {
@@ -2208,12 +2210,6 @@ export default function SpaceCanvas3D(props: Props) {
         }
       }
 
-      shake *= Math.exp(-dt / 120);
-      if (shake < 0.001) shake = 0;
-      const shakeX = shake > 0 ? Math.sin(now * 0.085) * shake : 0;
-      const shakeY = shake > 0 ? Math.cos(now * 0.073) * shake * 0.7 : 0;
-      const shakeZ = shake > 0 ? Math.sin(now * 0.061) * shake : 0;
-
       const baseDist = Math.max(24, spanZ * 0.88, (spanX / Math.max(0.6, camera.aspect)) * 0.85);
       const dist = baseDist / Math.max(0.4, cam.zoom);
       const pitchRad = (cam.pitch * Math.PI) / 180;
@@ -2222,15 +2218,27 @@ export default function SpaceCanvas3D(props: Props) {
       const targetZ = cz + cam.panY;
       const horiz = dist * Math.cos(pitchRad);
       camera.position.set(
-        targetX + horiz * Math.sin(yawRad) + shakeX,
-        dist * Math.sin(pitchRad) + shakeY,
-        targetZ + horiz * Math.cos(yawRad) + shakeZ
+        targetX + horiz * Math.sin(yawRad),
+        dist * Math.sin(pitchRad),
+        targetZ + horiz * Math.cos(yawRad)
       );
       camera.lookAt(targetX, 0, targetZ);
 
       // Gently rotate planets, terrestrial cloud layers, Dyson nodes, and quantum electron rings
       for (const node of planetNodes.values()) {
         node.group.rotation.y += 0.004 * dtScale;
+        if (node.hitPulse > 0) {
+          node.hitPulse = Math.max(0, node.hitPulse - dt / 260);
+          const punch = Math.sin(node.hitPulse * Math.PI);
+          node.group.scale.setScalar(node.baseRadius * (1 + 0.14 * punch));
+          node.atmoMat.uniforms.uIntensity.value = Math.max(
+            node.atmoMat.uniforms.uIntensity.value as number,
+            0.65 + 0.9 * punch
+          );
+          if (node.hitPulse === 0) {
+            node.group.scale.setScalar(node.baseRadius);
+          }
+        }
         if (node.cloudMesh) {
           node.cloudMesh.rotation.y += 0.0022 * dtScale;
         }
