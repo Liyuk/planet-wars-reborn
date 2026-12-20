@@ -1,6 +1,6 @@
 interface KVNamespace {
   get(key: string, type: 'json'): Promise<unknown>;
-  put(key: string, value: string): Promise<void>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
 }
 
 export interface Env {
@@ -116,6 +116,8 @@ const MAX_REPLAY_BYTES = 24 * 1024;
 const MAX_CODE_CHARS = 12000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_POSTS = 25;
+const ROOM_TTL_SECONDS = 600;
+const ROOM_CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const postRateLimitMap = new Map<string, number[]>();
 const VALID_REPLAY_PRESETS = new Set([
   'random',
@@ -175,13 +177,14 @@ const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
-function jsonResponse(data: unknown, status = 200): Response {
+function jsonResponse(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'X-Content-Type-Options': 'nosniff',
       ...CORS_HEADERS,
+      ...extraHeaders,
     },
   });
 }
@@ -194,6 +197,70 @@ function sanitizeText(str: unknown, maxLen: number): string {
     .replace(/[\x00-\x1F\x7F]/g, '')
     .trim()
     .slice(0, maxLen);
+}
+
+interface RoomRecord {
+  code: string;
+  offer: { type: 'offer'; sdp: string };
+  mapConfig: { preset: string; seed: number; hazardMode: string };
+  hostName: string;
+  createdAt: number;
+  answer?: { type: 'answer'; sdp: string };
+  guestName?: string;
+}
+
+function roomKey(code: string): string {
+  return `room_v1:${code}`;
+}
+
+function randomRoomCode(): string {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let code = '';
+  for (let i = 0; i < bytes.length; i++) {
+    code += ROOM_CODE_ALPHABET[bytes[i] % ROOM_CODE_ALPHABET.length];
+  }
+  return code;
+}
+
+async function allocateRoomCode(kv: KVNamespace): Promise<string | null> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const code = randomRoomCode();
+    const existing = await kv.get(roomKey(code), 'json');
+    if (!existing) return code;
+  }
+  return null;
+}
+
+function normalizeSdp(raw: unknown, expected: 'offer'): { type: 'offer'; sdp: string } | null;
+function normalizeSdp(raw: unknown, expected: 'answer'): { type: 'answer'; sdp: string } | null;
+function normalizeSdp(
+  raw: unknown,
+  expected: 'offer' | 'answer'
+): { type: 'offer' | 'answer'; sdp: string } | null {
+  const sdp = typeof raw === 'string'
+    ? raw
+    : raw && typeof raw === 'object' && typeof (raw as { sdp?: unknown }).sdp === 'string'
+      ? (raw as { sdp: string }).sdp
+      : '';
+  if (!sdp.includes('v=0') || sdp.length < 16 || sdp.length > 40_000) return null;
+  return { type: expected, sdp };
+}
+
+function sanitizeRoomMapConfig(
+  raw: unknown
+): { preset: string; seed: number; hazardMode: string } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const cfg = raw as { preset?: unknown; seed?: unknown; hazardMode?: unknown };
+  const preset = sanitizeText(cfg.preset, 40);
+  const hazardMode = sanitizeText(cfg.hazardMode, 16) || 'none';
+  const seedNum = Number(cfg.seed);
+  if (!preset || !Number.isFinite(seedNum)) return null;
+  return {
+    preset,
+    seed: Math.max(0, Math.min(2_000_000_000, Math.floor(seedNum))),
+    hazardMode,
+  };
 }
 
 function validateScriptCode(code: unknown): { ok: boolean; error?: string } {
@@ -1126,6 +1193,79 @@ export default {
           },
           200
         );
+      }
+
+      if (request.method === 'POST' && path === '/api/room') {
+        const { data, error, status } = await readJsonBody<{
+          offer?: unknown;
+          mapConfig?: unknown;
+          hostName?: unknown;
+        }>(request, 48 * 1024);
+        if (error || !data) {
+          return jsonResponse({ error: error ?? 'Invalid body.' }, status ?? 400);
+        }
+        const offer = normalizeSdp(data.offer, 'offer');
+        const mapConfig = sanitizeRoomMapConfig(data.mapConfig);
+        if (!offer || !mapConfig) {
+          return jsonResponse({ error: 'offer and mapConfig are required.' }, 400);
+        }
+        const hostName = sanitizeText(data.hostName, 24) || 'Host';
+        const code = await allocateRoomCode(env.PLANET_WARS_KV);
+        if (!code) {
+          return jsonResponse({ error: 'Could not allocate a room code.' }, 503);
+        }
+        const record: RoomRecord = {
+          code,
+          offer,
+          mapConfig,
+          hostName,
+          createdAt: Date.now(),
+        };
+        await env.PLANET_WARS_KV.put(roomKey(code), JSON.stringify(record), {
+          expirationTtl: ROOM_TTL_SECONDS,
+        });
+        return jsonResponse({ code }, 201, { 'Cache-Control': 'no-store' });
+      }
+
+      const roomMatch = path.match(/^\/api\/room\/([A-Za-z0-9]{6})(?:\/answer)?$/);
+      if (roomMatch) {
+        const code = roomMatch[1].toUpperCase();
+        const key = roomKey(code);
+        if (request.method === 'GET' && path === `/api/room/${roomMatch[1]}`) {
+          const room = (await env.PLANET_WARS_KV.get(key, 'json')) as RoomRecord | null;
+          if (!room || typeof room !== 'object') {
+            return jsonResponse({ error: 'Room not found.' }, 404, { 'Cache-Control': 'no-store' });
+          }
+          return jsonResponse(room, 200, { 'Cache-Control': 'no-store' });
+        }
+        if (request.method === 'POST' && path.toLowerCase() === `/api/room/${roomMatch[1].toLowerCase()}/answer`) {
+          const { data, error, status } = await readJsonBody<{
+            answer?: unknown;
+            guestName?: unknown;
+          }>(request, 48 * 1024);
+          if (error || !data) {
+            return jsonResponse({ error: error ?? 'Invalid body.' }, status ?? 400);
+          }
+          const answer = normalizeSdp(data.answer, 'answer');
+          if (!answer) {
+            return jsonResponse({ error: 'answer SDP is required.' }, 400);
+          }
+          const existing = (await env.PLANET_WARS_KV.get(key, 'json')) as RoomRecord | null;
+          if (!existing || typeof existing !== 'object' || !existing.offer) {
+            return jsonResponse({ error: 'Room not found.' }, 404, { 'Cache-Control': 'no-store' });
+          }
+          if (existing.answer) {
+            return jsonResponse({ error: 'Room already answered.' }, 409, { 'Cache-Control': 'no-store' });
+          }
+          const next: RoomRecord = {
+            ...existing,
+            code,
+            answer,
+            guestName: sanitizeText(data.guestName, 24) || 'Guest',
+          };
+          await env.PLANET_WARS_KV.put(key, JSON.stringify(next), { expirationTtl: ROOM_TTL_SECONDS });
+          return jsonResponse({ ok: true }, 200, { 'Cache-Control': 'no-store' });
+        }
       }
 
       return jsonResponse({ error: 'Not Found' }, 404);

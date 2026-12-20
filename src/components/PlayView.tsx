@@ -98,6 +98,7 @@ export function PlayView({
   const [seed, setSeed] = useState(initialSeed ?? 2010);
   const [hazardMode, setHazardMode] = useState<HazardMode>(initialHazardMode ?? 'none');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [feedOpen, setFeedOpen] = useState(false);
   const [tutorialStep, setTutorialStep] = useState<1 | 2 | 3>(1);
   const [callout, setCallout] = useState<Callout | null>(null);
   const [config, setConfig] = useState<MatchConfig>(() => {
@@ -374,9 +375,9 @@ export function PlayView({
     setSavedMsg(true);
     onProgress?.(recordReplaySaved());
   };
-  return <>
+  return <div className="play-root">
     {!opponent && (
-      <section className="panel setup" style={{ display: 'grid', gap: '.65rem' }}>
+      <section className={replay && winner !== null ? 'panel setup' : 'panel setup setup-overlay'} style={{ display: 'grid', gap: '.65rem' }}>
         <div className="controls" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <div className="difficulty-pills" role="group" aria-label={t('选择难度', 'Difficulty')}>
             {DIFFICULTY_PRESETS.map(dp => {
@@ -445,8 +446,14 @@ export function PlayView({
     )}
     {replay && winner !== null ? <><button onClick={() => setReplay(false)}>{t('‹ 返回战果', '‹ Back to Report')}</button>
       <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={blueLabel ?? t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} topology={config.topology} replaySeed={config.seed} hazardMode={hazardMode} turnOrders={ordersLog.current} /></> :
-    <div className="game-layout"><section className="panel battle-panel">
-      <div className="battle-title"><span className="blue">{blueLabel ?? t('玩家指挥部', 'Player Command')}</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>
+    <div className="game-layout client-battle"><section className="panel battle-panel">
+      <div className="battle-stage"><SpaceCanvas key={round} {...cosmetics} snapshot={snapshot} preset={config.preset} topology={config.topology} turnMs={auto ? 1000 / speed : 300}
+        selected={selected} orders={orders} sendRatio={ratio} guideArrow={guideArrow} callout={callout} onSelect={winner === null ? select : undefined} onSend={send} />
+      <div className="battle-float-top">
+        <div className="battle-title"><span className="blue">{blueLabel ?? t('玩家指挥部', 'Player Command')}</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>
+        <div className="battle-float-metrics"><b className="blue">{snapshot.stats.p1Ships} {t('舰', 'Ships')} · +{snapshot.stats.p1Growth}</b><span className="mono">VS</span><b className="red">{snapshot.stats.p2Ships} {t('舰', 'Ships')} · +{snapshot.stats.p2Growth}</b></div>
+      </div>
+      <div className="battle-float-side">
       {opponent && initialPilotBot && (
         <div className="controls" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
           <span className="hint">
@@ -504,8 +511,7 @@ export function PlayView({
           <button type="button" onClick={() => onCompleteTutorial?.()}>{t('跳过引导', 'Skip')}</button>
         </div>
       )}
-      <div className="battle-stage"><SpaceCanvas key={round} {...cosmetics} snapshot={snapshot} preset={config.preset} topology={config.topology} turnMs={auto ? 1000 / speed : 300}
-        selected={selected} orders={orders} sendRatio={ratio} guideArrow={guideArrow} callout={callout} onSelect={winner === null ? select : undefined} onSend={send} />
+      </div>
       {winner !== null && showResult && <div className="result-overlay"><div className="panel"><p className="eyebrow">MISSION REPORT / T{snapshot.turn}</p><h2>{resultName(winner)}</h2>
         <div className="report-stats-grid">
           <div className="report-stat"><span>{t('⚡ 回合数', '⚡ Turns')}</span><b className="mono">T{snapshot.turn}</b></div>
@@ -525,12 +531,13 @@ export function PlayView({
           <button onClick={handleSaveReplay}>{savedMsg ? t('✓ 已保存录像', '✓ Saved Replay') : t(`💾 保存录像 (${replayKb} KB)`, `💾 Save Replay (${replayKb} KB)`)}</button>
           <button onClick={() => downloadReplayJson(currentReplay)}>{t('📤 导出 .json', '📤 Export .json')}</button>
         </div>}
-      </div></div>}</div>
-      <div className="transport controls battle-controls"><span className="ratio-label">{t('出兵比例', 'Send')}</span><div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>{ratios.map((r, i) => <button key={r} aria-pressed={ratio === r} onClick={() => setRatio(r)}>{r * 100}% <kbd>{i + 1}</kbd></button>)}</div>
+      </div></div>}
+      <div className="battle-float-dock"><div className="transport controls battle-controls"><span className="ratio-label">{t('出兵比例', 'Send')}</span><div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>{ratios.map((r, i) => <button key={r} aria-pressed={ratio === r} onClick={() => setRatio(r)}>{r * 100}% <kbd>{i + 1}</kbd></button>)}</div>
         <button className="primary" disabled={winner !== null} onClick={step}>{t('下一回合', 'Next Turn')} <kbd>Space</kbd></button>
         <button aria-pressed={auto} disabled={winner !== null} onClick={() => setAuto(a => !a)}>{auto ? t('Ⅱ 停止实时', 'Ⅱ Pause') : t('▶ 实时推进', '▶ Auto Play')}</button>
-        <label>{t('回合/秒', 'Turns/s')}<select value={speed} onChange={e => setSpeed(Number(e.target.value))}>{[0.8, 1.2, 2].map(v => <option key={v} value={v}>{v.toFixed(1)}</option>)}</select></label></div>
-    </section><aside className="panel readout"><p className="eyebrow">TACTICAL FEED / {t('战况', 'STATUS')}</p>
+        <label>{t('回合/秒', 'Turns/s')}<select value={speed} onChange={e => setSpeed(Number(e.target.value))}>{[0.8, 1.2, 2].map(v => <option key={v} value={v}>{v.toFixed(1)}</option>)}</select></label></div></div>
+      <button type="button" className="feed-toggle" aria-expanded={feedOpen} onClick={() => setFeedOpen(v => !v)}>{feedOpen ? t('✕ 收起', '✕ Hide') : t('📋 战况', '📋 Feed')}</button>
+      {feedOpen && <aside className="panel readout feed-drawer"><p className="eyebrow">TACTICAL FEED / {t('战况', 'STATUS')}</p>
       <div className="battle-metrics"><b className="blue">{snapshot.stats.p1Ships} {t('舰', 'Ships')} · +{snapshot.stats.p1Growth}</b><b className="red">{snapshot.stats.p2Ships} {t('舰', 'Ships')} · +{snapshot.stats.p2Growth}</b></div>
       <WinRateBar
         p1Label={t('玩家', 'Player')}
@@ -551,8 +558,10 @@ export function PlayView({
       </div>}
       {winner !== null && !showResult && <button onClick={() => setShowResult(true)}>{t('查看战果', 'View Report')}</button>}
       <ol className="ticker" aria-label={t('战况播报', 'Battle Ticker')}>{log.length ? log.map(e => <li key={e.id}>{e.text}</li>) : <li>{t('等待舰队指令。', 'Awaiting fleet orders.')}</li>}</ol>
-    </aside></div>}
-  </>;
+    </aside>}
+      </div>
+    </section></div>}
+  </div>;
 }
 
 export interface HallEntry { nickname: string; botId: string; turns: number; score: number }

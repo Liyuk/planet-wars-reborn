@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { exportUserToken, importUserToken, loadUserProfile, loginOrRegister, logoutUser, saveAuthProfile, type UserProfile } from './core/auth';
 import { getRankForXp, getRankTitle, loadProgression, mergeProgressionState, PLAYER_COLORS, recordSpectateMatch, THEMES, type AchievementDef, type ProgressionState, type ProgressionUpdateResult } from './core/progression';
+import { decodeChallengeHash, type CustomChallengeConfig } from './core/challenge';
+import { parseRoomHash } from './core/p2pRoom';
 import { decodeShareReplayHash, reconstructShareReplaySnapshots, type ShareReplayPayload } from './core/replay';
 import type { SpireTopology } from './core/roguelike';
 import type { TurnSnapshot } from './core/types';
@@ -9,7 +11,9 @@ import { useI18n } from './utils/i18n';
 import { loginAccount, registerAccount, restoreCloudProfile, saveCloudProfile } from './utils/workerApi';
 import { AchievementToast } from './components/AchievementToast';
 import { ArenaView } from './components/ArenaView';
+import { ChallengeView } from './components/ChallengeView';
 import { CoopView } from './components/CoopView';
+import { FriendRoomView } from './components/FriendRoomView';
 import { Modal } from './components/Modal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PlayView } from './components/PlayView';
@@ -17,6 +21,7 @@ import { ProgressionModal } from './components/ProgressionModal';
 import { Replay } from './components/Replay';
 import { RoguelikeView } from './components/RoguelikeView';
 import { SpectateView } from './components/SpectateView';
+import { TitleScreen } from './components/TitleScreen';
 import type { SpectateConfig } from './components/gameSetup';
 
 const WorkshopView = lazy(async () => {
@@ -45,6 +50,8 @@ const tabs = [
   // Group 2: Scripts & Arena
   { id: 'workshop', icon: '🛠️', title: '脚本工坊', label: 'SCRIPT WORKSHOP', detail: '调试可视化策略或编写无上限 JS 脚本，本地实时试跑并发布至云端。' },
   { id: 'star-arena', icon: '🏟️', title: '星海竞技场', label: 'STAR ARENA', detail: '一键匹配全服玩家与 AI Agent 实时对战，随时支持人工干预。' },
+  { id: 'friend-room', icon: '🔗', title: '好友房间', titleEn: 'Friend Room', label: 'FRIEND ROOM', detail: '创建 6 位房间码，通过 WebRTC 与好友锁步 1v1。' },
+  { id: 'challenge', icon: '🎯', title: '自定义挑战', titleEn: 'Custom Challenge', label: 'CHALLENGE', detail: '编辑挑战并分享 #challenge= 链接，打开即开战。' },
   { id: 'arena', icon: '▦', title: 'AI 评测室', label: 'AI BENCHMARK', detail: '在浏览器中运行循环赛，比较各位 AI 指挥官的 Elo 和对阵胜率。' },
   { id: 'spectate', icon: '◎', title: '赛博斗蛐蛐', label: 'AI VS AI', detail: '让两位 AI 指挥官实时同场较量，随时支持蓝方人工介入。' },
   // Group 3: Rankings & Profile
@@ -56,15 +63,31 @@ type Tab = typeof tabs[number]['id'];
 const NAV_GROUPS = [
   { id: 'quick', icon: '🚀', labelZh: '快速对战', labelEn: 'Quick Play', tabs: ['play', 'coop'] as readonly Tab[] },
   { id: 'roguelike', icon: '⚔️', labelZh: '星海肉鸽', labelEn: 'Cosmic Spire', tabs: ['roguelike'] as readonly Tab[] },
-  { id: 'arena-hub', icon: '🏟️', labelZh: '竞技场', labelEn: 'Arena', tabs: ['star-arena', 'spectate'] as readonly Tab[] },
+  { id: 'arena-hub', icon: '🏟️', labelZh: '竞技场', labelEn: 'Arena', tabs: ['star-arena', 'friend-room', 'challenge', 'spectate'] as readonly Tab[] },
   { id: 'ranks', icon: '🏆', labelZh: '榜单与档案', labelEn: 'Ranks & Profile', tabs: ['leaderboard', 'profile'] as readonly Tab[] },
   { id: 'lab', icon: '🧪', labelZh: '极客工坊', labelEn: 'Geek Lab', tabs: ['workshop', 'arena'] as readonly Tab[] },
 ] as const;
 
 const shortUid = (userId: string) => `#${userId.replace(/^usr_/, '').slice(0, 6)}`;
 const ONBOARDED_KEY = 'pw_onboarded_v1';
+const skipsTitle = (hash: string) =>
+  hash.startsWith('#replay=') || hash.startsWith('#challenge=') || hash.startsWith('#room=');
 
 const CHANGELOG_ENTRIES = [
+  {
+    version: 'v1.6.0',
+    date: '2026-12-19',
+    titleZh: '自定义挑战链接 · WebRTC 好友房间',
+    titleEn: 'Custom Challenge Links · WebRTC Friend Rooms',
+    itemsZh: [
+      '新增自定义挑战编辑器：可配置星图、地形、30 个对手 Bot、敌方兵力与可选 Act VII 法则，并复制 #challenge= 分享链接，打开即进入实时对战。',
+      '新增轻量 WebRTC 好友 1v1 房间：房主创建 6 位房间码，访客通过 #room= 链接加入，DataChannel 锁步结算回合。',
+    ],
+    itemsEn: [
+      'Added a custom challenge editor with map, terrain, all 30 bots, enemy setup, optional Act VII laws, and a shareable #challenge= link that launches straight into a live battle.',
+      'Added a lightweight WebRTC friend 1v1 room: hosts create a 6-character code, guests join via #room=, and turns resolve lockstep over a DataChannel.',
+    ],
+  },
   {
     version: 'v1.5.0',
     date: '2026-12-19',
@@ -178,7 +201,18 @@ export default function App() {
       ? 'Planet Wars Reborn — 2010 Google AI Challenge Remake'
       : 'Planet Wars Reborn — 2010 Google AI Challenge 重构版';
   }, [lang]);
-  const [tab, setTab] = useState<Tab>('play');
+  const [tab, setTab] = useState<Tab>(() => {
+    const hash = window.location.hash;
+    if (hash.startsWith('#challenge=')) return 'challenge';
+    if (hash.startsWith('#room=')) return 'friend-room';
+    return 'play';
+  });
+  const [showTitle, setShowTitle] = useState(() => !skipsTitle(window.location.hash));
+  const [challengeLaunch, setChallengeLaunch] = useState<CustomChallengeConfig | null>(() =>
+    window.location.hash.startsWith('#challenge=') ? decodeChallengeHash(window.location.hash) : null
+  );
+  const [roomLaunch, setRoomLaunch] = useState<string | null>(() => parseRoomHash(window.location.hash));
+  const [launchNonce, setLaunchNonce] = useState(0);
   const [modal, setModal] = useState<'login' | 'rules' | 'onboarding' | 'changelog' | null>(null);
   const [tutorialActive, setTutorialActive] = useState<boolean>(() => {
     try {
@@ -209,15 +243,29 @@ export default function App() {
   const lastCloudSyncRef = useRef(0);
 
   useEffect(() => {
-    const loadFromHash = () => {
-      const payload = decodeShareReplayHash(window.location.hash);
+    const loadFromHash = (fromEvent: boolean) => {
+      const hash = window.location.hash;
+      if (skipsTitle(hash)) setShowTitle(false);
+      if (hash.startsWith('#challenge=')) {
+        setShowTitle(false);
+        setTab('challenge');
+        setChallengeLaunch(decodeChallengeHash(hash));
+        if (fromEvent) setLaunchNonce((n) => n + 1);
+      } else if (hash.startsWith('#room=')) {
+        setShowTitle(false);
+        setTab('friend-room');
+        setRoomLaunch(parseRoomHash(hash));
+        if (fromEvent) setLaunchNonce((n) => n + 1);
+      }
+      const payload = decodeShareReplayHash(hash);
       if (!payload) return;
       const reconstructed = reconstructShareReplaySnapshots(payload);
       setSharedReplay({ payload, ...reconstructed });
     };
-    loadFromHash();
-    window.addEventListener('hashchange', loadFromHash);
-    return () => window.removeEventListener('hashchange', loadFromHash);
+    loadFromHash(false);
+    const onHash = () => loadFromHash(true);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
   const dismiss = useCallback(() => setToasts(queue => queue.slice(1)), []);
   const syncCloudSilent = useCallback((profile: UserProfile | null, nextState: ProgressionState) => {
@@ -238,7 +286,6 @@ export default function App() {
     setProgress(nextState);
     syncCloudSilent(user, nextState);
   }, [user, syncCloudSilent]);
-  const page = tabs.find(item => item.id === tab) ?? tabs[0];
   const tabText: Record<Tab, { title: string; detail: string }> = {
     play: {
       title: t('人机对战', 'Player vs AI'),
@@ -255,6 +302,14 @@ export default function App() {
     spectate: {
       title: t('赛博斗蛐蛐', 'AI vs AI Spectate'),
       detail: t('让两位 AI 指挥官同场较量，逐回合回放战术细节。', 'Pit two AI commanders against each other and inspect turn-by-turn tactical replays.'),
+    },
+    'friend-room': {
+      title: t('好友房间', 'Friend Room'),
+      detail: t('创建 6 位房间码，通过 WebRTC 与好友锁步 1v1。', 'Create a 6-character code and play lockstep 1v1 with a friend over WebRTC.'),
+    },
+    challenge: {
+      title: t('自定义挑战', 'Custom Challenge'),
+      detail: t('编辑挑战并分享 #challenge= 链接，打开即开战。', 'Build a challenge, share a #challenge= link, and open it to battle immediately.'),
     },
     workshop: {
       title: t('脚本工坊', 'Script Workshop'),
@@ -277,7 +332,6 @@ export default function App() {
       detail: t('全服 Top 100 PVE 战力榜与 PVP 脚本 Elo 排位榜。', 'Global Top 100 PvE combat power and PvP script Elo leaderboards.'),
     },
   };
-  const pageText = tabText[page.id];
   const rank = getRankForXp(progress.xp);
   const playerColorDef = PLAYER_COLORS[progress.playerColorId] ?? PLAYER_COLORS.cyan;
   const cosmetics = {
@@ -467,8 +521,19 @@ export default function App() {
     }
   }
   function activate(next: Tab) {
-    if (next === tab) return;
+    setShowTitle(false);
+    if (next === tab) {
+      soundEngine.playClick();
+      return;
+    }
     setSpectate(undefined); setTab(next); soundEngine.playClick();
+  }
+  function openGuide() {
+    setShowTitle(false);
+    setSpectate(undefined);
+    setTab('play');
+    setTutorialActive(true);
+    soundEngine.playClick();
   }
   function markOnboarded() {
     try {
@@ -484,60 +549,75 @@ export default function App() {
   function startFromOnboarding(nextTab: 'play' | 'roguelike' | 'spectate') {
     markOnboarded();
     setModal(null);
+    setShowTitle(false);
     setSpectate(undefined);
     setTab(nextTab);
     soundEngine.playClick();
   }
-  return <div className="app-root" style={themeVars}><header className="site-header"><div className="header-inner">
-    <div className="brand"><span className="brand-logo" aria-hidden="true">◈</span><div><h1>Planet Wars Reborn</h1><p>{t('· 2010 Google AI Challenge 重构版', '· 2010 Google AI Challenge Reborn')}</p></div></div>
-    <div className="header-actions controls">
-      <button className="lang-pill" type="button" onClick={toggleLang} aria-label={t('切换语言', 'Switch Language')} title={t('切换中英文', 'Toggle Chinese / English')}>
-        <span className={lang === 'zh' ? 'blue' : 'hint'}>中文</span> / <span className={lang === 'en' ? 'blue' : 'hint'}>EN</span>
-      </button>
-      <button className="login-pill" onClick={login}><span className="status-dot" />{user ? <>{user.nickname} <span className="uid-badge mono">{shortUid(user.userId)}</span></> : t('指挥官登录', 'Commander Login')}</button>
-      <button aria-pressed={muted} onClick={() => { soundEngine.setMuted(!muted); setMuted(!muted); if (muted) soundEngine.playClick(); }}>{muted ? t('音效：关', 'SFX: Off') : t('音效：开', 'SFX: On')}</button>
-      <button onClick={() => { setSpectate(undefined); setTab('play'); setTutorialActive(true); soundEngine.playClick(); }}>{t('新手引导', 'Guide')}</button><button onClick={() => setModal('rules')}>{t('规则', 'Rules')}</button><button onClick={() => setModal('changelog')}>{t('更新日志', 'Changelog')}</button></div>
-  </div></header>
-  <main className="shell">{(() => {
-    const activeGroup = NAV_GROUPS.find(g => g.tabs.includes(tab)) ?? NAV_GROUPS[0];
-    return (
-      <>
-        <nav className="nav-tabs" aria-label={t('游戏模式', 'Game Modes')}>
-          {NAV_GROUPS.map((g, idx) => (
-            <span key={g.id} style={{ display: 'inline-flex', alignItems: 'center' }}>
-              {idx === 4 && <span className="nav-divider" aria-hidden="true" />}
+  const activeGroup = NAV_GROUPS.find(g => g.tabs.includes(tab)) ?? NAV_GROUPS[0];
+  const toggleSfx = () => { soundEngine.setMuted(!muted); setMuted(!muted); if (muted) soundEngine.playClick(); };
+  return <div className="app-root" style={themeVars}>
+  {showTitle ? (
+    <TitleScreen
+      cosmetics={cosmetics}
+      rankTitle={getRankTitle(rank, lang)}
+      rankColor={rank.color}
+      xp={progress.xp}
+      muted={muted}
+      nickname={user?.nickname ?? null}
+      onNavigate={activate}
+      onToggleSfx={toggleSfx}
+      onToggleLang={toggleLang}
+      onLogin={login}
+    />
+  ) : (
+  <div className="client-stage">
+  <header className="client-hud">
+    <button className="hud-menu" type="button" onClick={() => { setShowTitle(true); soundEngine.playClick(); }}>{t('⌂ 主菜单', '⌂ Menu')}</button>
+    <nav className="hud-modes" aria-label={t('游戏模式', 'Game Modes')}>
+      {NAV_GROUPS.map(g => (
+        <button
+          key={g.id}
+          type="button"
+          aria-current={g.id === activeGroup.id ? 'page' : undefined}
+          onClick={() => activate(g.tabs[0])}
+        >
+          <span aria-hidden="true">{g.icon}</span> {t(g.labelZh, g.labelEn)}
+        </button>
+      ))}
+      {activeGroup.tabs.length > 1 && (
+        <span className="hud-subnav" role="tablist" aria-label={t('子模式', 'Sub-modes')}>
+          {activeGroup.tabs.map(subId => {
+            const info = tabs.find(x => x.id === subId)!;
+            return (
               <button
-                aria-current={g.id === activeGroup.id ? 'page' : undefined}
-                onClick={() => activate(g.tabs[0])}
+                key={subId}
+                type="button"
+                role="tab"
+                aria-selected={tab === subId}
+                className={tab === subId ? 'active' : undefined}
+                onClick={() => activate(subId)}
               >
-                <span aria-hidden="true">{g.icon}</span> {t(g.labelZh, g.labelEn)}
+                <span aria-hidden="true">{info.icon}</span> {tabText[subId].title}
               </button>
-            </span>
-          ))}
-        </nav>
-        {activeGroup.tabs.length > 1 && (
-          <div className="sub-nav-strip" role="tablist" aria-label={t('子模式', 'Sub-modes')}>
-            {activeGroup.tabs.map(subId => {
-              const info = tabs.find(x => x.id === subId)!;
-              return (
-                <button
-                  key={subId}
-                  role="tab"
-                  aria-selected={tab === subId}
-                  className={tab === subId ? 'active' : undefined}
-                  onClick={() => activate(subId)}
-                >
-                  <span aria-hidden="true">{info.icon}</span> {tabText[subId].title}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </>
-    );
-  })()}
-    <section className="page-heading"><div><p className="eyebrow">COMMAND CONSOLE / {page.label}</p><div className="heading-inline"><h2>{pageText.title}</h2><p>{pageText.detail}</p></div></div>
-      <button className="rank-chip" onClick={() => activate('profile')}><span style={{ color: rank.color }}>🎖️ {getRankTitle(rank, lang)}</span><b className="mono">{progress.xp} XP</b></button></section>
+            );
+          })}
+        </span>
+      )}
+    </nav>
+    <div className="hud-utils">
+      <button className="rank-chip" type="button" onClick={() => activate('profile')}><span style={{ color: rank.color }}>🎖️ {getRankTitle(rank, lang)}</span><b className="mono">{progress.xp} XP</b></button>
+      <button type="button" onClick={openGuide}>{t('新手引导', 'Guide')}</button>
+      <button type="button" onClick={() => setModal('rules')}>{t('规则', 'Rules')}</button>
+      <button type="button" onClick={() => setModal('changelog')}>{t('更新日志', 'Changelog')}</button>
+      <button type="button" aria-pressed={muted} onClick={toggleSfx}>{muted ? t('音效：关', 'SFX: Off') : t('音效：开', 'SFX: On')}</button>
+      <button className="lang-pill" type="button" onClick={toggleLang} aria-label={t('切换语言', 'Switch Language')} title={t('切换中英文', 'Toggle Chinese / English')}>
+        <span className={lang === 'zh' ? 'blue' : 'hint'}>中文</span>/<span className={lang === 'en' ? 'blue' : 'hint'}>EN</span>
+      </button>
+      <button className="login-pill" type="button" onClick={login}><span className="status-dot" />{user ? user.nickname : t('登录', 'Login')}</button>
+    </div>
+  </header>
+  <main className="shell client-shell">
     {tab === 'play' && (
       <PlayView
         cosmetics={cosmetics}
@@ -552,11 +632,14 @@ export default function App() {
     {tab === 'spectate' && <SpectateView initialConfig={spectate} cosmetics={cosmetics} onProgress={onProgress} />}
     {tab === 'workshop' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载脚本工坊…', 'Loading Script Workshop…')}</p>}><WorkshopView section="workshop" onNavigate={activate} user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
     {tab === 'star-arena' && <Suspense fallback={<p className="panel standby" role="status">{t('正在加载星海竞技场…', 'Loading Star Arena…')}</p>}><WorkshopView section="arena" onNavigate={activate} user={user} onLogin={login} onProgress={onProgress} cosmetics={cosmetics} /></Suspense>}
+    {tab === 'friend-room' && <FriendRoomView key={`room-${launchNonce}-${roomLaunch ?? ''}`} cosmetics={cosmetics} initialRoomCode={roomLaunch ?? undefined} />}
+    {tab === 'challenge' && <ChallengeView key={`challenge-${launchNonce}`} cosmetics={cosmetics} initialChallenge={challengeLaunch ?? undefined} />}
     {tab === 'arena' && <ArenaView onProgress={onProgress} onSpectate={config => { onProgress(recordSpectateMatch()); setSpectate(config); setTab('spectate'); }} />}
     {tab === 'profile' && <ProgressionModal asPage mode="profile" state={progress} onEquip={onEquip} />}
     {tab === 'leaderboard' && <ProgressionModal asPage mode="leaderboard" state={progress} onEquip={onEquip} />}
-    <footer><span>© 2026 <a href="https://github.com/Liyuk/planet-wars-reborn" target="_blank" rel="noopener noreferrer">Liyuk</a> · PLANET WARS REBORN</span><span>2010 GOOGLE AI CHALLENGE: PLANET WARS</span></footer>
   </main>
+  </div>
+  )}
   {modal === 'login' && <Modal title={user ? t('指挥官档案', 'Commander Profile') : t('指挥官登录', 'Commander Login')} onClose={() => setModal(null)}>
     {user && <div className="identity-strip">
       <span className="identity-chip">

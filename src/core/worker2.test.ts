@@ -1352,4 +1352,83 @@ describe('worker hardening', () => {
     );
     expect(unknownRes.status).toBe(401);
   });
+
+  it('stores WebRTC room offers in KV and accepts a single answer', async () => {
+    const kvStore = new Map<string, string>();
+    const env = {
+      PLANET_WARS_KV: {
+        async get(key: string, type?: string) {
+          const val = kvStore.get(key) ?? null;
+          if (val === null) return null;
+          return type === 'json' ? JSON.parse(val) : val;
+        },
+        async put(key: string, value: string) {
+          kvStore.set(key, value);
+        },
+      },
+    } as unknown as Parameters<typeof workerHandler.fetch>[1];
+    const offer = { type: 'offer', sdp: 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n' };
+    const created = await workerHandler.fetch(
+      new Request('https://example.com/api/room', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://localhost:5173',
+          'CF-Connecting-IP': '203.0.113.40',
+        },
+        body: JSON.stringify({
+          offer,
+          mapConfig: { preset: 'random', seed: 2010, hazardMode: 'fog' },
+          hostName: 'Host',
+        }),
+      }),
+      env
+    );
+    expect(created.status).toBe(201);
+    const { code } = await created.json() as { code: string };
+    expect(code).toMatch(/^[A-Z0-9]{6}$/);
+
+    const lookup = await workerHandler.fetch(new Request(`https://example.com/api/room/${code}`), env);
+    expect(lookup.status).toBe(200);
+    expect(lookup.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    const room = await lookup.json() as { offer: { sdp: string }; mapConfig: { seed: number }; hostName: string };
+    expect(room.offer.sdp).toContain('v=0');
+    expect(room.mapConfig.seed).toBe(2010);
+    expect(room.hostName).toBe('Host');
+
+    const answered = await workerHandler.fetch(
+      new Request(`https://example.com/api/room/${code}/answer`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://localhost:5173',
+          'CF-Connecting-IP': '203.0.113.41',
+        },
+        body: JSON.stringify({
+          answer: { type: 'answer', sdp: 'v=0\r\no=- 2 1 IN IP4 127.0.0.1\r\n' },
+          guestName: 'Guest',
+        }),
+      }),
+      env
+    );
+    expect(answered.status).toBe(200);
+    const again = await workerHandler.fetch(
+      new Request(`https://example.com/api/room/${code}/answer`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'http://localhost:5173',
+          'CF-Connecting-IP': '203.0.113.77',
+        },
+        body: JSON.stringify({
+          answer: { type: 'answer', sdp: 'v=0\r\no=- 3 1 IN IP4 127.0.0.1\r\n' },
+          guestName: 'Other',
+        }),
+      }),
+      env
+    );
+    expect(again.status).toBe(409);
+    const missing = await workerHandler.fetch(new Request('https://example.com/api/room/ZZZZZZ'), env);
+    expect(missing.status).toBe(404);
+  });
 });

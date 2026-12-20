@@ -170,6 +170,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   const [unlockedNgPlus, setUnlockedNgPlus] = useState(() => loadProgression().highestNgPlus ?? 0);
   const [selectedNgPlus, setSelectedNgPlus] = useState(() => run.ngPlus ?? 0);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [showAtlas, setShowAtlas] = useState(false);
+  const [feedOpen, setFeedOpen] = useState(false);
 
   const formatNgPlusTooltip = (n: number): string => {
     if (n <= 0) {
@@ -639,9 +641,9 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   }, []);
 
   return (
-    <>
+    <div className="play-root">
       {/* Mode Toggle + Spire Progress / Daily Banner */}
-      <section className="panel setup">
+      <section className="panel setup setup-overlay">
         <div className="roguelike-header">
           <div className="segmented" role="group" aria-label={t('肉鸽模式切换', 'Roguelike Mode')}>
             <button aria-pressed={mode === 'spire'} onClick={() => switchMode('spire')}>
@@ -683,6 +685,12 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                     </select>
                   </label>
                 )}
+                <button type="button" aria-expanded={showAtlas} onClick={() => setShowAtlas(v => !v)}>
+                  {showAtlas
+                    ? t('▲ 收起星图', '▲ Hide Map')
+                    : t(`🗺️ F${run.currentStage}/${SPIRE_STAGES.length} 星图`, `🗺️ F${run.currentStage}/${SPIRE_STAGES.length} Map`)}
+                </button>
+                <span className="mono hint">{t(`遗物 ${ownedRelicEntries.length}`, `Relics ${ownedRelicEntries.length}`)}</span>
                 <button type="button" onClick={() => setGuideOpen(true)}>
                   {t('📖 玩法与 API 百科', '📖 Rules & API Guide')}
                 </button>
@@ -692,7 +700,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
           </div>
         </div>
 
-        {mode === 'spire' ? (
+        {mode === 'spire' && showAtlas && (
+          <div className="atlas-drawer">
           <div className="spire-bar">
             <div className="spire-acts" aria-label={t('35层爬塔星图', '35-Floor Spire Map')}>
               {acts.map((actGroup) => {
@@ -789,7 +798,9 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               </div>
             )}
           </div>
-        ) : (
+          </div>
+        )}
+        {mode === 'daily' && (
           <div className="daily-banner">
             <span className="relic-pill" style={{ borderColor: '#38bdf8', color: '#38bdf8' }}>
               📅 {daily.dateKey} · Seed #{daily.seed}
@@ -805,8 +816,9 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
       </section>
 
       {/* Main Battle Layout */}
-      <div className="game-layout">
+      <div className="game-layout client-battle">
         <section className="panel battle-panel">
+          <div className="battle-float-top">
           <div className="battle-title">
             <span className="blue">{t('玩家指挥部', 'Player Command')}</span>
             <b className="mono">
@@ -816,7 +828,14 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               {botInfo.name} (T{botInfo.level})
             </span>
           </div>
+          <div className="battle-float-metrics">
+            <b className="blue">{snapshot.stats.p1Ships} {t('舰', 'Ships')} · +{snapshot.stats.p1Growth}</b>
+            <span className="mono">VS</span>
+            <b className="red">{snapshot.stats.p2Ships} {t('舰', 'Ships')} · +{snapshot.stats.p2Growth}</b>
+          </div>
+          </div>
 
+          <div className="battle-float-side">
           {mode === 'spire' && (
             <div className="spire-lore-strip" aria-label={t('星图档案与战术提示', 'Sector Lore & Tactical Tip')}>
               <span className="spire-lore-text">📜 {lang === 'en' ? stageDef.loreEn : stageDef.lore}</span>
@@ -946,6 +965,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               </div>
             );
           })()}
+          </div>
 
           <div className="battle-stage">
             <SpaceCanvas
@@ -1044,7 +1064,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
             )}
           </div>
 
-          {/* Transport + Commander Skill Bar */}
+          <div className="battle-float-dock">
           <div className="transport controls battle-controls">
             <span className="ratio-label">{t('出兵比例', 'Send')}</span>
             <div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>
@@ -1107,9 +1127,11 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               })}
             </div>
           </div>
-        </section>
-
-        <aside className="panel readout">
+          </div>
+          <button type="button" className="feed-toggle" aria-expanded={feedOpen} onClick={() => setFeedOpen(v => !v)}>
+            {feedOpen ? t('✕ 收起', '✕ Hide') : t('📋 战况', '📋 Feed')}
+          </button>
+          {feedOpen && <aside className="panel readout feed-drawer">
           <p className="eyebrow">TACTICAL FEED / {t('战况', 'STATUS')}</p>
           <div className="battle-metrics">
             <b className="blue">
@@ -1142,7 +1164,8 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
           <ol className="ticker" aria-label={t('战况与奇观事件', 'Battle & Wonder Events')}>
             {log.length ? log.map((e) => <li key={e.id}>{e.text}</li>) : <li>{t('等待舰队指令。', 'Awaiting fleet orders.')}</li>}
           </ol>
-        </aside>
+        </aside>}
+        </section>
       </div>
 
       {/* Relic Draft Modal */}
@@ -1276,6 +1299,6 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }

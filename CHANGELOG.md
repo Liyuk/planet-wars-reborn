@@ -2,6 +2,26 @@
 
 All notable changes to **Planet Wars Reborn** are documented in this file.
 
+## [v2.0.0] - 2026-12-19
+
+### Added
+- **Phase A — Fullscreen Client-Grade Game Shell (`TitleScreen.tsx`, `App.tsx`, `PlayView.tsx`, `RoguelikeView.tsx`)**:
+  - Locked `100vw × 100vh` client game viewport with webpage `<header>` / `.page-heading` / `<footer>` chrome removed from active play and title screen.
+  - **Live Animated Title Screen**: Full-viewport live AI vs AI background battle (`sol-champion` vs `deepseek-blitz`), centered sci-fi title with 3 primary CTAs (`Cosmic Spire · 35F`, `Quick Play · 1v1 / 2v2`, `Arena & Friends`), corner Rank/XP chip, and compact utility shortcuts.
+  - **Floating Battle HUD**: Ultra-slim ~44px top HUD bar (`⌂ Menu`, compact mode pills, utility actions), floating top-center battle metrics/turn strip, bottom-center send/skill dock, and collapsible Tactical Feed drawer (`📋 战况 / Feed`, default collapsed) so 85–90% of the viewport is star map.
+- **Phase B — Three.js 3D Galactic Star Map & `3D / 2D` Toggle (`SpaceCanvas3D.tsx`, `SpaceCanvas.tsx`, `MapToolbar.tsx`)**:
+  - Code-split lazy-loaded Three.js WebGL renderer (`pw_render_mode_v1`, default `3d` with automatic fallback to `2d` on WebGL failure).
+  - Tactical ~32° tilted `PerspectiveCamera` with dynamic map-bounds auto-fit (supporting 36–52 planet Mega-Galaxy maps), rotating lit 3D planet spheres, orbital growth/selection/wonder rings, parabolic-arc fleets, black-hole accretion disk, hyperspace beams, asteroid belt torus, fog-of-war shroud & jamming clouds, planet heatmap rings, crisp screen-projected HTML ship labels, raycast click/drag-to-send preview arcs, and 3D-to-screen box selection.
+- **Phase C — Custom Challenge Editor (`#challenge=`) & WebRTC P2P 1v1 Friend Room (`challenge.ts`, `ChallengeView.tsx`, `p2pRoom.ts`, `FriendRoomView.tsx`, `worker/src/index.ts`)**:
+  - Visual builder for shareable `#challenge=` challenges (Map Preset, Seed, Terrain, 30 Opponent Bots, Enemy Starting Ships, Extra Colonies, Max Turns, optional Act VII laws, Title & Note) that auto-launch into a live battle when opened.
+  - Lightweight WebRTC P2P 1v1 Friend Room using Cloudflare Worker KV signaling (`POST /api/room`, `GET /api/room/:code`, `POST /api/room/:code/answer`, 600s TTL), native `RTCPeerConnection` + `RTCDataChannel` lockstep turn sync, `#room=<CODE>` auto-join links, disconnect/error handling, rematch, and clean Leave Room teardown.
+
+### Fixed (Gemini Hydrogen Medium Review)
+- `SpaceCanvas3D.tsx`: Immediate scene sync on non-snapshot prop changes (`selected`, `orders`, `guideArrow`, `planetHeatmap`, `wonders`, cosmetics), fixed inverted/unclamped 3D panning, added pointercancel safety, ground-plane drag preview arcs, fog-of-war tooltip masking, and dynamic map-bounds camera distance.
+- `FriendRoomView.tsx`: Proper polling interval & `RTCPeerConnection`/`RTCDataChannel` cleanup on unmount/retry/leave, `onconnectionstatechange`/`onerror` handling, runtime tuple validation in `fromTuples()`, and post-match Leave Room button.
+- `src/index.css`: Repositioned `.client-battle .camera-reset` and `.canvas-tag` so controls are never obscured by `.battle-float-dock` or `.setup-overlay`.
+- `TitleScreen.tsx` & `ChallengeView.tsx`: Direct `2D / 3D` toggle on the Title Screen; `NaN` guards on numeric inputs, black-hole route blocking in `send()`, and global `keydown` guards against open dialogs.
+
 ## [v1.6.0] - 2026-12-19
 
 ### Added

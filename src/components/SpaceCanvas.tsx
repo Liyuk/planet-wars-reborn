@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { planetDistance } from '../core/engine';
 import { THEMES, type FleetSkinId, type PlanetSkinId, type ThemeId } from '../core/progression';
 import { FOG_JAMMING_CLOSE_RANGE, getSpireRouteInfo, isFleetVisibleToPlayer, SUPERNOVA_COUNTDOWN, type PlanetWonder, type SpireTopology } from '../core/roguelike';
@@ -7,6 +7,7 @@ import type { Fleet, GameState, Order, Planet, TurnSnapshot } from '../core/type
 import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
 import type { Preset } from './gameSetup';
+import { MapToolbar, type RenderMode } from './MapToolbar';
 
 interface Props {
   snapshot: TurnSnapshot;
@@ -31,6 +32,68 @@ interface Props {
   callout?: { id: number; text: string; tone?: 'blue' | 'gold' | 'red' } | null;
   onSelect?: (ids: number[], additive: boolean) => void;
   onSend?: (sources: readonly number[], target: number, ratio: number) => void;
+}
+
+export type SpaceCanvasProps = Props;
+
+type RenderToggle = {
+  renderMode?: RenderMode;
+  onToggleRenderMode?: () => void;
+};
+
+const RENDER_MODE_KEY = 'pw_render_mode_v1';
+const SpaceCanvas3D = lazy(() => import('./SpaceCanvas3D'));
+
+function readRenderMode(): RenderMode {
+  try {
+    const saved = localStorage.getItem(RENDER_MODE_KEY);
+    if (saved === '2d' || saved === '3d') return saved;
+  } catch {
+    // Storage unavailable — keep the 3D default.
+  }
+  return '3d';
+}
+
+function writeRenderMode(mode: RenderMode) {
+  try {
+    localStorage.setItem(RENDER_MODE_KEY, mode);
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+class Canvas3DBoundary extends Component<{ onError: () => void; children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+  componentDidCatch(): void {
+    this.props.onError();
+  }
+  render() {
+    return this.state.hasError ? null : this.props.children;
+  }
+}
+
+function GalacticLoading({ onToggle }: { onToggle: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="space-canvas" aria-busy="true">
+      <div className="canvas-tag"><span className="status-dot" /> {t('三维银河星图', 'Galactic Star Map')}</div>
+      <p className="canvas-error">{t('正在加载三维星图…', 'Loading 3D star map…')}</p>
+      <MapToolbar
+        zoom={1}
+        isPanned={false}
+        panMode={false}
+        renderMode="3d"
+        onZoomIn={() => {}} 
+        onZoomOut={() => {}} 
+        onReset={() => {}} 
+        onTogglePan={() => {}} 
+        onToggleRenderMode={onToggle}
+      />
+    </div>
+  );
 }
 interface Particle { sprite: Sprite; life: number; ttl: number; vx: number; vy: number; ring: boolean }
 interface Flight {
@@ -735,7 +798,7 @@ function bakeSectorBackdrop(vista: ResolvedBackdropId, preset: Preset | undefine
   return Texture.from(canvas);
 }
 
-export function SpaceCanvas(props: Props) {
+function SpaceCanvas2D(props: Props & RenderToggle) {
   const { lang, t } = useI18n();
   const langRef = useRef(lang);
   const latest = useRef(props);
@@ -1883,49 +1946,17 @@ export function SpaceCanvas(props: Props) {
         {props.callout.text}
       </div>
     )}
-    <div style={{
-      position: 'absolute', top: 10, right: 10, zIndex: 2,
-      display: 'flex', alignItems: 'center', gap: 4, padding: '3px 6px',
-      borderRadius: 999, background: 'rgba(12, 20, 36, 0.88)',
-      border: '1px solid rgba(148, 163, 184, 0.28)', backdropFilter: 'blur(8px)',
-      boxShadow: '0 4px 12px rgba(2, 6, 23, 0.45)',
-      font: '12px/1 system-ui, sans-serif', color: '#cbd5e1',
-    }}>
-      <button type="button" aria-label={t('缩小星图', 'Zoom out')} title={t('缩小 (-0.25x)', 'Zoom out (-0.25x)')} disabled={zoom <= 0.651}
-        onClick={handleZoomOut}
-        style={{
-          minWidth: 26, height: 24, padding: '0 6px', borderRadius: 999, border: 'none',
-          background: 'transparent', color: zoom <= 0.651 ? '#475569' : '#e2e8f0',
-          cursor: zoom <= 0.651 ? 'default' : 'pointer', fontSize: 15, fontWeight: 700,
-        }}>−</button>
-      <span style={{ minWidth: 34, textAlign: 'center', fontVariantNumeric: 'tabular-nums', fontSize: 11, color: '#94a3b8' }}>
-        {Math.round(zoom * 100)}%
-      </span>
-      <button type="button" aria-label={t('放大星图', 'Zoom in')} title={t('放大 (+0.25x)', 'Zoom in (+0.25x)')} disabled={zoom >= 2.499}
-        onClick={handleZoomIn}
-        style={{
-          minWidth: 26, height: 24, padding: '0 6px', borderRadius: 999, border: 'none',
-          background: 'transparent', color: zoom >= 2.499 ? '#475569' : '#e2e8f0',
-          cursor: zoom >= 2.499 ? 'default' : 'pointer', fontSize: 15, fontWeight: 700,
-        }}>+</button>
-      {(Math.abs(zoom - 1) > 0.001 || isPanned) && <button type="button" aria-label={t('重置视角', 'Reset camera')} title={t('重置缩放与位置', 'Reset zoom & pan')}
-        onClick={handleResetCamera}
-        style={{
-          minWidth: 24, height: 24, padding: '0 5px', borderRadius: 999,
-          border: '1px solid rgba(148, 163, 184, 0.25)', background: 'rgba(30, 41, 59, 0.7)',
-          color: '#38bdf8', cursor: 'pointer', fontSize: 13, lineHeight: 1,
-        }}>⌖</button>}
-      <button type="button" aria-pressed={panMode}
-        title={panMode ? t('当前：拖拽空白处平移星图（点击切换为框选）', 'Current: Drag empty space to pan (click to switch to Box Select)') : t('当前：拖拽空白处框选星球（点击切换为拖图）', 'Current: Drag empty space to box-select (click to switch to Pan Map)')}
-        onClick={handleTogglePanMode}
-        style={{
-          height: 24, padding: '0 8px', borderRadius: 999,
-          border: panMode ? '1px solid rgba(56, 189, 248, 0.65)' : '1px solid rgba(148, 163, 184, 0.22)',
-          background: panMode ? 'rgba(14, 116, 144, 0.35)' : 'rgba(30, 41, 59, 0.55)',
-          color: panMode ? '#7dd3fc' : '#cbd5e1',
-          cursor: 'pointer', fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap',
-        }}>{panMode ? t('✋ 拖图', '✋ Pan Map') : t('🖱️ 框选', '🖱️ Box Select')}</button>
-    </div>
+    <MapToolbar
+      zoom={zoom}
+      isPanned={isPanned}
+      panMode={panMode}
+      renderMode={props.renderMode ?? '2d'}
+      onZoomIn={handleZoomIn}
+      onZoomOut={handleZoomOut}
+      onReset={handleResetCamera}
+      onTogglePan={handleTogglePanMode}
+      onToggleRenderMode={props.onToggleRenderMode}
+    />
     {props.onSend && <div style={{ position: 'absolute', left: 8, bottom: 8, maxWidth: 'calc(100% - 16px)',
       boxSizing: 'border-box', padding: '4px 8px', background: '#091323e8', border: '1px solid #55718a88',
       borderRadius: 6, color: '#c6d9eb', font: '11px/1.45 system-ui, sans-serif', pointerEvents: 'none' }}>
@@ -1936,4 +1967,30 @@ export function SpaceCanvas(props: Props) {
       {t(`星球 #${hovered.id}`, `Planet #${hovered.id}`)} · {hoveredOwner}<br />{hovered.ships} {t('舰', 'Ships')} · {t('产能', 'Growth')} +{hovered.growthRate}
     </div>}
   </div>;
+}
+
+export function SpaceCanvas(props: Props) {
+  const [renderMode, setRenderMode] = useState<RenderMode>(readRenderMode);
+  const toggleRenderMode = useCallback(() => {
+    setRenderMode((prev) => {
+      const next: RenderMode = prev === '3d' ? '2d' : '3d';
+      writeRenderMode(next);
+      return next;
+    });
+  }, []);
+  const fallbackTo2D = useCallback(() => {
+    writeRenderMode('2d');
+    setRenderMode('2d');
+  }, []);
+
+  if (renderMode === '2d') {
+    return <SpaceCanvas2D {...props} renderMode="2d" onToggleRenderMode={toggleRenderMode} />;
+  }
+  return (
+    <Canvas3DBoundary onError={fallbackTo2D}>
+      <Suspense fallback={<GalacticLoading onToggle={toggleRenderMode} />}>
+        <SpaceCanvas3D {...props} renderMode="3d" onToggleRenderMode={toggleRenderMode} onWebGLError={fallbackTo2D} />
+      </Suspense>
+    </Canvas3DBoundary>
+  );
 }

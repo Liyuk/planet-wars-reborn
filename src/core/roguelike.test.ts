@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_BOTS } from './bots';
+import {
+  buildChallengeBattleState,
+  decodeChallengeHash,
+  encodeChallengeHash,
+  normalizeChallengeConfig,
+  type CustomChallengeConfig,
+} from './challenge';
 import { strategistBot } from './bots/strategist';
 import { enforceStrategyBudget, normalizeStrategyConfig, STRATEGY_BUDGET, STRATEGY_WEIGHT_KEYS } from './customBot';
 import { createSnapshot, DEFAULT_MAX_TURNS, planetDistance } from './engine';
@@ -1056,5 +1063,71 @@ describe('roguelike core', () => {
       expect(sharedNeutral).toBeTruthy();
       expect(boss8.game.planets[sharedNeutral!.id].ships).toBeGreaterThan(sharedNeutral!.ships);
     });
+  });
+});
+
+describe('custom challenge hash', () => {
+  const sample = (): CustomChallengeConfig =>
+    normalizeChallengeConfig({
+      v: 1,
+      title: '星门试炼',
+      note: '抢下赏金星再撤退',
+      preset: 'twin-bridges',
+      seed: 424242,
+      hazardMode: 'asteroid',
+      botId: 'sol-champion',
+      enemyStartingShips: 180,
+      enemyExtraColonies: 2,
+      maxTurns: 160,
+      bountyPlanets: 2,
+      maxOrdersPerTurn: 4,
+      planetShipCap: 180,
+      solarFlarePeriod: 12,
+    });
+
+  it('round-trips UTF-8 challenge configs through #challenge= base64url', () => {
+    const cfg = sample();
+    const hash = encodeChallengeHash(cfg);
+    expect(hash.startsWith('#challenge=')).toBe(true);
+    expect(hash.slice('#challenge='.length)).not.toMatch(/[+/=]/);
+    expect(decodeChallengeHash(hash)).toEqual(cfg);
+    expect(decodeChallengeHash(`https://play.example/app${hash}`)).toEqual(cfg);
+    expect(encodeChallengeHash(decodeChallengeHash(hash)!)).toBe(hash);
+  });
+
+  function pack(payload: unknown): string {
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return `#challenge=${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')}`;
+  }
+
+  it('rejects invalid, truncated, and out-of-bounds challenge payloads', () => {
+    expect(decodeChallengeHash('')).toBeNull();
+    expect(decodeChallengeHash('#challenge=')).toBeNull();
+    expect(decodeChallengeHash('#challenge=@@@')).toBeNull();
+    expect(decodeChallengeHash('#challenge=not-json')).toBeNull();
+    expect(decodeChallengeHash('#room=ABC123')).toBeNull();
+    expect(decodeChallengeHash(pack({ ...sample(), v: 2 }))).toBeNull();
+    expect(decodeChallengeHash(pack({ ...sample(), enemyStartingShips: 10 }))).toBeNull();
+    expect(decodeChallengeHash(pack({ ...sample(), botId: 'not-a-bot' }))).toBeNull();
+    expect(decodeChallengeHash(pack({ ...sample(), preset: 'missing-map' }))).toBeNull();
+    expect(decodeChallengeHash(pack({ ...sample(), maxOrdersPerTurn: 2 }))).toBeNull();
+    expect(decodeChallengeHash(pack({ ...sample(), solarFlarePeriod: 7 }))).toBeNull();
+    expect(decodeChallengeHash('#challenge=eyJ2IjoxfQ')).toBeNull();
+  });
+
+  it('builds a battle state from map generation, enemy setup, and Act VII laws', () => {
+    const battle = buildChallengeBattleState(sample());
+    expect(battle.game.maxTurns).toBe(160);
+    expect(battle.botId).toBe('sol-champion');
+    expect(battle.game.planets.some((planet) => planet.owner === 2 && planet.ships === 180)).toBe(true);
+    expect(battle.game.planets.filter((planet) => planet.owner === 2).length).toBeGreaterThanOrEqual(3);
+    expect(battle.topology?.asteroidBelt).toBeTruthy();
+    expect(battle.bountyPlanetIds?.length).toBe(2);
+    expect(battle.maxOrdersPerTurn).toBe(4);
+    expect(battle.planetShipCap).toBe(180);
+    expect(battle.solarFlarePeriod).toBe(12);
+    expect(ALL_BOTS.some((bot) => bot.info.id === battle.botId)).toBe(true);
   });
 });
