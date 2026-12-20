@@ -1686,6 +1686,11 @@ footer a:hover {
   font-size: 0.78rem;
 }
 
+.skill-btn-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
 .skill-btn {
   display: inline-flex;
   align-items: center;
@@ -1696,6 +1701,79 @@ footer a:hover {
 .skill-meta {
   color: var(--cyan);
   font-size: 0.75rem;
+}
+
+.skill-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%) translateY(4px);
+  z-index: 40;
+  display: grid;
+  gap: 3px;
+  width: max-content;
+  max-width: 260px;
+  padding: 8px 11px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: var(--radius-sm);
+  background: rgba(8, 14, 28, 0.96);
+  box-shadow: var(--elev-3);
+  color: var(--text);
+  font-size: 0.74rem;
+  line-height: 1.45;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
+}
+
+.skill-tooltip small {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+}
+
+.skill-btn-wrap:hover .skill-tooltip,
+.skill-btn-wrap:focus-within .skill-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+.skill-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  animation: skill-radial-pulse 900ms ease-out forwards;
+}
+
+.skill-flash.warp-surge {
+  background: radial-gradient(circle at center, rgba(56, 189, 248, 0.28) 0%, rgba(56, 189, 248, 0.08) 45%, transparent 75%);
+}
+
+.skill-flash.emp-freeze {
+  background: radial-gradient(circle at center, rgba(168, 85, 247, 0.28) 0%, rgba(168, 85, 247, 0.08) 45%, transparent 75%);
+}
+
+.skill-flash.mobilize {
+  background: radial-gradient(circle at center, rgba(34, 197, 94, 0.28) 0%, rgba(34, 197, 94, 0.08) 45%, transparent 75%);
+}
+
+@keyframes skill-radial-pulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.06);
+  }
 }
 
 .nav-divider {

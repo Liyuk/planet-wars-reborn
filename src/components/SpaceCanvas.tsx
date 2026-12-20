@@ -30,6 +30,7 @@ interface Props {
   sendRatio?: number;
   guideArrow?: { fromId: number; toId: number } | null;
   callout?: { id: number; text: string; tone?: 'blue' | 'gold' | 'red' } | null;
+  skillEffect?: { id: number; type: 'warp-surge' | 'emp-freeze' | 'mobilize'; targets: Array<{ x: number; y: number; z?: number }> } | null;
   onSelect?: (ids: number[], additive: boolean) => void;
   onSend?: (sources: readonly number[], target: number, ratio: number) => void;
 }
@@ -1015,7 +1016,7 @@ function SpaceCanvas2D(props: Props & RenderToggle) {
       const badgeText = new Text({ style: { fontFamily: uiFont, fontSize: 12, fontWeight: 'bold', fill: 0xf3faff } });
       badgeText.anchor.set(0.5); badgeText.y = -13;
       badge.addChild(badgeBg, badgeText); hud.addChild(badge); badge.visible = false;
-      let elapsed = 0, sparkTime = 0, shake = 0;
+      let elapsed = 0, sparkTime = 0, shake = 0, lastSkillEffectId = 0;
       let width = 1, height = 1, fit = 1;
       let centerX = 15, centerY = 15, worldW = 33, worldH = 33;
       let lastBoundsKey = '';
@@ -1447,6 +1448,26 @@ function SpaceCanvas2D(props: Props & RenderToggle) {
       }
 
       function rebuild(p: Props) {
+        if (p.skillEffect && p.skillEffect.id !== lastSkillEffectId) {
+          lastSkillEffectId = p.skillEffect.id;
+          const skColor =
+            p.skillEffect.type === 'warp-surge'
+              ? 0x38bdf8
+              : p.skillEffect.type === 'emp-freeze'
+                ? 0xa855f7
+                : 0x22c55e;
+          if (p.skillEffect.type === 'emp-freeze') {
+            shake = Math.max(shake, 2.5);
+          }
+          for (const target of p.skillEffect.targets) {
+            emit(target.x, target.y, 0, 0, skColor, 620, true);
+            for (let i = 0; i < 14; i++) {
+              const a = (i / 14) * Math.PI * 2 + Math.random() * 0.25;
+              const spd = 0.003 + Math.random() * 0.005;
+              emit(target.x, target.y, Math.cos(a) * spd, Math.sin(a) * spd, skColor, 480);
+            }
+          }
+        }
         const { snapshot, themeId, fleetSkinId, planetSkinId = 'terrestrial', preset, seed, playerColor, backdropId, slotOwners, fleetSlots,
           selected = emptySelection, orders: queued = emptyOrders, wonders = emptyWonders, topology, planetHeatmap, sendRatio = 0.5 } = p;
         const canSend = !!p.onSend;

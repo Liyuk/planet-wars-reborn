@@ -48,6 +48,7 @@ import {
 } from '../core/roguelike';
 import type { Fleet, Order, Planet, TurnSnapshot } from '../core/types';
 import { useI18n } from '../utils/i18n';
+import { soundEngine } from '../utils/sound';
 import { MapToolbar, type RenderMode } from './MapToolbar';
 import type { SpaceCanvasProps } from './SpaceCanvas';
 
@@ -1055,7 +1056,7 @@ export default function SpaceCanvas3D(props: Props) {
       maxScale: number;
     }
     const shockwavePool: ShockwaveRing[] = [];
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 48; i++) {
       const mat = new MeshBasicMaterial({
         color: 0xfbbf24,
         transparent: true,
@@ -1070,11 +1071,20 @@ export default function SpaceCanvas3D(props: Props) {
       shockwavePool.push({ mesh, mat, life: 0, ttl: 520, maxScale: 2 });
     }
     let shockwaveCursor = 0;
-    const spawnShockwave = (x: number, y: number, z: number, color: number, destroyed: number) => {
+    const spawnShockwave = (
+      x: number,
+      y: number,
+      z: number,
+      color: number,
+      destroyed: number,
+      maxScaleOverride?: number,
+      ttlOverride?: number
+    ) => {
       const ring = shockwavePool[shockwaveCursor];
       shockwaveCursor = (shockwaveCursor + 1) % shockwavePool.length;
-      ring.life = ring.ttl = 520;
-      ring.maxScale = 1.6 + Math.min(2.2, destroyed * 0.04);
+      const ttl = ttlOverride ?? 520;
+      ring.life = ring.ttl = ttl;
+      ring.maxScale = maxScaleOverride ?? (1.6 + Math.min(2.2, destroyed * 0.04));
       ring.mat.color.setHex(color);
       ring.mat.opacity = 0.9;
       ring.mesh.position.set(x, y, z);
@@ -1082,8 +1092,65 @@ export default function SpaceCanvas3D(props: Props) {
       ring.mesh.visible = true;
     };
 
+    // Pooled 3D spark particles (zero per-frame allocations)
+    interface SparkParticle {
+      mesh: Mesh;
+      mat: MeshBasicMaterial;
+      vx: number;
+      vy: number;
+      vz: number;
+      life: number;
+      ttl: number;
+      baseScale: number;
+    }
+    const sparkPool: SparkParticle[] = [];
+    for (let i = 0; i < 96; i++) {
+      const mat = new MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.95,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new Mesh(GEO_SPHERE_LOW, mat);
+      mesh.visible = false;
+      scene.add(mesh);
+      sparkPool.push({ mesh, mat, vx: 0, vy: 0, vz: 0, life: 0, ttl: 420, baseScale: 0.08 });
+    }
+    let sparkCursor = 0;
+    const spawnSparks = (
+      x: number,
+      y: number,
+      z: number,
+      color: number,
+      count: number,
+      speed = 0.008,
+      ttl = 440,
+      scale = 0.085
+    ) => {
+      for (let i = 0; i < count; i++) {
+        const sp = sparkPool[sparkCursor];
+        sparkCursor = (sparkCursor + 1) % sparkPool.length;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = (Math.random() - 0.35) * Math.PI * 0.7;
+        const spd = speed * (0.45 + Math.random() * 0.85);
+        sp.vx = Math.cos(theta) * Math.cos(phi) * spd;
+        sp.vy = Math.sin(phi) * spd;
+        sp.vz = Math.sin(theta) * Math.cos(phi) * spd;
+        sp.life = sp.ttl = ttl * (0.75 + Math.random() * 0.45);
+        sp.baseScale = scale * (0.7 + Math.random() * 0.6);
+        sp.mat.color.setHex(color);
+        sp.mat.opacity = 0.95;
+        sp.mesh.position.set(x, y, z);
+        sp.mesh.scale.setScalar(sp.baseScale);
+        sp.mesh.visible = true;
+      }
+    };
+
     let frame = 0;
     let elapsed = 0;
+    let shake = 0;
+    let lastSkillEffectId = 0;
     let lastFrameTime = performance.now();
     let lastSnapshot: TurnSnapshot | null = null;
     let lastHoverTs = 0;
@@ -1474,6 +1541,10 @@ export default function SpaceCanvas3D(props: Props) {
         for (const node of planetNodes.values()) planetMeshList.push(node.core);
       }
 
+      let hasLaunch = false;
+      let hasImpact = false;
+      let hasCapture = false;
+
       const fleetSeen = new Set<number>();
       for (const fleet of snapshot.fleets) {
         const hidden = Boolean(
@@ -1491,6 +1562,14 @@ export default function SpaceCanvas3D(props: Props) {
         if (hidden) continue;
         fleetSeen.add(fleet.id);
         const tint = colorOf(fleet.owner, current.fleetSlots?.[fleet.id]);
+        if (forward && !prevFleets.has(fleet.id)) {
+          hasLaunch = true;
+          const src = snapshot.planets[fleet.sourceId];
+          if (src) {
+            const srcAlt = planetElevations.get(src.id) ?? 0;
+            spawnShockwave(src.x, srcAlt, src.y, tint, 0, 1.1, 360);
+          }
+        }
         let fnode = fleetNodes.get(fleet.id);
         if (fnode && (fnode.skin !== fleetSkin || fnode.tint !== tint)) {
           scene.remove(fnode.group);
@@ -1512,7 +1591,7 @@ export default function SpaceCanvas3D(props: Props) {
       // Smooth final-hop landing interpolation: keep arriving fleets from previous turn until progress === 1
       if (forward) {
         for (const [id, pf] of prevFleets) {
-          if (fleetSeen.has(id) || pf.turnsRemaining !== 1) continue;
+          if (fleetSeen.has(id) || pf.turnsRemaining > 1) continue;
           const hidden = Boolean(
             current.topology?.fogOfWar &&
             pf.owner !== 1 &&
@@ -1529,6 +1608,14 @@ export default function SpaceCanvas3D(props: Props) {
           if (hidden) continue;
           fleetSeen.add(id);
           const tint = colorOf(pf.owner, current.fleetSlots?.[pf.id]);
+          const dst = snapshot.planets[pf.destinationId];
+          if (dst) {
+            const dstAlt = planetElevations.get(dst.id) ?? 0;
+            hasImpact = true;
+            spawnShockwave(dst.x, dstAlt, dst.y, tint, pf.ships, 1.65, 440);
+            spawnSparks(dst.x, dstAlt, dst.y, tint, 10, 0.0085, 420, 0.085);
+            shake = Math.min(0.4, shake + 0.12);
+          }
           let fnode = fleetNodes.get(id);
           if (fnode && (fnode.skin !== fleetSkin || fnode.tint !== tint)) {
             scene.remove(fnode.group);
@@ -1558,7 +1645,22 @@ export default function SpaceCanvas3D(props: Props) {
       prevFleets.clear();
       for (const f of snapshot.fleets) prevFleets.set(f.id, f);
 
+      if (forward && lastSnapshot) {
+        for (const planet of snapshot.planets) {
+          const prevPlanet = lastSnapshot.planets[planet.id];
+          if (prevPlanet && prevPlanet.owner !== planet.owner) {
+            hasCapture = true;
+            const alt = planetElevations.get(planet.id) ?? 0;
+            const capColor = colorOf(planet.owner, current.slotOwners?.[planet.id]);
+            spawnShockwave(planet.x, alt, planet.y, capColor, 60, 2.9, 640);
+            spawnSparks(planet.x, alt, planet.y, capColor, 18, 0.011, 560, 0.1);
+            shake = Math.min(0.55, shake + 0.22);
+          }
+        }
+      }
+
       if (forward && snapshot.interceptEvents?.length) {
+        hasImpact = true;
         for (const ev of snapshot.interceptEvents) {
           const evColor =
             ev.survivorOwner === 1
@@ -1567,8 +1669,14 @@ export default function SpaceCanvas3D(props: Props) {
                 ? colorOf(2)
                 : 0xfbbf24;
           spawnShockwave(ev.x, ev.z ?? 0, ev.y, evColor, ev.destroyed);
+          spawnSparks(ev.x, ev.z ?? 0, ev.y, evColor, 12, 0.009, 420, 0.085);
         }
+        shake = Math.min(0.4, shake + 0.1);
       }
+
+      if (hasLaunch) soundEngine.playLaunch();
+      if (hasImpact) soundEngine.playImpact();
+      if (hasCapture) soundEngine.playCapture();
 
       overlay.sync(
         snapshot,
@@ -1611,20 +1719,6 @@ export default function SpaceCanvas3D(props: Props) {
         spanZ = Math.max(24, maxY - minY + 6);
       }
 
-      const baseDist = Math.max(24, spanZ * 0.88, (spanX / Math.max(0.6, camera.aspect)) * 0.85);
-      const dist = baseDist / Math.max(0.4, cam.zoom);
-      const pitchRad = (cam.pitch * Math.PI) / 180;
-      const yawRad = (cam.yaw * Math.PI) / 180;
-      const targetX = cx + cam.panX;
-      const targetZ = cz + cam.panY;
-      const horiz = dist * Math.cos(pitchRad);
-      camera.position.set(
-        targetX + horiz * Math.sin(yawRad),
-        dist * Math.sin(pitchRad),
-        targetZ + horiz * Math.cos(yawRad)
-      );
-      camera.lookAt(targetX, 0, targetZ);
-
       const now = performance.now();
       const dt = Math.min(50, Math.max(0, now - lastFrameTime));
       lastFrameTime = now;
@@ -1632,6 +1726,17 @@ export default function SpaceCanvas3D(props: Props) {
 
       if (current.snapshot !== lastSnapshot) {
         const forward = current.animate !== false && lastSnapshot !== null && current.snapshot.turn === lastSnapshot.turn + 1;
+        if (!forward) {
+          shake = 0;
+          for (const sp of sparkPool) {
+            sp.life = 0;
+            sp.mesh.visible = false;
+          }
+          for (const ring of shockwavePool) {
+            ring.life = 0;
+            ring.mesh.visible = false;
+          }
+        }
         elapsed = 0;
         dirtyRef.current = false;
         syncScene(current.snapshot, forward);
@@ -1643,6 +1748,58 @@ export default function SpaceCanvas3D(props: Props) {
         }
         elapsed += dt;
       }
+
+      if (current.skillEffect && current.skillEffect.id !== lastSkillEffectId) {
+        lastSkillEffectId = current.skillEffect.id;
+        const skColor =
+          current.skillEffect.type === 'warp-surge'
+            ? 0x38bdf8
+            : current.skillEffect.type === 'emp-freeze'
+              ? 0xa855f7
+              : 0x22c55e;
+        if (current.skillEffect.type === 'emp-freeze') {
+          shake = Math.min(0.4, shake + 0.16);
+        }
+        for (const target of current.skillEffect.targets) {
+          let ty = target.z;
+          if (ty === undefined) {
+            let bestDist2 = 1.0;
+            let bestAlt = 0.4;
+            for (const p of current.snapshot.planets) {
+              const dx = p.x - target.x;
+              const dy = p.y - target.y;
+              const d2 = dx * dx + dy * dy;
+              if (d2 < bestDist2) {
+                bestDist2 = d2;
+                bestAlt = planetElevations.get(p.id) ?? 0;
+              }
+            }
+            ty = bestAlt;
+          }
+          spawnShockwave(target.x, ty, target.y, skColor, 40, 2.5, 620);
+          spawnSparks(target.x, ty, target.y, skColor, 14, 0.0095, 500, 0.09);
+        }
+      }
+
+      shake *= Math.exp(-dt / 120);
+      if (shake < 0.001) shake = 0;
+      const shakeX = shake > 0 ? Math.sin(now * 0.085) * shake : 0;
+      const shakeY = shake > 0 ? Math.cos(now * 0.073) * shake * 0.7 : 0;
+      const shakeZ = shake > 0 ? Math.sin(now * 0.061) * shake : 0;
+
+      const baseDist = Math.max(24, spanZ * 0.88, (spanX / Math.max(0.6, camera.aspect)) * 0.85);
+      const dist = baseDist / Math.max(0.4, cam.zoom);
+      const pitchRad = (cam.pitch * Math.PI) / 180;
+      const yawRad = (cam.yaw * Math.PI) / 180;
+      const targetX = cx + cam.panX;
+      const targetZ = cz + cam.panY;
+      const horiz = dist * Math.cos(pitchRad);
+      camera.position.set(
+        targetX + horiz * Math.sin(yawRad) + shakeX,
+        dist * Math.sin(pitchRad) + shakeY,
+        targetZ + horiz * Math.cos(yawRad) + shakeZ
+      );
+      camera.lookAt(targetX, 0, targetZ);
 
       // Gently rotate planets and terrestrial cloud layers on their axis
       for (const node of planetNodes.values()) {
@@ -1663,6 +1820,22 @@ export default function SpaceCanvas3D(props: Props) {
         const progress = 1 - ring.life / ring.ttl;
         ring.mesh.scale.setScalar(0.25 + progress * ring.maxScale);
         ring.mat.opacity = (1 - progress) * 0.9;
+      }
+
+      // Update pooled 3D spark particles
+      for (const sp of sparkPool) {
+        if (sp.life <= 0) continue;
+        sp.life -= dt;
+        if (sp.life <= 0) {
+          sp.mesh.visible = false;
+          continue;
+        }
+        const ratio = sp.life / sp.ttl;
+        sp.mesh.position.x += sp.vx * dt;
+        sp.mesh.position.y += sp.vy * dt;
+        sp.mesh.position.z += sp.vz * dt;
+        sp.mesh.scale.setScalar(sp.baseScale * (0.35 + 0.65 * ratio));
+        sp.mat.opacity = ratio * 0.95;
       }
 
       // Update fleet positions along smooth 3D parabolic arcs & orient along 3D tangent
@@ -1749,6 +1922,12 @@ export default function SpaceCanvas3D(props: Props) {
         ring.mat.dispose();
       }
       shockwavePool.length = 0;
+
+      for (const sp of sparkPool) {
+        scene.remove(sp.mesh);
+        sp.mat.dispose();
+      }
+      sparkPool.length = 0;
 
       scene.remove(starfield);
       starfield.geometry.dispose();

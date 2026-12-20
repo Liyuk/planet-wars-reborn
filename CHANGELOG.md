@@ -2,6 +2,12 @@
 
 All notable changes to **Planet Wars Reborn** are documented in this file.
 
+## [v2.1.1] - 2026-12-19
+
+### Added
+- **3D Combat Audio, Spark Explosions & Camera Shake (`SpaceCanvas3D.tsx`)**: Connected `soundEngine.playLaunch()`, `playImpact()`, and `playCapture()` to 3D turn transitions; added a 96-mesh pooled 3D spark burst system, expanded `shockwavePool` to 48 rings, and decaying camera shake on impacts, captures, and mid-air interceptions.
+- **Commander Skill Instant Tooltips & 2D/3D Skill VFX (`RoguelikeView.tsx`, `SpaceCanvas.tsx`, `SpaceCanvas3D.tsx`, `index.css`)**: Added instant hover/focus `.skill-tooltip` cards visible even when buttons are disabled; added themed shockwave rings, sparks, and radial `.skill-flash` screen pulses for `warp-surge` (cyan), `emp-freeze` (violet + shake), and `mobilize` (emerald).
+
 ## [v2.1.0] - 2026-12-19
 
 ### Added

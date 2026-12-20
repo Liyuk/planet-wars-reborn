@@ -172,6 +172,21 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   const [guideOpen, setGuideOpen] = useState(false);
   const [showAtlas, setShowAtlas] = useState(false);
   const [feedOpen, setFeedOpen] = useState(false);
+  const [skillEffect, setSkillEffect] = useState<{
+    id: number;
+    type: SkillId;
+    targets: Array<{ x: number; y: number; z?: number }>;
+  } | null>(null);
+  const skillEffectIdRef = useRef(0);
+  const skillEffectTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (skillEffectTimerRef.current !== null) {
+        window.clearTimeout(skillEffectTimerRef.current);
+      }
+    };
+  }, []);
 
   const formatNgPlusTooltip = (n: number): string => {
     if (n <= 0) {
@@ -278,6 +293,11 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
   const resetBattleUi = useCallback((nextBattle: RoguelikeBattleState) => {
     battleRef.current = nextBattle;
     queuedRef.current = [];
+    if (skillEffectTimerRef.current !== null) {
+      window.clearTimeout(skillEffectTimerRef.current);
+      skillEffectTimerRef.current = null;
+    }
+    setSkillEffect(null);
     setBattle(nextBattle);
     setOrders([]);
     setSelected(new Set());
@@ -348,6 +368,55 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
       if (current.game.winner !== null) return;
       const next = applyCommanderSkill(current, skillId);
       if (next === current) return;
+
+      const planets = current.game.planets;
+      const fleetPos = (f: { sourceId: number; destinationId: number; turnsRemaining: number; totalTurns: number }) => {
+        const src = planets[f.sourceId];
+        const dst = planets[f.destinationId];
+        if (!src || !dst) return null;
+        const progress = 1 - f.turnsRemaining / Math.max(1, f.totalTurns);
+        return {
+          x: src.x + (dst.x - src.x) * progress,
+          y: src.y + (dst.y - src.y) * progress,
+        };
+      };
+
+      let targets: Array<{ x: number; y: number; z?: number }> = [];
+      if (skillId === 'warp-surge') {
+        targets = current.game.fleets
+          .filter((f) => f.owner === 1)
+          .map(fleetPos)
+          .filter((pt): pt is { x: number; y: number } => pt !== null);
+        if (targets.length === 0) {
+          targets = planets.filter((p) => p.owner === 1).map((p) => ({ x: p.x, y: p.y }));
+        }
+      } else if (skillId === 'emp-freeze') {
+        targets = current.game.fleets
+          .filter((f) => f.owner === 2)
+          .sort((a, b) => b.ships - a.ships)
+          .slice(0, 3)
+          .map(fleetPos)
+          .filter((pt): pt is { x: number; y: number } => pt !== null);
+        if (targets.length === 0) {
+          targets = planets.filter((p) => p.owner === 2).map((p) => ({ x: p.x, y: p.y }));
+        }
+      } else {
+        targets = planets
+          .filter((p) => p.owner === 1)
+          .sort((a, b) => a.ships - b.ships)
+          .slice(0, 3)
+          .map((p) => ({ x: p.x, y: p.y }));
+      }
+
+      if (skillEffectTimerRef.current !== null) {
+        window.clearTimeout(skillEffectTimerRef.current);
+      }
+      setSkillEffect({ id: ++skillEffectIdRef.current, type: skillId, targets });
+      skillEffectTimerRef.current = window.setTimeout(() => {
+        skillEffectTimerRef.current = null;
+        setSkillEffect(null);
+      }, 1600);
+
       battleRef.current = next;
       setBattle(next);
       soundEngine.playClick();
@@ -993,9 +1062,14 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
               wonders={battle.wonders}
               topology={battle.topology}
               sendRatio={ratio}
+              skillEffect={skillEffect}
               onSelect={winner === null ? handleSelect : undefined}
               onSend={handleSend}
             />
+
+            {skillEffect && (
+              <div key={skillEffect.id} className={`skill-flash ${skillEffect.type}`} aria-hidden="true" />
+            )}
 
             {banner && (
               <div key={banner.id} className={`tactical-banner ${banner.tone}`} role="status" aria-live="polite">
@@ -1118,21 +1192,31 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                 const { cost, cooldown } = getEffectiveSkillStats(battle, skill.id);
                 const disabled = winner !== null || battle.energy < cost || cd > 0;
                 return (
-                  <button
-                    key={skill.id}
-                    className="skill-btn"
-                    disabled={disabled}
-                    title={`${skill.description}（${t(`消耗 ${cost} 能量，冷却 ${cooldown} 回合`, `Cost ${cost} Energy, CD ${cooldown} turns`)}）`}
-                    onClick={() => triggerSkill(skill.id)}
-                  >
-                    <span>
-                      {skill.name} <kbd>{skill.hotkey}</kbd>
+                  <span key={skill.id} className="skill-btn-wrap">
+                    <button
+                      className="skill-btn"
+                      disabled={disabled}
+                      onClick={() => triggerSkill(skill.id)}
+                    >
+                      <span>
+                        {skill.name} <kbd>{skill.hotkey}</kbd>
+                      </span>
+                      <span className="mono skill-meta">
+                        ⚡{cost}
+                        {cd > 0 ? ` · CD ${cd}` : ''}
+                      </span>
+                    </button>
+                    <span className="skill-tooltip" role="tooltip">
+                      <strong>
+                        {skill.name} <kbd>{skill.hotkey}</kbd>
+                      </strong>
+                      <span>{skill.description}</span>
+                      <small>
+                        {t(`消耗 ${cost} 能量 · 冷却 ${cooldown} 回合`, `Cost ${cost} Energy · CD ${cooldown} turns`)}
+                        {cd > 0 ? t(`（剩余冷却 ${cd} 回合）`, ` (${cd} turns left)`) : ''}
+                      </small>
                     </span>
-                    <span className="mono skill-meta">
-                      ⚡{cost}
-                      {cd > 0 ? ` · CD ${cd}` : ''}
-                    </span>
-                  </button>
+                  </span>
                 );
               })}
             </div>
