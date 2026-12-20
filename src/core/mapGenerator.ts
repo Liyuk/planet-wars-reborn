@@ -875,11 +875,11 @@ export function generateMegaGalaxyMap(
   return planets;
 }
 
-export function assign3DElevation(
-  planets: readonly Planet[],
+export function assign3DElevation<T extends { id: number; x: number; y: number; z?: number; owner: number; ships: number; growthRate: number }>(
+  planets: readonly T[],
   seed: number,
   maxZ = 4.5
-): Planet[] {
+): T[] {
   const out = planets.map((p) => ({ ...p }));
   if (out.length === 0) return out;
   if (maxZ <= 0) {

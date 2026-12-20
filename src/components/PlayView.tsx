@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createInitialState, createSnapshot } from '../core/engine';
 import { assign3DElevation } from '../core/mapGenerator';
 import {
+  assignWonders,
   computeFogIntel,
   createTopologyBotView,
   createTopologyForMode,
   getSpireRouteInfo,
   stepTurnWithTopology,
+  SUPERNOVA_COUNTDOWN,
   type HazardMode,
+  type PlanetWonder,
   type SpireTopology,
 } from '../core/roguelike';
 import {
@@ -38,6 +41,7 @@ interface MatchConfig {
   topology?: SpireTopology;
   fleetIntercept?: boolean;
   space3d?: boolean;
+  wonders?: PlanetWonder[];
 }
 interface PlayProps {
   cosmetics: Cosmetics;
@@ -114,6 +118,7 @@ export function PlayView({
   const [hazardMode, setHazardMode] = useState<HazardMode>(initialHazardMode ?? 'none');
   const [fleetIntercept, setFleetIntercept] = useState(false);
   const [space3d, setSpace3d] = useState(false);
+  const [enableSupernova, setEnableSupernova] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [feedOpen, setFeedOpen] = useState(false);
   const [tutorialStep, setTutorialStep] = useState<1 | 2 | 3>(1);
@@ -199,7 +204,8 @@ export function PlayView({
     nextSeed: number,
     mode: HazardMode,
     nextFleetIntercept = fleetIntercept,
-    nextSpace3d = space3d
+    nextSpace3d = space3d,
+    nextSupernova = enableSupernova
   ): MatchConfig {
     const raw = makeMap(nextPreset, nextSeed);
     const planets = nextSpace3d ? assign3DElevation(raw, nextSeed) : raw;
@@ -210,6 +216,7 @@ export function PlayView({
       topology: createTopologyForMode(planets, mode, nextSeed),
       fleetIntercept: nextFleetIntercept,
       space3d: nextSpace3d,
+      wonders: nextSupernova ? assignWonders(planets, 1, nextSeed + 77, ['supernova']) : undefined,
     };
   }
   function begin(next: MatchConfig) {
@@ -281,11 +288,33 @@ export function PlayView({
         }
       }
     }
+    let supernovaErupted = false;
+    if (config.wonders?.length && next.turn === SUPERNOVA_COUNTDOWN) {
+      for (const w of config.wonders) {
+        if (w.type !== 'supernova') continue;
+        const sp = next.planets[w.planetId];
+        if (!sp) continue;
+        sp.owner = 0;
+        sp.ships = 10;
+        for (const p of next.planets) {
+          if (p.id === sp.id) continue;
+          if (Math.hypot(p.x - sp.x, p.y - sp.y) <= 8) {
+            p.ships = Math.max(1, Math.floor(p.ships * 0.5));
+          }
+        }
+        supernovaErupted = true;
+      }
+      if (supernovaErupted) {
+        soundEngine.playImpact();
+        append(t(`T${next.turn} · 💥 超新星爆发！周边星系兵力减半！`, `T${next.turn} · 💥 Supernova erupted! Nearby fleets halved!`));
+        triggerCallout(t('💥 超新星爆发！周边星系兵力减半！', '💥 Supernova erupted! Nearby fleets halved!'), 'red');
+      }
+    }
     state.current = next; queued.current = []; setOrders([]);
     const frame = createSnapshot(next);
     history.current.push(frame); setSnapshot(frame);
     const prevSnap = prevSnapshotRef.current;
-    if (!calloutTriggered && prevSnap && prevSnap.stats.p1Ships <= prevSnap.stats.p2Ships && frame.stats.p1Ships > frame.stats.p2Ships && next.turn >= 8) {
+    if (!calloutTriggered && !supernovaErupted && prevSnap && prevSnap.stats.p1Ships <= prevSnap.stats.p2Ships && frame.stats.p1Ships > frame.stats.p2Ships && next.turn >= 8) {
       triggerCallout(t('🔥 舰队总兵力反超！', '🔥 Fleet power overtakes enemy!'), 'gold');
     }
     if (tutorialMode && !opponent && frame.stats.p1Planets >= 2) {
@@ -459,7 +488,11 @@ export function PlayView({
             <MapFields preset={preset} seed={seed} setPreset={setPreset} setSeed={setSeed}
               onRandom={s => begin(makeConfig(getBotById(botId), 'random', s, hazardMode))} />
             <label>{t('星域地形', 'Sector Terrain')}
-              <select value={hazardMode} onChange={e => setHazardMode(e.target.value as HazardMode)}>
+              <select value={hazardMode} onChange={e => {
+                const nextMode = e.target.value as HazardMode;
+                setHazardMode(nextMode);
+                begin(makeConfig(getBotById(botId), preset, seed, nextMode, fleetIntercept, space3d, enableSupernova));
+              }}>
                 <option value="none">{t('经典 2010', 'Classic 2010')}</option>
                 <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
                 <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
@@ -470,7 +503,11 @@ export function PlayView({
               <input
                 type="checkbox"
                 checked={fleetIntercept}
-                onChange={e => setFleetIntercept(e.target.checked)}
+                onChange={e => {
+                  const nextVal = e.target.checked;
+                  setFleetIntercept(nextVal);
+                  begin(makeConfig(getBotById(botId), preset, seed, hazardMode, nextVal, space3d, enableSupernova));
+                }}
               />
               <span>{t('✈️ 空战截击 (同航线对撞)', '✈️ Fleet Intercept (Head-on)')}</span>
             </label>
@@ -478,11 +515,27 @@ export function PlayView({
               <input
                 type="checkbox"
                 checked={space3d}
-                onChange={e => setSpace3d(e.target.checked)}
+                onChange={e => {
+                  const nextVal = e.target.checked;
+                  setSpace3d(nextVal);
+                  begin(makeConfig(getBotById(botId), preset, seed, hazardMode, fleetIntercept, nextVal, enableSupernova));
+                }}
               />
               <span>{t('🌐 真 3D 坐标 (XYZ)', '🌐 True 3D (XYZ)')}</span>
             </label>
-            <button className="primary" onClick={() => begin(makeConfig(getBotById(botId), preset, seed, hazardMode, fleetIntercept, space3d))}>{t('部署新对局', 'Deploy Match')}</button>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexDirection: 'row' }}>
+              <input
+                type="checkbox"
+                checked={enableSupernova}
+                onChange={e => {
+                  const nextVal = e.target.checked;
+                  setEnableSupernova(nextVal);
+                  begin(makeConfig(getBotById(botId), preset, seed, hazardMode, fleetIntercept, space3d, nextVal));
+                }}
+              />
+              <span>{t('💥 超新星爆发 (T25)', '💥 Supernova (T25)')}</span>
+            </label>
+            <button className="primary" onClick={() => begin(makeConfig(getBotById(botId), preset, seed, hazardMode, fleetIntercept, space3d, enableSupernova))}>{t('部署新对局', 'Deploy Match')}</button>
           </div>
         )}
       </section>
@@ -490,7 +543,7 @@ export function PlayView({
     {replay && winner !== null ? <><button onClick={() => setReplay(false)}>{t('‹ 返回战果', '‹ Back to Report')}</button>
       <Replay match={{ winner, turns: snapshot.turn, history: history.current, finalStats: snapshot.stats }} blue={blueLabel ?? t('玩家', 'Player')} red={config.bot.info.name} preset={config.preset} cosmetics={cosmetics} topology={config.topology} replaySeed={config.seed} hazardMode={hazardMode} turnOrders={ordersLog.current} /></> :
     <div className="game-layout client-battle"><section className="panel battle-panel">
-      <div className="battle-stage"><SpaceCanvas key={round} {...cosmetics} snapshot={snapshot} preset={config.preset} topology={config.topology} turnMs={auto ? 1000 / speed : 300}
+      <div className="battle-stage"><SpaceCanvas key={round} {...cosmetics} snapshot={snapshot} preset={config.preset} topology={config.topology} wonders={config.wonders} turnMs={auto ? 1000 / speed : 300}
         selected={selected} orders={orders} sendRatio={ratio} guideArrow={guideArrow} callout={callout} onSelect={winner === null ? select : undefined} onSend={send} />
       <div className="battle-float-top">
         <div className="battle-title"><span className="blue">{blueLabel ?? t('玩家指挥部', 'Player Command')}</span><b className="mono">T{snapshot.turn} / {initial.maxTurns} · #{config.seed}</b><span className="red">{config.bot.info.name}</span></div>

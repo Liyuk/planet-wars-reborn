@@ -10,6 +10,13 @@ import {
   type CoopSlot,
   type CoopState,
 } from '../core/coop';
+import { assign3DElevation } from '../core/mapGenerator';
+import {
+  createTopologyForMode,
+  segmentIntersectsCircle,
+  type HazardMode,
+  type SpireTopology,
+} from '../core/roguelike';
 import {
   recordCoopReinforce,
   recordCoopWin,
@@ -19,7 +26,7 @@ import {
   type ProgressionUpdateResult,
   type ThemeId,
 } from '../core/progression';
-import type { Bot, Order } from '../core/types';
+import type { Bot, Order, Planet } from '../core/types';
 import { useI18n } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
 import { BotSelect } from './Controls';
@@ -42,6 +49,9 @@ interface CoopConfig {
   enemyAId: string;
   enemyBId: string;
   seed: number;
+  hazardMode: HazardMode;
+  space3d: boolean;
+  topology?: SpireTopology;
 }
 
 interface LogLine {
@@ -56,8 +66,15 @@ function pickRandomBotId(): string {
   return ALL_BOTS[idx]?.info.id ?? ALL_BOTS[0].info.id;
 }
 
-function initCoopState(seed: number): CoopState {
-  return createInitialCoopState(generateCoopMap(seed));
+function initCoopMatch(
+  seed: number,
+  hazardMode: HazardMode,
+  space3d: boolean
+): { state: CoopState; topology?: SpireTopology } {
+  const raw = generateCoopMap(seed);
+  const planets = space3d ? assign3DElevation(raw, seed) : raw;
+  const topology = createTopologyForMode(planets as unknown as Planet[], hazardMode, seed);
+  return { state: createInitialCoopState(planets), topology };
 }
 
 export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, backdropId, onProgress }: CoopViewProps) {
@@ -72,15 +89,21 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
   const [pilotId, setPilotId] = useState('manual');
   const [customScripts, setCustomScripts] = useState<CustomScriptOption[]>([]);
   const [seed, setSeed] = useState(() => 202502);
+  const [hazardMode, setHazardMode] = useState<HazardMode>('none');
+  const [space3d, setSpace3d] = useState(false);
+  const [initialMatch] = useState(() => initCoopMatch(202502, 'none', false));
   const [config, setConfig] = useState<CoopConfig>(() => ({
     allyId: defaultAlly,
     enemyAId: defaultEnemyA,
     enemyBId: defaultEnemyB,
     seed: 202502,
+    hazardMode: 'none',
+    space3d: false,
+    topology: initialMatch.topology,
   }));
   const [allyBot, setAllyBot] = useState<Bot>(() => getBotById(defaultAlly));
 
-  const [coopState, setCoopState] = useState<CoopState>(() => initCoopState(config.seed));
+  const [coopState, setCoopState] = useState<CoopState>(() => initialMatch.state);
   const [ratio, setRatio] = useState(0.5);
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [orders, setOrders] = useState<Order[]>([]);
@@ -158,7 +181,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
     };
   }, [append, config.allyId, customScripts, t]);
 
-  const begin = useCallback(async (next: CoopConfig, keepWatchMode?: boolean) => {
+  const begin = useCallback(async (next: Omit<CoopConfig, 'topology'>, keepWatchMode?: boolean) => {
     try {
       const resolvedAlly = await resolveBotOrScript(next.allyId, customScripts);
       allyBotRef.current = resolvedAlly;
@@ -167,10 +190,10 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
       append(err instanceof Error ? err.message : t('友军脚本编译失败。', 'Ally script compilation failed.'));
       return;
     }
-    const fresh = initCoopState(next.seed);
+    const { state: fresh, topology } = initCoopMatch(next.seed, next.hazardMode, next.space3d);
     stateRef.current = fresh;
     queuedRef.current = [];
-    setConfig(next);
+    setConfig({ ...next, topology });
     setCoopState(fresh);
     setOrders([]);
     setSelected(new Set());
@@ -187,14 +210,14 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
     setAllyId(nextAlly);
     setEnemyAId(nextEnemyA);
     setEnemyBId(nextEnemyB);
-    void begin({ allyId: nextAlly, enemyAId: nextEnemyA, enemyBId: nextEnemyB, seed }, watchAllAi);
+    void begin({ allyId: nextAlly, enemyAId: nextEnemyA, enemyBId: nextEnemyB, seed, hazardMode, space3d }, watchAllAi);
     soundEngine.playClick();
   };
 
   const deployNewMap = () => {
     const nextSeed = newSeed();
     setSeed(nextSeed);
-    void begin({ allyId, enemyAId, enemyBId, seed: nextSeed }, watchAllAi);
+    void begin({ allyId, enemyAId, enemyBId, seed: nextSeed, hazardMode, space3d }, watchAllAi);
     soundEngine.playClick();
   };
 
@@ -213,7 +236,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
 
     try {
       if (watchAllAi) {
-        slot1Orders = currentAllyBot.decideOrders(createCoopBotView(prev, 1));
+        slot1Orders = currentAllyBot.decideOrders(createCoopBotView(prev, 1, config.topology));
       } else if (pilotId !== 'manual') {
         if (!pilotBotRef.current) {
           setAuto(false);
@@ -221,13 +244,13 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
           return;
         }
         const manualOrders = queuedRef.current;
-        const aiOrders = pilotBotRef.current.decideOrders(createCoopBotView(prev, 1));
+        const aiOrders = pilotBotRef.current.decideOrders(createCoopBotView(prev, 1, config.topology));
         const manualSources = new Set(manualOrders.map((o) => o.sourceId));
         slot1Orders = [...manualOrders, ...aiOrders.filter((o) => !manualSources.has(o.sourceId))];
       }
-      slot2Orders = currentAllyBot.decideOrders(createCoopBotView(prev, 2));
-      slot3Orders = enemyABot.decideOrders(createCoopBotView(prev, 3));
-      slot4Orders = enemyBBot.decideOrders(createCoopBotView(prev, 4));
+      slot2Orders = currentAllyBot.decideOrders(createCoopBotView(prev, 2, config.topology));
+      slot3Orders = enemyABot.decideOrders(createCoopBotView(prev, 3, config.topology));
+      slot4Orders = enemyBBot.decideOrders(createCoopBotView(prev, 4, config.topology));
     } catch (err) {
       setAuto(false);
       append(err instanceof Error ? err.message : t('AI 脚本执行异常。', 'AI execution failed.'));
@@ -239,7 +262,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
       2: slot2Orders,
       3: slot3Orders,
       4: slot4Orders,
-    });
+    }, config.topology);
 
     if (!watchAllAi && slot1Orders.length > 0) {
       append(
@@ -345,7 +368,23 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
     let added = 0;
     for (const sourceId of new Set(sources)) {
       const p = stateRef.current.planets[sourceId];
-      if (sourceId === destinationId || p?.owner !== 1) continue;
+      const dst = stateRef.current.planets[destinationId];
+      if (sourceId === destinationId || p?.owner !== 1 || !dst) continue;
+      if (
+        config.topology?.blackHole &&
+        segmentIntersectsCircle(
+          p.x,
+          p.y,
+          dst.x,
+          dst.y,
+          config.topology.blackHole.cx,
+          config.topology.blackHole.cy,
+          config.topology.blackHole.radius
+        )
+      ) {
+        append(t(`航线受阻：#${sourceId} → #${destinationId} 无法穿越黑洞禁飞区`, `Route blocked: #${sourceId} → #${destinationId} cannot cross black hole`));
+        continue;
+      }
       const reserved = next.reduce((n, o) => n + (o.sourceId === sourceId ? o.ships : 0), 0);
       const ships = Math.floor((p.ships - reserved) * sendRatio);
       if (ships > 0) {
@@ -407,6 +446,33 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
         <button type="button" onClick={deployNewMap}>
           {t('🗺️ 新地图', '🗺️ New Map')}
         </button>
+        <label>{t('星域地形', 'Sector Terrain')}
+          <select
+            value={hazardMode}
+            onChange={(e) => {
+              const nextMode = e.target.value as HazardMode;
+              setHazardMode(nextMode);
+              void begin({ allyId, enemyAId, enemyBId, seed, hazardMode: nextMode, space3d }, watchAllAi);
+            }}
+          >
+            <option value="none">{t('经典 2010', 'Classic 2010')}</option>
+            <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>
+            <option value="blackhole">{t('🕳️ 黑洞禁飞 + ⚡ 航道', '🕳️ Black Hole + ⚡ Lanes')}</option>
+            <option value="fog">{t('🌫️ 战争迷雾 + ⚡ 航道', '🌫️ Fog of War + ⚡ Lanes')}</option>
+          </select>
+        </label>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexDirection: 'row' }}>
+          <input
+            type="checkbox"
+            checked={space3d}
+            onChange={(e) => {
+              const nextVal = e.target.checked;
+              setSpace3d(nextVal);
+              void begin({ allyId, enemyAId, enemyBId, seed, hazardMode, space3d: nextVal }, watchAllAi);
+            }}
+          />
+          <span>{t('🌐 真 3D 坐标 (XYZ)', '🌐 True 3D (XYZ)')}</span>
+        </label>
         <button
           type="button"
           aria-pressed={watchAllAi}
@@ -425,7 +491,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
         <button
           type="button"
           className="primary"
-          onClick={() => void begin({ allyId, enemyAId, enemyBId, seed }, watchAllAi)}
+          onClick={() => void begin({ allyId, enemyAId, enemyBId, seed, hazardMode, space3d }, watchAllAi)}
         >
           {t('部署 2v2 对局', 'Deploy 2v2')}
         </button>
@@ -444,6 +510,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
               snapshot={snapshot}
               slotOwners={slotOwners}
               fleetSlots={fleetSlots}
+              topology={config.topology}
               seed={config.seed}
               turnMs={auto ? 1000 / speed : 300}
               selected={selected}

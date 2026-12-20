@@ -2408,10 +2408,10 @@ footer a:hover {
 
 .canvas-callout {
   position: absolute;
-  top: 46px;
+  top: 96px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 4;
+  z-index: 12;
   padding: 7px 16px;
   border-radius: var(--radius-pill);
   font-size: 0.86rem;

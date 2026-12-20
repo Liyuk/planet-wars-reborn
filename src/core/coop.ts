@@ -1,5 +1,6 @@
 import { actualDistance, DEFAULT_MAX_TURNS, planetDistance } from './engine';
 import { createRng } from './mapGenerator';
+import { segmentIntersectsCircle, type SpireTopology } from './roguelike';
 import type {
   BotGameView,
   Fleet,
@@ -33,6 +34,7 @@ export interface CoopPlanet {
   id: number;
   x: number;
   y: number;
+  z?: number;
   owner: CoopOwner;
   ships: number;
   growthRate: number;
@@ -245,7 +247,7 @@ export function generateCoopMap(seed: number = Date.now()): CoopPlanet[] {
  * - opposing team planets => owner 2, in `enemyPlanets` & `notMyPlanets`
  * - `myFleets` includes fleets from both allied slots so teammates coordinate
  */
-export function createCoopBotView(state: CoopState, slot: CoopSlot): BotGameView {
+export function createCoopBotView(state: CoopState, slot: CoopSlot, topology?: SpireTopology): BotGameView {
   const myTeam = getTeamForSlot(slot);
 
   const planets: Planet[] = [];
@@ -268,6 +270,7 @@ export function createCoopBotView(state: CoopState, slot: CoopSlot): BotGameView
       id: cp.id,
       x: cp.x,
       y: cp.y,
+      z: cp.z,
       owner: viewOwner,
       ships: cp.ships,
       growthRate: cp.growthRate,
@@ -326,7 +329,46 @@ export function createCoopBotView(state: CoopState, slot: CoopSlot): BotGameView
       const s = planets[sourceId];
       const d = planets[destinationId];
       if (!s || !d) return Infinity;
-      return planetDistance(s, d);
+      if (sourceId === destinationId) return 0;
+      if (
+        topology?.blackHole &&
+        segmentIntersectsCircle(
+          s.x,
+          s.y,
+          d.x,
+          d.y,
+          topology.blackHole.cx,
+          topology.blackHole.cy,
+          topology.blackHole.radius
+        )
+      ) {
+        return Infinity;
+      }
+      let dist = planetDistance(s, d);
+      if (
+        topology?.hyperspaceLanes.some(
+          (l) =>
+            (l.fromId === sourceId && l.toId === destinationId) ||
+            (l.fromId === destinationId && l.toId === sourceId)
+        )
+      ) {
+        dist = Math.max(1, Math.ceil(dist / 2));
+      }
+      if (
+        topology?.asteroidBelt &&
+        segmentIntersectsCircle(
+          s.x,
+          s.y,
+          d.x,
+          d.y,
+          topology.asteroidBelt.cx,
+          topology.asteroidBelt.cy,
+          topology.asteroidBelt.radius
+        )
+      ) {
+        dist += topology.asteroidBelt.delayTurns;
+      }
+      return dist;
     },
   };
 }
@@ -336,7 +378,8 @@ function applyCoopOrders(
   fleets: CoopFleet[],
   orders: readonly Order[],
   slot: CoopSlot,
-  nextFleetIdRef: { value: number }
+  nextFleetIdRef: { value: number },
+  topology?: SpireTopology
 ): void {
   for (const order of orders) {
     const ships = Math.floor(order.ships);
@@ -348,13 +391,52 @@ function applyCoopOrders(
     if (!src || !dst) continue;
     if (src.owner !== slot) continue;
     if (ships > src.ships) continue;
+    if (
+      topology?.blackHole &&
+      segmentIntersectsCircle(
+        src.x,
+        src.y,
+        dst.x,
+        dst.y,
+        topology.blackHole.cx,
+        topology.blackHole.cy,
+        topology.blackHole.radius
+      )
+    ) {
+      continue;
+    }
 
     src.ships -= ships;
-    const dist = planetDistance(src, dst);
+    let dist = planetDistance(src, dst);
+    if (
+      topology?.hyperspaceLanes.some(
+        (l) =>
+          (l.fromId === src.id && l.toId === dst.id) ||
+          (l.fromId === dst.id && l.toId === src.id)
+      )
+    ) {
+      dist = Math.max(1, Math.ceil(dist / 2));
+    }
+    let launchedShips = ships;
+    if (
+      topology?.asteroidBelt &&
+      segmentIntersectsCircle(
+        src.x,
+        src.y,
+        dst.x,
+        dst.y,
+        topology.asteroidBelt.cx,
+        topology.asteroidBelt.cy,
+        topology.asteroidBelt.radius
+      )
+    ) {
+      dist += topology.asteroidBelt.delayTurns;
+      launchedShips = Math.max(1, Math.round(ships * (1 - topology.asteroidBelt.attritionRate)));
+    }
     fleets.push({
       id: nextFleetIdRef.value++,
       owner: slot,
-      ships,
+      ships: launchedShips,
       sourceId: src.id,
       destinationId: dst.id,
       totalTurns: dist,
@@ -416,7 +498,8 @@ export function computeCoopStats(state: CoopState): CoopStats {
 
 export function stepCoopTurn(
   state: CoopState,
-  ordersBySlot: Partial<Record<CoopSlot, readonly Order[]>>
+  ordersBySlot: Partial<Record<CoopSlot, readonly Order[]>>,
+  topology?: SpireTopology
 ): CoopState {
   if (state.winnerTeam !== null) {
     return state;
@@ -431,7 +514,7 @@ export function stepCoopTurn(
   for (const slot of slots) {
     const orders = ordersBySlot[slot];
     if (orders && orders.length > 0) {
-      applyCoopOrders(planets, fleets, orders, slot, nextFleetIdRef);
+      applyCoopOrders(planets, fleets, orders, slot, nextFleetIdRef, topology);
     }
   }
 
@@ -557,6 +640,7 @@ export function toCanvasSnapshot(state: CoopState): {
       id: cp.id,
       x: cp.x,
       y: cp.y,
+      z: cp.z,
       owner: cp.owner === 0 ? 0 : getTeamForSlot(cp.owner),
       ships: cp.ships,
       growthRate: cp.growthRate,

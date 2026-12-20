@@ -2319,15 +2319,35 @@ export function createTopologyForMode(
   }
 
   if (mode === 'asteroid') {
-    const radius = Math.min(
-      minDistToPlanet * 0.85,
-      Math.max(1.8, Math.min(3.8, minDistToPlanet * 0.65))
-    );
+    let beltCx = cx;
+    let beltCy = cy;
+    let beltMinDist = minDistToPlanet;
+    if (beltMinDist < 2.4) {
+      const offsets: Array<[number, number]> = [
+        [0, 3.6],
+        [0, -3.6],
+        [3.6, 0],
+        [-3.6, 0],
+        [2.8, 2.8],
+        [-2.8, -2.8],
+        [2.8, -2.8],
+        [-2.8, 2.8],
+      ];
+      for (const [ox, oy] of offsets) {
+        const d = minDistFrom(cx + ox, cy + oy);
+        if (d > beltMinDist) {
+          beltMinDist = d;
+          beltCx = cx + ox;
+          beltCy = cy + oy;
+        }
+      }
+    }
+    const radius = Math.max(2.0, Math.min(3.8, beltMinDist * 0.72));
     const hyperspaceLanes = pickHyperspaceLanes(planets, 1, cx, cy, seed);
     return {
       asteroidBelt: {
-        cx,
-        cy,
+        cx: beltCx,
+        cy: beltCy,
         radius,
         delayTurns: 2,
         attritionRate: 0.1,
@@ -2572,7 +2592,7 @@ export function advanceTopologyForTurn(
   };
 }
 
-function assignWonders(
+export function assignWonders(
   planets: readonly Planet[],
   count: number,
   seed: number,

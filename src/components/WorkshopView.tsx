@@ -119,7 +119,7 @@ export function WorkshopView({
     heatmaps: Readonly<Record<number, number>>[];
   }>();
   const [season] = useState(() => getArenaSeasonInfo());
-  const [arenaHazard, setArenaHazard] = useState<HazardMode>(() => season.hazardMode);
+  const [arenaHazard, setArenaHazard] = useState<HazardMode | 'random'>('random');
   const [rulesOpen, setRulesOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
@@ -269,9 +269,15 @@ export function WorkshopView({
       heatmaps,
     };
   }
+  function resolveHazardMode(choice: HazardMode | 'random'): HazardMode {
+    if (choice !== 'random') return choice;
+    const pool: readonly HazardMode[] = ['none', 'asteroid', 'blackhole', 'fog'];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
   async function start(script?: UploadedScript, instantReplay = false) {
     const red = script ? await opponentBot(script) : ALL_BOTS[0];
     if (!mounted.current) return;
+    const resolvedHazard = resolveHazardMode(arenaHazard);
     if (script) {
       const seed = Math.floor(Math.random() * 900000) + 100000;
       const blue = manual ? undefined : await myBot();
@@ -281,7 +287,7 @@ export function WorkshopView({
           ? published.id
           : undefined;
       setReplay(undefined);
-      setLive({ bot: red, script, pilotBot: blue, hazardMode: arenaHazard, seed, myScriptId });
+      setLive({ bot: red, script, pilotBot: blue, hazardMode: resolvedHazard, seed, myScriptId });
       setSession(n => n + 1);
       return;
     }
@@ -290,11 +296,11 @@ export function WorkshopView({
     if (!instantReplay) {
       const seed = Math.floor(Math.random() * 900000) + 100000;
       setReplay(undefined);
-      setLive({ bot: red, pilotBot: blue, hazardMode: arenaHazard, seed });
+      setLive({ bot: red, pilotBot: blue, hazardMode: resolvedHazard, seed });
       setSession(n => n + 1);
       return;
     }
-    const sim = await simulate(blue, red, arenaHazard);
+    const sim = await simulate(blue, red, resolvedHazard);
     if (!sim || !mounted.current) return;
     setLive(undefined);
     setReplay({ ...sim, blue: blue.info.name, red: red.info.name });
@@ -370,7 +376,8 @@ export function WorkshopView({
             <label>{t('对战方式', 'Match Mode')}<select value={manual ? 'manual' : 'script'} onChange={e => setManual(e.target.value === 'manual')}>
               <option value="script">{t('🤖 我的脚本 + 随时人工干预 vs 对手', '🤖 My Script + Live Human Override vs Opponent')}</option><option value="manual">{t('我亲自手操 vs 匹配对手', 'Manual Play vs Matched Opponent')}</option></select></label>
             <label>{t('赛季地形', 'Season Terrain')}
-              <select value={arenaHazard} onChange={e => setArenaHazard(e.target.value as HazardMode)}>
+              <select value={arenaHazard} onChange={e => setArenaHazard(e.target.value as HazardMode | 'random')}>
+                <option value="random">{t('🎲 随机地形', '🎲 Random Terrain')}</option>
                 <option value={season.hazardMode}>{t(`本周赛季 (${season.labelZh})`, `Season (${season.labelEn})`)}</option>
                 <option value="none">{t('经典 2010', 'Classic 2010')}</option>
                 <option value="asteroid">{t('☄️ 陨石带 + ⚡ 航道', '☄️ Asteroid + ⚡ Lanes')}</option>

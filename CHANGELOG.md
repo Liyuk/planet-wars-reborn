@@ -2,6 +2,17 @@
 
 All notable changes to **Planet Wars Reborn** are documented in this file.
 
+## [v2.1.2] - 2026-12-19
+
+### Changed & Fixed
+- **1-to-1 2D↔3D Skin Fidelity (`SpaceCanvas3D.tsx`)**:
+  - **7 Fleet Skins**: Converted the exact 2D `bakeShip()` polygon silhouettes into cached bevelled `THREE.ExtrudeGeometry` hulls with bright dorsal cockpits and signature details (`valkyrie` twin rear engine pods, `trident` 3 dorsal spears, `crescent` plasma diamond core, `phoenix` golden tail plume, `starwing` X-wing foils, `lance`, `chevron`). Changing `fleetSkinId` swaps in-flight meshes cleanly without leaking shared resources.
+  - **8 Planet Skins**: Aligned every 3D planet skin with its 2D twin — `terrestrial` (continent/ocean bumpMap + rotating cloud layer), `cyber-grid` (faction wireframe cage), `crystal-core` (translucent faceted outer shell + glowing inner crystal), `dyson-ring` (dual intersecting golden megastructure rings with energy nodes), `volcanic-forge` (charred basalt + lava `emissiveMap`), `saturn-halo` (dual translucent rings), `quantum-orb` (3 orthogonal orbiting rings with electron beads), and `citadel-hex` (hex-armored dodecahedron + bastion ring with 6 turret lugs).
+- **Floating Callout Overlap Fix (`index.css`)**: Moved `.canvas-callout` from `top: 46px; z-index: 4` to `top: 96px; z-index: 12` so in-battle callouts sit cleanly below the top battle metrics bar.
+- **3D Asteroid Belt, 3D Fog of War & Center-Planet Offset (`roguelike.ts`, `SpaceCanvas3D.tsx`)**: Fixed `createTopologyForMode` collapsing asteroid belts to `radius = 0` on maps with a central planet (searches 8 open-space offsets, min radius `2.0`); upgraded 3D asteroid belt with an amber hazard disc and 24 tumbling/orbiting `DodecahedronGeometry` rocks; added real 3D A+B Fog of War (`320×320` RTS dark shroud with radial cutouts + violet `ShapeGeometry` jamming nebula polygons).
+- **Quick Play Supernova & Instant Terrain Apply (`PlayView.tsx`)**: Added a `💥 超新星爆发 (T25)` checkbox toggle with eruption VFX/audio/callout; terrain & rule selectors now apply immediately on change.
+- **2v2 Terrain/3D Rules & PvP Random Terrain (`CoopView.tsx`, `coop.ts`, `WorkshopView.tsx`)**: Added terrain & True 3D (XYZ) selectors to 2v2 Co-op (with full `topology` support in `createCoopBotView` / `stepCoopTurn`), and added/defaulted `🎲 随机地形` (`'random'`) in PvP Star Arena.
+
 ## [v2.1.1] - 2026-12-19
 
 ### Added
