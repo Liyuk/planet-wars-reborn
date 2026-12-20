@@ -1,8 +1,11 @@
 import type {
   Bot,
+  BotGameRules,
   BotGameView,
+  CreateStateOptions,
   Fleet,
   GameState,
+  InterceptEvent,
   MatchWinner,
   Order,
   Owner,
@@ -12,14 +15,22 @@ import type {
   TurnStats,
 } from './types';
 
+export type { CreateStateOptions, InterceptEvent };
+
 export const DEFAULT_MAX_TURNS = 500;
 
-export function actualDistance(a: Pick<Planet, 'x' | 'y'>, b: Pick<Planet, 'x' | 'y'>): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
+export function actualDistance(
+  a: Pick<Planet, 'x' | 'y' | 'z'>,
+  b: Pick<Planet, 'x' | 'y' | 'z'>
+): number {
+  return Math.hypot(a.x - b.x, a.y - b.y, (a.z ?? 0) - (b.z ?? 0));
 }
 
-export function planetDistance(a: Pick<Planet, 'x' | 'y'>, b: Pick<Planet, 'x' | 'y'>): number {
-  return Math.ceil(actualDistance(a, b));
+export function planetDistance(
+  a: Pick<Planet, 'x' | 'y' | 'z'>,
+  b: Pick<Planet, 'x' | 'y' | 'z'>
+): number {
+  return Math.max(1, Math.ceil(Math.hypot(a.x - b.x, a.y - b.y, (a.z ?? 0) - (b.z ?? 0))));
 }
 
 export function clonePlanets(planets: readonly Planet[]): Planet[] {
@@ -32,8 +43,14 @@ export function cloneFleets(fleets: readonly Fleet[]): Fleet[] {
 
 export function createInitialState(
   initialPlanets: readonly Planet[],
-  maxTurns: number = DEFAULT_MAX_TURNS
+  maxTurnsOrOptions: number | CreateStateOptions = DEFAULT_MAX_TURNS,
+  extraOptions?: CreateStateOptions
 ): GameState {
+  const opts = typeof maxTurnsOrOptions === 'number' ? extraOptions : maxTurnsOrOptions;
+  const maxTurns =
+    typeof maxTurnsOrOptions === 'number'
+      ? maxTurnsOrOptions
+      : (maxTurnsOrOptions.maxTurns ?? DEFAULT_MAX_TURNS);
   return {
     turn: 0,
     maxTurns,
@@ -41,6 +58,8 @@ export function createInitialState(
     fleets: [],
     nextFleetId: 1,
     winner: null,
+    ...(opts?.fleetIntercept ? { fleetIntercept: true } : {}),
+    ...(opts?.space3d ? { space3d: true } : {}),
   };
 }
 
@@ -93,6 +112,9 @@ export function createSnapshot(state: GameState): TurnSnapshot {
     fleets: cloneFleets(state.fleets),
     stats: computeStats(state.planets, state.fleets),
     winner: state.winner,
+    ...(state.interceptEvents && state.interceptEvents.length > 0
+      ? { interceptEvents: state.interceptEvents.map((e) => ({ ...e })) }
+      : {}),
   };
 }
 
@@ -139,6 +161,17 @@ export function createBotView(state: GameState, player: PlayerId): BotGameView {
     else enemyFleets.push(f);
   }
 
+  const rules: BotGameRules = {};
+  let hasRules = false;
+  if (state.fleetIntercept) {
+    rules.fleetIntercept = true;
+    hasRules = true;
+  }
+  if (state.space3d) {
+    rules.space3d = true;
+    hasRules = true;
+  }
+
   return {
     turn: state.turn,
     maxTurns: state.maxTurns,
@@ -156,6 +189,7 @@ export function createBotView(state: GameState, player: PlayerId): BotGameView {
       if (!s || !d) return Infinity;
       return planetDistance(s, d);
     },
+    ...(hasRules ? { rules } : {}),
   };
 }
 
@@ -191,6 +225,53 @@ function applyOrders(
   }
 }
 
+export function resolveHeadOnInterceptions(
+  fleets: Fleet[],
+  planets: readonly Planet[]
+): { fleets: Fleet[]; events: InterceptEvent[] } {
+  const working = fleets.map((f) => ({ ...f }));
+  const events: InterceptEvent[] = [];
+
+  for (let i = 0; i < working.length; i++) {
+    const f1 = working[i];
+    if (f1.ships <= 0) continue;
+
+    for (let j = i + 1; j < working.length; j++) {
+      const f2 = working[j];
+      if (f2.ships <= 0) continue;
+      if (f1.owner === f2.owner) continue;
+      if (f1.sourceId !== f2.destinationId || f1.destinationId !== f2.sourceId) continue;
+
+      const p1 = 1 - f1.turnsRemaining / Math.max(1, f1.totalTurns);
+      const p2 = 1 - f2.turnsRemaining / Math.max(1, f2.totalTurns);
+      if (p1 + p2 < 1 - 1e-6) continue;
+
+      const destroyed = Math.min(f1.ships, f2.ships);
+      const survivorOwner: 0 | 1 | 2 =
+        f1.ships === f2.ships ? 0 : f1.ships > f2.ships ? f1.owner : f2.owner;
+
+      const src = planets[f1.sourceId];
+      const dst = planets[f1.destinationId];
+      const t = Math.max(0, Math.min(1, (p1 + (1 - p2)) / 2));
+      const x = src && dst ? src.x + (dst.x - src.x) * t : 0;
+      const y = src && dst ? src.y + (dst.y - src.y) * t : 0;
+      const z =
+        src && dst ? (src.z ?? 0) + ((dst.z ?? 0) - (src.z ?? 0)) * t : 0;
+
+      f1.ships -= destroyed;
+      f2.ships -= destroyed;
+
+      events.push({ x, y, z, destroyed, survivorOwner });
+      if (f1.ships <= 0) break;
+    }
+  }
+
+  return {
+    fleets: working.filter((f) => f.ships > 0),
+    events,
+  };
+}
+
 export function stepTurn(
   state: GameState,
   p1Orders: readonly Order[],
@@ -201,7 +282,7 @@ export function stepTurn(
   }
 
   const planets = clonePlanets(state.planets);
-  const fleets = cloneFleets(state.fleets);
+  let fleets = cloneFleets(state.fleets);
   const nextFleetIdRef = { value: state.nextFleetId };
 
   // 1. Departure
@@ -216,6 +297,13 @@ export function stepTurn(
   }
   for (const f of fleets) {
     f.turnsRemaining -= 1;
+  }
+
+  let interceptEvents: InterceptEvent[] = [];
+  if (state.fleetIntercept) {
+    const intercepted = resolveHeadOnInterceptions(fleets, planets);
+    fleets = intercepted.fleets;
+    interceptEvents = intercepted.events;
   }
 
   // 3. Arrival
@@ -292,6 +380,9 @@ export function stepTurn(
     fleets: remainingFleets,
     nextFleetId: nextFleetIdRef.value,
     winner,
+    ...(state.fleetIntercept ? { fleetIntercept: true } : {}),
+    ...(state.space3d ? { space3d: true } : {}),
+    ...(interceptEvents.length > 0 ? { interceptEvents } : {}),
   };
 }
 

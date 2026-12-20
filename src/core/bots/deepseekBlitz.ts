@@ -18,6 +18,31 @@ function decideOrders(view: BotGameView): Order[] {
 
   const builder = new OrderBuilder(view, limits);
 
+  // 0. Head-on lane interception when fleetIntercept rule is active
+  if (view.rules?.fleetIntercept) {
+    const interceptedFleetIds = new Set<number>();
+    for (const m of view.myPlanets) {
+      const threats = view.enemyFleets
+        .filter((f) => f.destinationId === m.id && f.turnsRemaining >= 1 && !interceptedFleetIds.has(f.id))
+        .sort((a, b) => a.turnsRemaining - b.turnsRemaining || b.ships - a.ships);
+      for (const ef of threats) {
+        const dist = view.distance(m.id, ef.sourceId);
+        if (!Number.isFinite(dist) || dist <= 0) continue;
+        const avail = builder.getAvailable(m.id);
+        if (avail <= 0) break;
+        const timeline = simulatePlanetFuture(m, view.fleets, Math.min(horizon, ef.turnsRemaining + 1));
+        const threatened = timeline.some((s) => s.turnOffset > 0 && s.owner !== 1);
+        const favorableTrade = avail >= ef.ships && ef.ships >= 5;
+        if (threatened || favorableTrade) {
+          const sent = builder.send(m.id, ef.sourceId, Math.min(avail, ef.ships));
+          if (sent > 0) {
+            interceptedFleetIds.add(ef.id);
+          }
+        }
+      }
+    }
+  }
+
   // 1. Emergency defense for threatened friendly planets
   for (const m of view.myPlanets) {
     const timeline = simulatePlanetFuture(m, view.fleets, horizon);

@@ -6,9 +6,18 @@ export interface Planet {
   id: number;
   x: number;
   y: number;
+  z?: number;
   owner: Owner;
   ships: number;
   growthRate: number;
+}
+
+export interface InterceptEvent {
+  x: number;
+  y: number;
+  z: number;
+  destroyed: number;
+  survivorOwner: 0 | 1 | 2;
 }
 
 export interface Fleet {
@@ -37,6 +46,12 @@ export interface TurnStats {
   neutralPlanets: number;
 }
 
+export interface CreateStateOptions {
+  maxTurns?: number;
+  fleetIntercept?: boolean;
+  space3d?: boolean;
+}
+
 export interface GameState {
   turn: number;
   maxTurns: number;
@@ -44,6 +59,9 @@ export interface GameState {
   fleets: Fleet[];
   nextFleetId: number;
   winner: MatchWinner;
+  fleetIntercept?: boolean;
+  space3d?: boolean;
+  interceptEvents?: InterceptEvent[];
 }
 
 export interface TurnSnapshot {
@@ -52,6 +70,7 @@ export interface TurnSnapshot {
   fleets: Fleet[];
   stats: TurnStats;
   winner: MatchWinner;
+  interceptEvents?: InterceptEvent[];
 }
 
 export interface BotGameRules {
@@ -60,6 +79,8 @@ export interface BotGameRules {
   planetShipCap?: number;
   solarFlareInTurns?: number;
   neutralAwakenInTurns?: number;
+  fleetIntercept?: boolean;
+  space3d?: boolean;
 }
 
 export interface BotGameView {

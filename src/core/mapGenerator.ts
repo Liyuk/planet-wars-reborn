@@ -874,3 +874,91 @@ export function generateMegaGalaxyMap(
 
   return planets;
 }
+
+export function assign3DElevation(
+  planets: readonly Planet[],
+  seed: number,
+  maxZ = 4.5
+): Planet[] {
+  const out = planets.map((p) => ({ ...p }));
+  if (out.length === 0) return out;
+  if (maxZ <= 0) {
+    for (const p of out) p.z = 0;
+    return out;
+  }
+
+  let sumX = 0;
+  let sumY = 0;
+  for (const p of out) {
+    sumX += p.x;
+    sumY += p.y;
+  }
+  const cx = sumX / out.length;
+  const cy = sumY / out.length;
+
+  const rng = createRng((seed ^ 0x3d3d3d3d) >>> 0);
+  const assigned = new Array<boolean>(out.length).fill(false);
+
+  const assignPair = (i: number, j: number) => {
+    const sign = rng() < 0.5 ? 1 : -1;
+    const mag = (0.3 + rng() * 0.7) * maxZ;
+    const z = Number((sign * mag).toFixed(2));
+    out[i].z = z;
+    out[j].z = -z;
+    assigned[i] = true;
+    assigned[j] = true;
+  };
+
+  // Pass 1: point-symmetric pairs around centroid (covers radial symmetry & presets)
+  for (let i = 0; i < out.length; i++) {
+    if (assigned[i]) continue;
+    let bestJ = -1;
+    let bestErr = 0.35;
+    for (let j = i + 1; j < out.length; j++) {
+      if (assigned[j]) continue;
+      const err = Math.hypot(out[i].x + out[j].x - 2 * cx, out[i].y + out[j].y - 2 * cy);
+      if (err < bestErr) {
+        bestErr = err;
+        bestJ = j;
+      }
+    }
+    if (bestJ >= 0) {
+      assignPair(i, bestJ);
+    }
+  }
+
+  // Pass 2: mirror-symmetric / opposite-owner pairs
+  for (let i = 0; i < out.length; i++) {
+    if (assigned[i]) continue;
+    const ri = Math.hypot(out[i].x - cx, out[i].y - cy);
+    if (ri < 0.25) continue; // central planet stays at z = 0
+    let bestJ = -1;
+    let bestErr = 0.35;
+    for (let j = i + 1; j < out.length; j++) {
+      if (assigned[j]) continue;
+      const oppositeHomes =
+        (out[i].owner === 1 && out[j].owner === 2) ||
+        (out[i].owner === 2 && out[j].owner === 1);
+      const sameStats = out[i].ships === out[j].ships && out[i].growthRate === out[j].growthRate;
+      if (!oppositeHomes && !sameStats) continue;
+      const rj = Math.hypot(out[j].x - cx, out[j].y - cy);
+      const err = Math.abs(ri - rj);
+      if (oppositeHomes || err < bestErr) {
+        bestErr = err;
+        bestJ = j;
+        if (oppositeHomes) break;
+      }
+    }
+    if (bestJ >= 0) {
+      assignPair(i, bestJ);
+    }
+  }
+
+  for (let i = 0; i < out.length; i++) {
+    if (!assigned[i]) {
+      out[i].z = 0;
+    }
+  }
+
+  return out;
+}

@@ -4,11 +4,13 @@ import {
   actualDistance,
   createBotView,
   createInitialState,
+  createSnapshot,
   planetDistance,
+  resolveHeadOnInterceptions,
   simulateMatch,
   stepTurn,
 } from '../engine';
-import { getMapByPreset, MAP_PRESETS } from '../mapGenerator';
+import { assign3DElevation, getMapByPreset, MAP_PRESETS } from '../mapGenerator';
 import type { MapPresetId, Planet } from '../types';
 
 function makePlanet(
@@ -310,5 +312,89 @@ describe('bots: 30-bot roster smoke tests', () => {
     expect([1, 2, 'draw']).toContain(result.winner);
     expect(result.turns).toBeGreaterThan(0);
     expect(result.turns).toBeLessThanOrEqual(120);
+  });
+
+  it('computes 3D planetDistance with non-zero z and assigns symmetric 3D elevations', () => {
+    const a = makePlanet(0, 0, 0, 1, 50, 5);
+    const b = makePlanet(1, 3, 4, 2, 50, 5);
+    expect(planetDistance(a, b)).toBe(5); // classic 2D distance when z is undefined
+
+    const a3d = { ...a, z: 3 };
+    const b3d = { ...b, z: -3 };
+    // hypot(3, 4, 6) = sqrt(9 + 16 + 36) = sqrt(61) ≈ 7.81 -> ceil = 8
+    expect(planetDistance(a3d, b3d)).toBe(8);
+
+    const map = getMapByPreset('twin-bridges', 2025);
+    const elevated = assign3DElevation(map, 2025, 4.5);
+    const p1Home = elevated.find((p) => p.owner === 1)!;
+    const p2Home = elevated.find((p) => p.owner === 2)!;
+    expect(p1Home.z).toBeDefined();
+    expect(p2Home.z).toBeDefined();
+    expect(Math.abs(p1Home.z!)).toBeGreaterThan(0);
+    expect(Math.abs(p1Home.z!)).toBeLessThanOrEqual(4.5);
+    expect(p1Home.z! + p2Home.z!).toBeCloseTo(0, 6);
+  });
+
+  it('resolves head-on lane interceptions for mutual annihilation, partial survivors, and ignores non-opposing lanes', () => {
+    const planets: Planet[] = [
+      { id: 0, x: 0, y: 0, z: 2, owner: 1, ships: 100, growthRate: 0 },
+      { id: 1, x: 10, y: 0, z: -2, owner: 2, ships: 100, growthRate: 0 },
+      { id: 2, x: 5, y: 5, z: 0, owner: 0, ships: 20, growthRate: 0 },
+    ];
+
+    // 1. Mutual annihilation at midpoint
+    const resMutual = resolveHeadOnInterceptions(
+      [
+        { id: 1, owner: 1, ships: 25, sourceId: 0, destinationId: 1, totalTurns: 10, turnsRemaining: 5 },
+        { id: 2, owner: 2, ships: 25, sourceId: 1, destinationId: 0, totalTurns: 10, turnsRemaining: 5 },
+      ],
+      planets
+    );
+    expect(resMutual.fleets).toHaveLength(0);
+    expect(resMutual.events).toHaveLength(1);
+    expect(resMutual.events[0]).toMatchObject({
+      x: 5,
+      y: 0,
+      z: 0,
+      destroyed: 25,
+      survivorOwner: 0,
+    });
+
+    // 2. Partial survivor continues, non-opposing lane untouched, uncrossed fleets untouched
+    const resPartial = resolveHeadOnInterceptions(
+      [
+        { id: 1, owner: 1, ships: 40, sourceId: 0, destinationId: 1, totalTurns: 10, turnsRemaining: 4 },
+        { id: 2, owner: 2, ships: 15, sourceId: 1, destinationId: 0, totalTurns: 10, turnsRemaining: 5 },
+        { id: 3, owner: 2, ships: 12, sourceId: 1, destinationId: 2, totalTurns: 6, turnsRemaining: 2 }, // different lane
+        { id: 4, owner: 1, ships: 10, sourceId: 0, destinationId: 2, totalTurns: 10, turnsRemaining: 8 }, // p1=0.2
+        { id: 5, owner: 2, ships: 10, sourceId: 2, destinationId: 0, totalTurns: 10, turnsRemaining: 8 }, // p2=0.2 -> p1+p2=0.4 < 1
+      ],
+      planets
+    );
+    expect(resPartial.events).toHaveLength(1);
+    expect(resPartial.events[0].destroyed).toBe(15);
+    expect(resPartial.events[0].survivorOwner).toBe(1);
+    expect(resPartial.fleets.find((f) => f.id === 1)?.ships).toBe(25);
+    expect(resPartial.fleets.find((f) => f.id === 2)).toBeUndefined();
+    expect(resPartial.fleets.find((f) => f.id === 3)?.ships).toBe(12);
+    expect(resPartial.fleets.find((f) => f.id === 4)?.ships).toBe(10);
+    expect(resPartial.fleets.find((f) => f.id === 5)?.ships).toBe(10);
+
+    // 3. stepTurn with fleetIntercept: true stores events and forwards into createSnapshot
+    const state0 = createInitialState(planets, 50, { fleetIntercept: true, space3d: true });
+    // Launch 20 vs 10 on lane 0 <-> 1 (dist = ceil(hypot(10, 0, -4)) = ceil(10.77) = 11)
+    let state = stepTurn(
+      state0,
+      [{ sourceId: 0, destinationId: 1, ships: 20 }],
+      [{ sourceId: 1, destinationId: 0, ships: 10 }]
+    );
+    for (let t = 0; t < 5; t++) {
+      state = stepTurn(state, [], []);
+    }
+    expect(state.interceptEvents?.length).toBe(1);
+    expect(state.interceptEvents?.[0].destroyed).toBe(10);
+    expect(state.interceptEvents?.[0].survivorOwner).toBe(1);
+    const snap = createSnapshot(state);
+    expect(snap.interceptEvents).toEqual(state.interceptEvents);
   });
 });

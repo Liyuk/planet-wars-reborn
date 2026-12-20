@@ -1730,6 +1730,19 @@ function SpaceCanvas2D(props: Props & RenderToggle) {
             for (const planet of snapshot.planets) if (old?.planets[planet.id]?.owner !== planet.owner) {
               capture = true; shake = 5; emit(planet.x, planet.y, 0, 0, planetColor(planet), 620, true);
             }
+            if (snapshot.interceptEvents?.length) {
+              for (const ev of snapshot.interceptEvents) {
+                const evColor = ev.survivorOwner === 1 ? p1Color : ev.survivorOwner === 2 ? theme.p2 : 0xfbbf24;
+                emit(ev.x, ev.y, 0, 0, evColor, 560, true);
+                for (let i = 0; i < 12; i++) {
+                  const a = (i / 12) * Math.PI * 2 + Math.random() * 0.3;
+                  const spd = 0.0025 + Math.random() * 0.0045;
+                  emit(ev.x, ev.y, Math.cos(a) * spd, Math.sin(a) * spd, evColor, 380);
+                }
+                impact = true;
+                shake = Math.max(shake, 3);
+              }
+            }
           }
           for (const [id, view] of flightViews) if (!next.has(id) && !(forward && prior.get(id)?.turnsRemaining === 1)) {
             view.root.visible = false; flightPool.push(view); flightViews.delete(id);

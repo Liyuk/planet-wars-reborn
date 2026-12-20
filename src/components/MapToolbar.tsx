@@ -6,11 +6,13 @@ export interface MapToolbarProps {
   zoom: number;
   isPanned: boolean;
   panMode: boolean;
+  orbitMode?: boolean;
   renderMode: RenderMode;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onReset: () => void;
   onTogglePan: () => void;
+  onToggleOrbit?: () => void;
   onToggleRenderMode?: () => void;
 }
 
@@ -18,11 +20,13 @@ export function MapToolbar({
   zoom,
   isPanned,
   panMode,
+  orbitMode,
   renderMode,
   onZoomIn,
   onZoomOut,
   onReset,
   onTogglePan,
+  onToggleOrbit,
   onToggleRenderMode,
 }: MapToolbarProps) {
   const { t } = useI18n();
@@ -43,6 +47,11 @@ export function MapToolbar({
       <button type="button" aria-pressed={panMode} onClick={onTogglePan}>
         {panMode ? t('平移中', 'Panning') : t('平移', 'Pan')}
       </button>
+      {renderMode === '3d' && onToggleOrbit && (
+        <button type="button" aria-pressed={Boolean(orbitMode)} onClick={onToggleOrbit}>
+          {t('🔄 旋转', '🔄 Orbit')}
+        </button>
+      )}
       {onToggleRenderMode && (
         <button type="button" aria-pressed={renderMode === '3d'} onClick={onToggleRenderMode}>
           {renderMode === '3d' ? '3D' : '2D'}

@@ -1,6 +1,6 @@
 import { ALL_BOTS } from './bots';
 import { createInitialState } from './engine';
-import { getMapByPreset, MAP_PRESETS } from './mapGenerator';
+import { assign3DElevation, getMapByPreset, MAP_PRESETS } from './mapGenerator';
 import {
   createTopologyForMode,
   INITIAL_ENERGY,
@@ -49,6 +49,8 @@ export interface CustomChallengeConfig {
   planetShipCap?: number;
   solarFlarePeriod?: number;
   neutralAwakenPeriod?: number;
+  fleetIntercept?: boolean;
+  space3d?: boolean;
 }
 
 function cleanText(value: unknown, maxLen: number): string {
@@ -165,6 +167,14 @@ function buildConfig(raw: unknown, mode: 'strict' | 'clamp'): CustomChallengeCon
     return null;
   }
 
+  if (
+    mode === 'strict' &&
+    ((src.fleetIntercept !== undefined && typeof src.fleetIntercept !== 'boolean') ||
+      (src.space3d !== undefined && typeof src.space3d !== 'boolean'))
+  ) {
+    return null;
+  }
+
   const cfg: CustomChallengeConfig = {
     v: 1,
     title: title || '自定义挑战',
@@ -182,6 +192,8 @@ function buildConfig(raw: unknown, mode: 'strict' | 'clamp'): CustomChallengeCon
   if (planetShipCap) cfg.planetShipCap = planetShipCap;
   if (solarFlarePeriod) cfg.solarFlarePeriod = solarFlarePeriod;
   if (neutralAwakenPeriod) cfg.neutralAwakenPeriod = neutralAwakenPeriod;
+  if (src.fleetIntercept === true) cfg.fleetIntercept = true;
+  if (src.space3d === true) cfg.space3d = true;
   return cfg;
 }
 
@@ -253,7 +265,8 @@ function mapCenter(planets: readonly Planet[]): { x: number; y: number } {
 
 export function buildChallengeBattleState(cfg: CustomChallengeConfig): RoguelikeBattleState {
   const config = normalizeChallengeConfig(cfg);
-  const planets = getMapByPreset(config.preset, config.seed).map((planet) => ({ ...planet }));
+  const rawPlanets = getMapByPreset(config.preset, config.seed).map((planet) => ({ ...planet }));
+  const planets = config.space3d ? assign3DElevation(rawPlanets, config.seed) : rawPlanets;
   const home = planets.find((planet) => planet.owner === 2) ?? planets.find((planet) => planet.owner === 0);
   if (home) {
     if (home.owner !== 2) home.owner = 2;
@@ -286,7 +299,10 @@ export function buildChallengeBattleState(cfg: CustomChallengeConfig): Roguelike
   }
 
   return {
-    game: createInitialState(planets, config.maxTurns),
+    game: createInitialState(planets, config.maxTurns, {
+      fleetIntercept: Boolean(config.fleetIntercept),
+      space3d: Boolean(config.space3d),
+    }),
     stage: 0,
     botId: config.botId,
     relicIds: [],

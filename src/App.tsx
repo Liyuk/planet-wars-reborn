@@ -75,6 +75,24 @@ const skipsTitle = (hash: string) =>
 
 const CHANGELOG_ENTRIES = [
   {
+    version: 'v2.1.0',
+    date: '2026-12-19',
+    titleZh: '真 3D 坐标与空战截击 · Fresnel 大气光晕 · 120Hz 丝滑 3D · 2v2/竞技场修复',
+    titleEn: 'True 3D XYZ & Fleet Interception · Fresnel Shaders · 120Hz Smooth 3D · Coop/Arena Fixes',
+    itemsZh: [
+      '真 3D (x, y, z) 坐标：引擎距离升级为三维欧氏距离（兼容旧 2D），地图生成支持对称高程，爬塔 F24/28/34/35 与自定义/挑战模式均可开启。',
+      '同航线迎面空战截击（fleetIntercept）：双方在相反航线半空相逢互毁兵力并触发爆炸冲击波 VFX；solChampion / deepseekBlitz 支持主动迎面拦截。',
+      '3D 视觉与手感全面升级：真实 dt 修复 120Hz 飞船卡帧 + 落地补帧，右键拖空白处旋转 + 新增「🔄 旋转」按钮，Fresnel 大气边缘光 Shader、512×256 凹凸与动态云层贴图、飞船离子尾焰。',
+      '修复星海竞技场渲染两张图（移除重复 PlayView），2v2 合作升级为全屏悬浮 HUD + 可折叠战况抽屉（消除右侧文字裁切）。',
+    ],
+    itemsEn: [
+      'True 3D (x, y, z) coordinates: 3D Euclidean planetDistance (2D backward-compatible), symmetric assign3DElevation, enabled on Spire F24/28/34/35 and toggleable in Quick Play & Challenges.',
+      'Head-on lane fleet interception (fleetIntercept): opposing fleets collide mid-lane with shockwave VFX; solChampion & deepseekBlitz upgraded with counter-intercept logic.',
+      '3D art & smoothness overhaul: real performance.now() dt fixes 120Hz fleet stutter + final-hop glide, right-drag orbit + explicit Orbit toggle, Fresnel atmosphere shaders, 512×256 bump/cloud textures, and ion thruster trails.',
+      'Fixed duplicate PlayView in Star Arena and upgraded 2v2 Co-op to fullscreen floating HUD with collapsible scoreboard drawer.',
+    ],
+  },
+  {
     version: 'v2.0.0',
     date: '2026-12-19',
     titleZh: '全屏客户端游戏壳 · Three.js 3D 星海 · 自定义挑战 · WebRTC 好友房',

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createInitialState, createSnapshot } from '../core/engine';
+import { assign3DElevation } from '../core/mapGenerator';
 import {
   computeFogIntel,
   createTopologyBotView,
@@ -30,7 +31,14 @@ import { Replay, type Cosmetics } from './Replay';
 import { SpaceCanvas } from './SpaceCanvas';
 import { WinRateBar } from './WinRateBar';
 
-interface MatchConfig { bot: Bot; preset: Preset; seed: number; topology?: SpireTopology }
+interface MatchConfig {
+  bot: Bot;
+  preset: Preset;
+  seed: number;
+  topology?: SpireTopology;
+  fleetIntercept?: boolean;
+  space3d?: boolean;
+}
 interface PlayProps {
   cosmetics: Cosmetics;
   opponent?: Bot;
@@ -55,7 +63,14 @@ const DIFFICULTY_PRESETS = [
   { id: 'grandmaster', botId: 'sol-champion', labelZh: '🔴 宗师', labelEn: '🔴 Grandmaster' },
 ] as const;
 const ratios = [0.25, 0.5, 0.75, 1];
-const init = ({ preset, seed }: MatchConfig) => createInitialState(makeMap(preset, seed));
+const init = ({ preset, seed, fleetIntercept, space3d }: MatchConfig) => {
+  const raw = makeMap(preset, seed);
+  const planets = space3d ? assign3DElevation(raw, seed) : raw;
+  return createInitialState(planets, undefined, {
+    fleetIntercept: Boolean(fleetIntercept),
+    space3d: Boolean(space3d),
+  });
+};
 const computePvE = (botLevel: number, turns: number, planetRatio = 0.5): number => {
   const fn = (progression as { computePvECombatPower?: (botLevel: number, turns: number, planetRatio?: number) => number }).computePvECombatPower;
   if (typeof fn === 'function') return fn(botLevel, turns, planetRatio);
@@ -97,6 +112,8 @@ export function PlayView({
   const [preset, setPreset] = useState<Preset>(initialPreset ?? 'random');
   const [seed, setSeed] = useState(initialSeed ?? 2010);
   const [hazardMode, setHazardMode] = useState<HazardMode>(initialHazardMode ?? 'none');
+  const [fleetIntercept, setFleetIntercept] = useState(false);
+  const [space3d, setSpace3d] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [feedOpen, setFeedOpen] = useState(false);
   const [tutorialStep, setTutorialStep] = useState<1 | 2 | 3>(1);
@@ -176,13 +193,23 @@ export function PlayView({
       });
     return () => { cancelled = true; };
   }, [append, customScripts, initialPilotBot, pilotId, t]);
-  function makeConfig(bot: Bot, nextPreset: Preset, nextSeed: number, mode: HazardMode): MatchConfig {
-    const planets = makeMap(nextPreset, nextSeed);
+  function makeConfig(
+    bot: Bot,
+    nextPreset: Preset,
+    nextSeed: number,
+    mode: HazardMode,
+    nextFleetIntercept = fleetIntercept,
+    nextSpace3d = space3d
+  ): MatchConfig {
+    const raw = makeMap(nextPreset, nextSeed);
+    const planets = nextSpace3d ? assign3DElevation(raw, nextSeed) : raw;
     return {
       bot,
       preset: nextPreset,
       seed: nextSeed,
       topology: createTopologyForMode(planets, mode, nextSeed),
+      fleetIntercept: nextFleetIntercept,
+      space3d: nextSpace3d,
     };
   }
   function begin(next: MatchConfig) {
@@ -439,7 +466,23 @@ export function PlayView({
                 <option value="fog">{t('🌫️ 战争迷雾 + ⚡ 航道', '🌫️ Fog of War + ⚡ Lanes')}</option>
               </select>
             </label>
-            <button className="primary" onClick={() => begin(makeConfig(getBotById(botId), preset, seed, hazardMode))}>{t('部署新对局', 'Deploy Match')}</button>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexDirection: 'row' }}>
+              <input
+                type="checkbox"
+                checked={fleetIntercept}
+                onChange={e => setFleetIntercept(e.target.checked)}
+              />
+              <span>{t('✈️ 空战截击 (同航线对撞)', '✈️ Fleet Intercept (Head-on)')}</span>
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexDirection: 'row' }}>
+              <input
+                type="checkbox"
+                checked={space3d}
+                onChange={e => setSpace3d(e.target.checked)}
+              />
+              <span>{t('🌐 真 3D 坐标 (XYZ)', '🌐 True 3D (XYZ)')}</span>
+            </label>
+            <button className="primary" onClick={() => begin(makeConfig(getBotById(botId), preset, seed, hazardMode, fleetIntercept, space3d))}>{t('部署新对局', 'Deploy Match')}</button>
           </div>
         )}
       </section>

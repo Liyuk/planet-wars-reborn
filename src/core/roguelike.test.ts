@@ -972,6 +972,9 @@ describe('roguelike core', () => {
       expect(view.rules?.planetShipCap).toBe(180);
       expect(view.rules?.solarFlareInTurns).toBe(12);
       expect(view.rules?.neutralAwakenInTurns).toBe(10);
+      expect(view.rules?.fleetIntercept).toBe(true);
+      expect(view.rules?.space3d).toBe(true);
+      expect(f35.game.planets.some((p) => (p.z ?? 0) !== 0)).toBe(true);
 
       // Order cap truncates > maxOrdersPerTurn
       const p1 = f35.game.planets.find((p) => p.owner === 1)!;
@@ -1129,5 +1132,41 @@ describe('custom challenge hash', () => {
     expect(battle.planetShipCap).toBe(180);
     expect(battle.solarFlarePeriod).toBe(12);
     expect(ALL_BOTS.some((bot) => bot.info.id === battle.botId)).toBe(true);
+  });
+
+  it('runs all 30 built-in bots crash-free on F35 with space3d and fleetIntercept and logs intercept events', () => {
+    const f35 = initStageBattle(35, [], 9900);
+    expect(f35.game.space3d).toBe(true);
+    expect(f35.game.fleetIntercept).toBe(true);
+
+    const view1 = createSpireBotView(f35, 1);
+    expect(view1.rules?.space3d).toBe(true);
+    expect(view1.rules?.fleetIntercept).toBe(true);
+
+    for (const bot of ALL_BOTS) {
+      const orders = bot.decideOrders(view1);
+      expect(Array.isArray(orders)).toBe(true);
+    }
+
+    // Verify stepRoguelikeTurn logs intercept events when fleets collide head-on
+    const p1 = f35.game.planets.find((p) => p.owner === 1)!;
+    const p2 = f35.game.planets.find((p) => p.owner === 2)!;
+    p1.ships = 200;
+    p2.ships = 200;
+    // Remove topology hazards so direct lane 1 <-> 2 is guaranteed unblocked
+    let battle = { ...f35, topology: { hyperspaceLanes: [] } } as typeof f35;
+    battle = stepRoguelikeTurn(
+      battle,
+      [{ sourceId: p1.id, destinationId: p2.id, ships: 30 }],
+      [{ sourceId: p2.id, destinationId: p1.id, ships: 20 }]
+    );
+    let sawInterceptLog = false;
+    for (let t = 0; t < 40 && !sawInterceptLog; t++) {
+      battle = stepRoguelikeTurn(battle, [], []);
+      if (battle.events.some((e) => e.includes('💥 空中截击！'))) {
+        sawInterceptLog = true;
+      }
+    }
+    expect(sawInterceptLog).toBe(true);
   });
 });

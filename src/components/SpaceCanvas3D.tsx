@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AdditiveBlending,
   AmbientLight,
   BoxGeometry,
   BufferGeometry,
@@ -11,6 +12,7 @@ import {
   DodecahedronGeometry,
   DoubleSide,
   Float32BufferAttribute,
+  FrontSide,
   Group,
   IcosahedronGeometry,
   Line,
@@ -27,6 +29,7 @@ import {
   Raycaster,
   RingGeometry,
   Scene,
+  ShaderMaterial,
   SphereGeometry,
   Sprite,
   SpriteMaterial,
@@ -82,6 +85,8 @@ GEO_POD.rotateX(Math.PI / 2);
 const GEO_CRESCENT_ARC = new TorusGeometry(0.24, 0.045, 6, 16, Math.PI * 1.25);
 GEO_CRESCENT_ARC.rotateX(Math.PI / 2);
 GEO_CRESCENT_ARC.rotateY(-Math.PI * 0.625);
+const GEO_THRUSTER_PLUME = new ConeGeometry(0.085, 0.44, 6);
+GEO_THRUSTER_PLUME.rotateX(-Math.PI / 2);
 
 const DEFAULT_YAW = 0;
 const DEFAULT_PITCH = 34;
@@ -93,6 +98,7 @@ function planetRadius(planet: Planet): number {
 }
 
 function planetElevation(planet: Planet, seed = 0): number {
+  if (planet.z !== undefined && planet.z !== 0) return planet.z;
   const h = Math.sin((planet.id + 1) * 12.9898 + planet.x * 78.233 + planet.y * 37.719 + seed * 19.13) * 43758.5453;
   const frac = h - Math.floor(h);
   return Number(((frac * 2 - 1) * 1.8).toFixed(3));
@@ -106,85 +112,239 @@ function fleetScale(skin: FleetSkinId, ships: number): number {
   return bulk;
 }
 
-// Procedural CanvasTexture cache per PlanetSkinId
-const SKIN_TEXTURE_CACHE = new Map<PlanetSkinId, CanvasTexture>();
+interface SkinTexturePair {
+  map: CanvasTexture;
+  bumpMap: CanvasTexture;
+}
 
-function getSkinTexture(skin: PlanetSkinId): CanvasTexture | null {
+// Procedural 512x256 value-noise texture & bumpMap cache per PlanetSkinId
+const SKIN_TEXTURE_CACHE = new Map<PlanetSkinId, SkinTexturePair>();
+let CLOUD_TEXTURE_CACHE: CanvasTexture | null = null;
+
+function hash2D(ix: number, iy: number, seed: number): number {
+  const n = Math.sin(ix * 127.1 + iy * 311.7 + seed * 74.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function periodicValueNoise(u: number, v: number, freqX: number, freqY: number, seed: number): number {
+  const x = u * freqX;
+  const y = v * freqY;
+  const ix0 = Math.floor(x);
+  const iy0 = Math.floor(y);
+  const fx = x - ix0;
+  const fy = y - iy0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const wx0 = ((ix0 % freqX) + freqX) % freqX;
+  const wx1 = (wx0 + 1) % freqX;
+  const wy0 = ((iy0 % freqY) + freqY) % freqY;
+  const wy1 = (wy0 + 1) % freqY;
+  const n00 = hash2D(wx0, wy0, seed);
+  const n10 = hash2D(wx1, wy0, seed);
+  const n01 = hash2D(wx0, wy1, seed);
+  const n11 = hash2D(wx1, wy1, seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+function fbmPeriodic(u: number, v: number, baseFreqX: number, baseFreqY: number, octaves: number, seed: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let fx = baseFreqX;
+  let fy = baseFreqY;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * periodicValueNoise(u, v, fx, fy, seed + i * 17.3);
+    norm += amp;
+    amp *= 0.5;
+    fx *= 2;
+    fy *= 2;
+  }
+  return sum / norm;
+}
+
+function getCloudTexture(): CanvasTexture {
+  if (CLOUD_TEXTURE_CACHE) return CLOUD_TEXTURE_CACHE;
+  const W = 512;
+  const H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(W, H);
+    const data = img.data;
+    for (let y = 0; y < H; y++) {
+      const v = y / H;
+      const latFade = Math.sin(v * Math.PI);
+      for (let x = 0; x < W; x++) {
+        const u = x / W;
+        const n = fbmPeriodic(u + 0.12 * Math.sin(v * Math.PI * 2), v, 8, 4, 4, 91.7);
+        const density = Math.max(0, (n - 0.52) * 2.4) * (0.45 + 0.55 * latFade);
+        const idx = (y * W + x) * 4;
+        data[idx] = 244;
+        data[idx + 1] = 248;
+        data[idx + 2] = 255;
+        data[idx + 3] = Math.min(230, Math.round(density * 235));
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  const tex = new CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  CLOUD_TEXTURE_CACHE = tex;
+  return tex;
+}
+
+function getSkinTextures(skin: PlanetSkinId): SkinTexturePair | null {
   if (skin === 'crystal-core' || skin === 'quantum-orb' || skin === 'citadel-hex') return null;
   const cached = SKIN_TEXTURE_CACHE.get(skin);
   if (cached) return cached;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    if (skin === 'terrestrial') {
-      ctx.fillStyle = '#b8d4ea';
-      ctx.fillRect(0, 0, 128, 64);
-      ctx.fillStyle = '#7cb98e';
-      for (let i = 0; i < 14; i++) {
-        const x = (i * 23 + 11) % 128;
-        const y = 10 + ((i * 17) % 44);
-        ctx.beginPath();
-        ctx.ellipse(x, y, 12 + (i % 7), 6 + (i % 5), i * 0.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = 'rgba(255,255,255,0.38)';
-      for (let i = 0; i < 8; i++) {
-        ctx.fillRect((i * 19) % 110, (i * 9 + 4) % 58, 22, 3);
-      }
-    } else if (skin === 'cyber-grid') {
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(0, 0, 128, 64);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
-      for (let x = 0; x <= 128; x += 16) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, 64);
-        ctx.stroke();
-      }
-      for (let y = 0; y <= 64; y += 16) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(128, y);
-        ctx.stroke();
-      }
-    } else if (skin === 'volcanic-forge') {
-      ctx.fillStyle = '#332b2b';
-      ctx.fillRect(0, 0, 128, 64);
-      ctx.strokeStyle = '#ff6b1a';
-      ctx.lineWidth = 2.2;
-      for (let i = 0; i < 12; i++) {
-        const sx = (i * 17) % 128;
-        const sy = (i * 11) % 64;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo((sx + 18) % 128, (sy + 14) % 64);
-        ctx.lineTo((sx + 28) % 128, (sy + 6) % 64);
-        ctx.stroke();
-      }
-    } else if (skin === 'saturn-halo') {
-      const bands = ['#e7d3b0', '#d1b388', '#f0dfc4', '#b99365', '#e4caa0', '#c7a477'];
-      const bandH = 64 / bands.length;
-      bands.forEach((c, idx) => {
-        ctx.fillStyle = c;
-        ctx.fillRect(0, idx * bandH, 128, bandH + 1);
-      });
-    } else if (skin === 'dyson-ring') {
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(0, 0, 128, 64);
-      ctx.fillStyle = '#94a3b8';
-      for (let y = 8; y < 64; y += 16) {
-        ctx.fillRect(0, y, 128, 4);
+  const W = 512;
+  const H = 256;
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = W;
+  colorCanvas.height = H;
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = W;
+  bumpCanvas.height = H;
+
+  const cCtx = colorCanvas.getContext('2d');
+  const bCtx = bumpCanvas.getContext('2d');
+
+  if (cCtx && bCtx) {
+    const cImg = cCtx.createImageData(W, H);
+    const bImg = bCtx.createImageData(W, H);
+    const cd = cImg.data;
+    const bd = bImg.data;
+
+    for (let y = 0; y < H; y++) {
+      const v = y / H;
+      const polar = Math.abs(v - 0.5) * 2;
+      for (let x = 0; x < W; x++) {
+        const u = x / W;
+        const idx = (y * W + x) * 4;
+        let r = 200;
+        let g = 200;
+        let b = 200;
+        let height = 128;
+
+        if (skin === 'terrestrial') {
+          const cont = fbmPeriodic(u, v, 6, 3, 4, 11.3);
+          const detail = fbmPeriodic(u, v, 18, 9, 3, 47.1);
+          const elev = cont * 0.78 + detail * 0.22;
+          if (polar > 0.84 - detail * 0.08) {
+            // Polar ice caps
+            r = 232;
+            g = 242;
+            b = 252;
+            height = 175 + Math.round(detail * 40);
+          } else if (elev > 0.52) {
+            // Continents & highlands
+            const hNorm = (elev - 0.52) / 0.48;
+            r = Math.round(115 + hNorm * 85);
+            g = Math.round(176 + (1 - hNorm * 0.45) * 42);
+            b = Math.round(126 + hNorm * 40);
+            height = 148 + Math.round(hNorm * 105);
+          } else {
+            // Oceans
+            const depth = elev / 0.52;
+            r = Math.round(118 + depth * 58);
+            g = Math.round(166 + depth * 44);
+            b = Math.round(212 + depth * 28);
+            height = Math.round(70 + depth * 45);
+          }
+        } else if (skin === 'volcanic-forge') {
+          const crust = fbmPeriodic(u, v, 8, 4, 4, 29.4);
+          const ridge = Math.abs(fbmPeriodic(u, v, 14, 7, 3, 63.2) - 0.5) * 2;
+          const lava = Math.max(0, 1 - ridge * 4.2);
+          if (lava > 0.12) {
+            r = Math.min(255, Math.round(210 + lava * 45));
+            g = Math.round(72 + lava * 130);
+            b = Math.round(18 + lava * 32);
+            height = Math.round(50 + (1 - lava) * 60);
+          } else {
+            const rock = 36 + Math.round(crust * 44);
+            r = rock + 12;
+            g = rock;
+            b = rock + 4;
+            height = Math.round(130 + crust * 120);
+          }
+        } else if (skin === 'cyber-grid') {
+          const gx = Math.abs(((u * 16) % 1) - 0.5);
+          const gy = Math.abs(((v * 8) % 1) - 0.5);
+          const line = gx < 0.055 || gy < 0.055;
+          const node = gx < 0.12 && gy < 0.12;
+          const texN = fbmPeriodic(u, v, 12, 6, 2, 7.7);
+          if (line) {
+            r = 228;
+            g = 244;
+            b = 255;
+            height = 225;
+          } else if (node) {
+            r = 190;
+            g = 225;
+            b = 250;
+            height = 195;
+          } else {
+            const base = 115 + Math.round(texN * 35);
+            r = base;
+            g = base + 14;
+            b = base + 30;
+            height = 95 + Math.round(texN * 30);
+          }
+        } else if (skin === 'saturn-halo') {
+          const warp = fbmPeriodic(u, v, 6, 12, 3, 53.9) * 0.045;
+          const band = Math.sin((v + warp) * Math.PI * 14) * 0.5 + 0.5;
+          const fine = fbmPeriodic(u, v, 10, 20, 2, 19.2);
+          const lum = 0.7 + band * 0.22 + fine * 0.08;
+          r = Math.min(255, Math.round(238 * lum));
+          g = Math.min(255, Math.round(208 * lum));
+          b = Math.min(255, Math.round(162 * lum));
+          height = Math.round(105 + band * 60 + fine * 30);
+        } else {
+          // dyson-ring
+          const panel = fbmPeriodic(u, v, 16, 8, 2, 81.1);
+          const seam = ((u * 24) % 1) < 0.06 || ((v * 10) % 1) < 0.08;
+          if (seam) {
+            r = 100;
+            g = 116;
+            b = 139;
+            height = 75;
+          } else {
+            const vShade = 175 + Math.round(panel * 55);
+            r = vShade;
+            g = vShade + 6;
+            b = Math.min(255, vShade + 14);
+            height = 155 + Math.round(panel * 70);
+          }
+        }
+
+        cd[idx] = r;
+        cd[idx + 1] = g;
+        cd[idx + 2] = b;
+        cd[idx + 3] = 255;
+
+        bd[idx] = height;
+        bd[idx + 1] = height;
+        bd[idx + 2] = height;
+        bd[idx + 3] = 255;
       }
     }
+
+    cCtx.putImageData(cImg, 0, 0);
+    bCtx.putImageData(bImg, 0, 0);
   }
-  const tex = new CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  SKIN_TEXTURE_CACHE.set(skin, tex);
-  return tex;
+
+  const map = new CanvasTexture(colorCanvas);
+  map.needsUpdate = true;
+  const bumpMap = new CanvasTexture(bumpCanvas);
+  bumpMap.needsUpdate = true;
+  const pair = { map, bumpMap };
+  SKIN_TEXTURE_CACHE.set(skin, pair);
+  return pair;
 }
 
 interface LabelEntry {
@@ -263,7 +423,12 @@ function detailsVisibleWithEmitters(
   return near;
 }
 
-function buildFleetMesh(skin: FleetSkinId, mat: MeshLambertMaterial, accentMat: MeshBasicMaterial): Group {
+function buildFleetMesh(
+  skin: FleetSkinId,
+  mat: MeshLambertMaterial,
+  accentMat: MeshBasicMaterial,
+  thrusterMat: MeshBasicMaterial
+): Group {
   const g = new Group();
   if (skin === 'chevron') {
     const nose = new Mesh(GEO_CONE_FUSELAGE, mat);
@@ -337,15 +502,43 @@ function buildFleetMesh(skin: FleetSkinId, mat: MeshLambertMaterial, accentMat: 
     rearWing.position.set(0, 0.03, -0.2);
     g.add(mainWing, rearWing);
   }
+  const plume = new Mesh(GEO_THRUSTER_PLUME, thrusterMat);
+  plume.position.set(0, 0, -0.4);
+  g.add(plume);
   return g;
 }
+
+const FRESNEL_VERT = `
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  void main() {
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vNormal = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const FRESNEL_FRAG = `
+  uniform vec3 uColor;
+  uniform float uIntensity;
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  void main() {
+    float ndotv = clamp(dot(normalize(vNormal), normalize(vViewDir)), 0.0, 1.0);
+    float fresnel = pow(1.0 - ndotv, 2.6);
+    gl_FragColor = vec4(uColor, fresnel * uIntensity);
+  }
+`;
 
 interface PlanetNode {
   group: Group;
   core: Mesh;
   coreMat: MeshPhongMaterial;
+  atmoMat: ShaderMaterial;
+  cloudMesh?: Mesh;
   attachments: Mesh[];
-  attachmentMats: Array<MeshBasicMaterial | MeshPhongMaterial | MeshLambertMaterial>;
+  attachmentMats: Array<MeshBasicMaterial | MeshPhongMaterial | MeshLambertMaterial | ShaderMaterial>;
   tether: Mesh;
   baseRing: Mesh;
   skinId: PlanetSkinId;
@@ -355,7 +548,7 @@ function createPlanetNode(id: number, skin: PlanetSkinId, color: number): Planet
   const group = new Group();
   group.userData.id = id;
 
-  const tex = getSkinTexture(skin);
+  const texPair = getSkinTextures(skin);
   const coreGeo =
     skin === 'crystal-core'
       ? GEO_CRYSTAL
@@ -365,7 +558,9 @@ function createPlanetNode(id: number, skin: PlanetSkinId, color: number): Planet
 
   const coreMat = new MeshPhongMaterial({
     color,
-    map: tex,
+    map: texPair?.map ?? null,
+    bumpMap: texPair?.bumpMap ?? null,
+    bumpScale: 0.045,
     shininess: skin === 'crystal-core' ? 95 : skin === 'quantum-orb' ? 75 : 35,
     flatShading: skin === 'crystal-core' || skin === 'citadel-hex',
   });
@@ -374,7 +569,40 @@ function createPlanetNode(id: number, skin: PlanetSkinId, color: number): Planet
   group.add(core);
 
   const attachments: Mesh[] = [];
-  const attachmentMats: Array<MeshBasicMaterial | MeshPhongMaterial | MeshLambertMaterial> = [];
+  const attachmentMats: Array<MeshBasicMaterial | MeshPhongMaterial | MeshLambertMaterial | ShaderMaterial> = [];
+
+  const atmoMat = new ShaderMaterial({
+    vertexShader: FRESNEL_VERT,
+    fragmentShader: FRESNEL_FRAG,
+    uniforms: {
+      uColor: { value: new Color(color) },
+      uIntensity: { value: 0.72 },
+    },
+    transparent: true,
+    blending: AdditiveBlending,
+    side: FrontSide,
+    depthWrite: false,
+  });
+  const atmoMesh = new Mesh(GEO_SPHERE_SMOOTH, atmoMat);
+  atmoMesh.scale.setScalar(1.15);
+  group.add(atmoMesh);
+  attachments.push(atmoMesh);
+  attachmentMats.push(atmoMat);
+
+  let cloudMesh: Mesh | undefined;
+  if (skin === 'terrestrial') {
+    const cloudMat = new MeshLambertMaterial({
+      map: getCloudTexture(),
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+    });
+    cloudMesh = new Mesh(GEO_SPHERE_SMOOTH, cloudMat);
+    cloudMesh.scale.setScalar(1.038);
+    group.add(cloudMesh);
+    attachments.push(cloudMesh);
+    attachmentMats.push(cloudMat);
+  }
 
   if (skin === 'cyber-grid') {
     const wireMat = new MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.42 });
@@ -435,7 +663,7 @@ function createPlanetNode(id: number, skin: PlanetSkinId, color: number): Planet
   baseRing.rotation.x = -Math.PI / 2;
   attachmentMats.push(tetherMat, baseRingMat);
 
-  return { group, core, coreMat, attachments, attachmentMats, tether, baseRing, skinId: skin };
+  return { group, core, coreMat, atmoMat, cloudMesh, attachments, attachmentMats, tether, baseRing, skinId: skin };
 }
 
 function disposePlanetNode(node: PlanetNode, scene: Scene) {
@@ -709,11 +937,13 @@ export default function SpaceCanvas3D(props: Props) {
     targetYaw: DEFAULT_YAW,
     targetPitch: DEFAULT_PITCH,
     panMode: false,
+    orbitMode: false,
   });
 
   const [zoom, setZoom] = useState(1);
   const [isPanned, setIsPanned] = useState(false);
   const [panMode, setPanMode] = useState(false);
+  const [orbitMode, setOrbitMode] = useState(false);
   const [failed, setFailed] = useState(false);
   const [tooltip, setTooltip] = useState<{ x: number; y: number; text: string } | null>(null);
   const [boxRect, setBoxRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
@@ -781,10 +1011,13 @@ export default function SpaceCanvas3D(props: Props) {
       skin: FleetSkinId;
       tint: number;
       fleet: Fleet;
+      arriving?: boolean;
     }
     const fleetNodes = new Map<number, FleetNode>();
+    const prevFleets = new Map<number, Fleet>();
     const fleetBodyMats = new Map<number, MeshLambertMaterial>();
     const fleetAccentMats = new Map<number, MeshBasicMaterial>();
+    const fleetThrusterMats = new Map<number, MeshBasicMaterial>();
 
     const getFleetMats = (tint: number) => {
       let body = fleetBodyMats.get(tint);
@@ -798,11 +1031,60 @@ export default function SpaceCanvas3D(props: Props) {
         accent = new MeshBasicMaterial({ color: c });
         fleetAccentMats.set(tint, accent);
       }
-      return { body, accent };
+      let thruster = fleetThrusterMats.get(tint);
+      if (!thruster) {
+        const tc = new Color(tint).lerp(new Color(0x7dd3fc), 0.45);
+        thruster = new MeshBasicMaterial({
+          color: tc,
+          transparent: true,
+          opacity: 0.78,
+          blending: AdditiveBlending,
+          depthWrite: false,
+        });
+        fleetThrusterMats.set(tint, thruster);
+      }
+      return { body, accent, thruster };
+    };
+
+    // Pooled shockwave rings for mid-air fleet interception VFX
+    interface ShockwaveRing {
+      mesh: Mesh;
+      mat: MeshBasicMaterial;
+      life: number;
+      ttl: number;
+      maxScale: number;
+    }
+    const shockwavePool: ShockwaveRing[] = [];
+    for (let i = 0; i < 24; i++) {
+      const mat = new MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.9,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new Mesh(GEO_WONDER_RING, mat);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.visible = false;
+      scene.add(mesh);
+      shockwavePool.push({ mesh, mat, life: 0, ttl: 520, maxScale: 2 });
+    }
+    let shockwaveCursor = 0;
+    const spawnShockwave = (x: number, y: number, z: number, color: number, destroyed: number) => {
+      const ring = shockwavePool[shockwaveCursor];
+      shockwaveCursor = (shockwaveCursor + 1) % shockwavePool.length;
+      ring.life = ring.ttl = 520;
+      ring.maxScale = 1.6 + Math.min(2.2, destroyed * 0.04);
+      ring.mat.color.setHex(color);
+      ring.mat.opacity = 0.9;
+      ring.mesh.position.set(x, y, z);
+      ring.mesh.scale.setScalar(0.25);
+      ring.mesh.visible = true;
     };
 
     let frame = 0;
     let elapsed = 0;
+    let lastFrameTime = performance.now();
     let lastSnapshot: TurnSnapshot | null = null;
     let lastHoverTs = 0;
     let disposed = false;
@@ -863,15 +1145,18 @@ export default function SpaceCanvas3D(props: Props) {
 
     const onDown = (ev: PointerEvent) => {
       if (drag || (ev.button !== 0 && ev.button !== 1 && ev.button !== 2)) return;
-      const isOrbitGesture = (ev.button === 0 && ev.altKey) || (ev.button === 2 && ev.shiftKey);
+      const isExplicitOrbit = (ev.button === 0 && ev.altKey) || (ev.button === 2 && ev.shiftKey);
       const isPanGesture = ev.button === 1;
-      const source = isOrbitGesture || isPanGesture ? undefined : hitPlanet(ev);
+      const source = isExplicitOrbit || isPanGesture ? undefined : hitPlanet(ev);
+      const isRightEmpty = ev.button === 2 && !source;
+      const orbitOnEmpty = ev.button === 0 && cameraState.current.orbitMode && !source;
       const panOnEmpty = ev.button === 0 && cameraState.current.panMode && !source;
-      const mode: 'action' | 'pan' | 'orbit' = isOrbitGesture
-        ? 'orbit'
-        : isPanGesture || panOnEmpty
-          ? 'pan'
-          : 'action';
+      const mode: 'action' | 'pan' | 'orbit' =
+        isExplicitOrbit || isRightEmpty || orbitOnEmpty
+          ? 'orbit'
+          : isPanGesture || panOnEmpty
+            ? 'pan'
+            : 'action';
       const current = propsRef.current;
       if (mode === 'action' && ((!current.onSelect && !current.onSend) || current.snapshot.winner !== null)) return;
       ev.preventDefault();
@@ -985,7 +1270,12 @@ export default function SpaceCanvas3D(props: Props) {
       setBoxRect(null);
       if (ev.type !== 'pointerup') return;
       const current = propsRef.current;
-      if (start.mode === 'orbit') return;
+      if (start.mode === 'orbit') {
+        if (!start.moved && start.button === 0 && !ev.altKey && !ev.shiftKey && current.snapshot.winner === null) {
+          current.onSelect?.([], false);
+        }
+        return;
+      }
       if (start.mode === 'pan') {
         if (!start.moved && start.button === 0 && !ev.altKey && !ev.shiftKey && current.snapshot.winner === null) {
           current.onSelect?.([], false);
@@ -1058,7 +1348,7 @@ export default function SpaceCanvas3D(props: Props) {
     observer.observe(host);
     resize();
 
-    const syncScene = (snapshot: TurnSnapshot) => {
+    const syncScene = (snapshot: TurnSnapshot, forward = false) => {
       const current = propsRef.current;
       const theme = THEMES[current.themeId];
       const bg = new Color(theme.bg);
@@ -1125,6 +1415,18 @@ export default function SpaceCanvas3D(props: Props) {
             ? 0.55
             : (current.planetHeatmap?.[planet.id] ?? 0) * 0.4;
         }
+
+        // Update Fresnel atmosphere rim shader
+        const atmoHex =
+          !visible
+            ? 0x1e293b
+            : skinId === 'volcanic-forge' && planet.owner === 0
+              ? 0xff6b1a
+              : skinId === 'cyber-grid' || skinId === 'quantum-orb'
+                ? (planet.owner === 0 ? 0x38bdf8 : displayColor)
+                : displayColor;
+        (node.atmoMat.uniforms.uColor.value as Color).setHex(atmoHex);
+        node.atmoMat.uniforms.uIntensity.value = visible ? (selected.has(planet.id) ? 1.05 : 0.72) : 0.22;
 
         const radius = planetRadius(planet);
         node.group.scale.setScalar(radius);
@@ -1196,20 +1498,76 @@ export default function SpaceCanvas3D(props: Props) {
           fnode = undefined;
         }
         if (!fnode) {
-          const { body, accent } = getFleetMats(tint);
-          const group = buildFleetMesh(fleetSkin, body, accent);
-          fnode = { group, skin: fleetSkin, tint, fleet };
+          const { body, accent, thruster } = getFleetMats(tint);
+          const group = buildFleetMesh(fleetSkin, body, accent, thruster);
+          fnode = { group, skin: fleetSkin, tint, fleet, arriving: false };
           fleetNodes.set(fleet.id, fnode);
           scene.add(group);
         }
         fnode.fleet = fleet;
+        fnode.arriving = false;
         fnode.group.scale.setScalar(fleetScale(fleetSkin, fleet.ships));
+      }
+
+      // Smooth final-hop landing interpolation: keep arriving fleets from previous turn until progress === 1
+      if (forward) {
+        for (const [id, pf] of prevFleets) {
+          if (fleetSeen.has(id) || pf.turnsRemaining !== 1) continue;
+          const hidden = Boolean(
+            current.topology?.fogOfWar &&
+            pf.owner !== 1 &&
+            lastSnapshot &&
+            !isFleetVisibleToPlayer(
+              pf,
+              lastSnapshot.planets,
+              lastSnapshot.fleets,
+              1,
+              current.topology.fogOfWar.sensorRadius,
+              current.topology.fogOfWar.jammingClouds
+            )
+          );
+          if (hidden) continue;
+          fleetSeen.add(id);
+          const tint = colorOf(pf.owner, current.fleetSlots?.[pf.id]);
+          let fnode = fleetNodes.get(id);
+          if (fnode && (fnode.skin !== fleetSkin || fnode.tint !== tint)) {
+            scene.remove(fnode.group);
+            fleetNodes.delete(id);
+            fnode = undefined;
+          }
+          if (!fnode) {
+            const { body, accent, thruster } = getFleetMats(tint);
+            const group = buildFleetMesh(fleetSkin, body, accent, thruster);
+            fnode = { group, skin: fleetSkin, tint, fleet: pf, arriving: true };
+            fleetNodes.set(id, fnode);
+            scene.add(group);
+          } else {
+            fnode.fleet = pf;
+            fnode.arriving = true;
+          }
+          fnode.group.scale.setScalar(fleetScale(fleetSkin, pf.ships));
+        }
       }
 
       for (const [id, fnode] of fleetNodes) {
         if (fleetSeen.has(id)) continue;
         scene.remove(fnode.group);
         fleetNodes.delete(id);
+      }
+
+      prevFleets.clear();
+      for (const f of snapshot.fleets) prevFleets.set(f.id, f);
+
+      if (forward && snapshot.interceptEvents?.length) {
+        for (const ev of snapshot.interceptEvents) {
+          const evColor =
+            ev.survivorOwner === 1
+              ? colorOf(1)
+              : ev.survivorOwner === 2
+                ? colorOf(2)
+                : 0xfbbf24;
+          spawnShockwave(ev.x, ev.z ?? 0, ev.y, evColor, ev.destroyed);
+        }
       }
 
       overlay.sync(
@@ -1267,28 +1625,55 @@ export default function SpaceCanvas3D(props: Props) {
       );
       camera.lookAt(targetX, 0, targetZ);
 
+      const now = performance.now();
+      const dt = Math.min(50, Math.max(0, now - lastFrameTime));
+      lastFrameTime = now;
+      const dtScale = dt / 16.6667;
+
       if (current.snapshot !== lastSnapshot) {
+        const forward = current.animate !== false && lastSnapshot !== null && current.snapshot.turn === lastSnapshot.turn + 1;
         elapsed = 0;
-        lastSnapshot = current.snapshot;
         dirtyRef.current = false;
-        syncScene(current.snapshot);
+        syncScene(current.snapshot, forward);
+        lastSnapshot = current.snapshot;
       } else {
         if (dirtyRef.current) {
           dirtyRef.current = false;
-          syncScene(current.snapshot);
+          syncScene(current.snapshot, false);
         }
-        elapsed += 16;
+        elapsed += dt;
       }
 
-      // Gently rotate planets on their axis
+      // Gently rotate planets and terrestrial cloud layers on their axis
       for (const node of planetNodes.values()) {
-        node.group.rotation.y += 0.004;
+        node.group.rotation.y += 0.004 * dtScale;
+        if (node.cloudMesh) {
+          node.cloudMesh.rotation.y += 0.0022 * dtScale;
+        }
+      }
+
+      // Update pooled interception shockwave rings
+      for (const ring of shockwavePool) {
+        if (ring.life <= 0) continue;
+        ring.life -= dt;
+        if (ring.life <= 0) {
+          ring.mesh.visible = false;
+          continue;
+        }
+        const progress = 1 - ring.life / ring.ttl;
+        ring.mesh.scale.setScalar(0.25 + progress * ring.maxScale);
+        ring.mat.opacity = (1 - progress) * 0.9;
       }
 
       // Update fleet positions along smooth 3D parabolic arcs & orient along 3D tangent
       const turnMs = Math.max(16, current.turnMs ?? 340);
       const anim = current.animate === false ? 1 : Math.min(1, elapsed / turnMs);
-      for (const fnode of fleetNodes.values()) {
+      for (const [id, fnode] of fleetNodes) {
+        if (fnode.arriving && (anim >= 1 || current.animate === false)) {
+          scene.remove(fnode.group);
+          fleetNodes.delete(id);
+          continue;
+        }
         const fleet = fnode.fleet;
         const src = current.snapshot.planets[fleet.sourceId];
         const dst = current.snapshot.planets[fleet.destinationId];
@@ -1296,7 +1681,7 @@ export default function SpaceCanvas3D(props: Props) {
 
         const srcAlt = planetElevations.get(src.id) ?? 0;
         const dstAlt = planetElevations.get(dst.id) ?? 0;
-        const end = 1 - fleet.turnsRemaining / Math.max(1, fleet.totalTurns);
+        const end = fnode.arriving ? 1 : 1 - fleet.turnsRemaining / Math.max(1, fleet.totalTurns);
         const start = current.animate === false ? end : Math.max(0, end - 1 / Math.max(1, fleet.totalTurns));
         const tVal = start + (end - start) * anim;
 
@@ -1354,8 +1739,16 @@ export default function SpaceCanvas3D(props: Props) {
 
       for (const mat of fleetBodyMats.values()) mat.dispose();
       for (const mat of fleetAccentMats.values()) mat.dispose();
+      for (const mat of fleetThrusterMats.values()) mat.dispose();
       fleetBodyMats.clear();
       fleetAccentMats.clear();
+      fleetThrusterMats.clear();
+
+      for (const ring of shockwavePool) {
+        scene.remove(ring.mesh);
+        ring.mat.dispose();
+      }
+      shockwavePool.length = 0;
 
       scene.remove(starfield);
       starfield.geometry.dispose();
@@ -1388,6 +1781,7 @@ export default function SpaceCanvas3D(props: Props) {
         zoom={zoom}
         isPanned={isPanned}
         panMode={panMode}
+        orbitMode={orbitMode}
         renderMode={props.renderMode ?? '3d'}
         onZoomIn={() => zoomBy(0.25)}
         onZoomOut={() => zoomBy(-0.25)}
@@ -1402,8 +1796,24 @@ export default function SpaceCanvas3D(props: Props) {
         }}
         onTogglePan={() => {
           setPanMode((prev) => {
-            cameraState.current.panMode = !prev;
-            return !prev;
+            const next = !prev;
+            cameraState.current.panMode = next;
+            if (next) {
+              cameraState.current.orbitMode = false;
+              setOrbitMode(false);
+            }
+            return next;
+          });
+        }}
+        onToggleOrbit={() => {
+          setOrbitMode((prev) => {
+            const next = !prev;
+            cameraState.current.orbitMode = next;
+            if (next) {
+              cameraState.current.panMode = false;
+              setPanMode(false);
+            }
+            return next;
           });
         }}
         onToggleRenderMode={props.onToggleRenderMode}

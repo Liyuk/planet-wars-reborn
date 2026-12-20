@@ -6,15 +6,23 @@ import {
   createInitialState,
   DEFAULT_MAX_TURNS,
   planetDistance,
+  resolveHeadOnInterceptions,
   stepTurn,
 } from './engine';
 import { getBotById } from './bots';
-import { createRng, generateMegaGalaxyMap, getMapByPreset, MAP_PRESETS } from './mapGenerator';
+import {
+  assign3DElevation,
+  createRng,
+  generateMegaGalaxyMap,
+  getMapByPreset,
+  MAP_PRESETS,
+} from './mapGenerator';
 import type {
   BotGameView,
   BotGameRules,
   Fleet,
   GameState,
+  InterceptEvent,
   MatchWinner,
   Order,
   Owner,
@@ -721,6 +729,8 @@ export interface SpireStageDef {
   planetShipCap?: number;
   solarFlarePeriod?: number;
   neutralAwakenPeriod?: number;
+  fleetIntercept?: boolean;
+  space3d?: boolean;
   challengeTagZh?: string;
   challengeTagEn?: string;
   lore: string;
@@ -1155,6 +1165,9 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'nebula-ring',
     wonders: 2,
     enemyStartingShips: 120,
+    fleetIntercept: true,
+    challengeTagZh: '✈️ 空战截击：同航线对向舰队将在中段迎面互毁',
+    challengeTagEn: '✈️ Fleet Intercept: opposing fleets on the same lane clash mid-flight',
     lore: '引力湍流限制了舰队单次跃迁燃料：超距直线强攻失效，必须依托沿途星球接力。',
     loreEn: 'Gravitational turbulence caps single-hop fuel range: direct long-range pushes fail without relay planets.',
     tip: '先抢占中继桥头堡再逐跳推进；超空间航道可不受燃料上限限制直达对岸。',
@@ -1187,6 +1200,9 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     preset: 'hyperion-crown',
     wonders: 3,
     enemyStartingShips: 125,
+    space3d: true,
+    challengeTagZh: '🌐 真 3D 空间：引入 Z 轴立体高度与真实空间航程',
+    challengeTagEn: '🌐 True 3D Space: Z-axis elevation alters real flight distances',
     lore: '黑洞引力井、战争迷雾、航程限制与周期虫洞四重叠加——只有真正理解图论的指挥官才能看穿战局。',
     loreEn: 'Black hole, fog of war, fuel range, and shifting wormholes converge around the shadow singularity.',
     tip: '围绕咽喉中继星建立雷达网，利用虫洞重连窗口打出跨区奇袭。',
@@ -1247,8 +1263,9 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     coreGrowth: 8,
     enemyExtraColonies: 1,
     enemyHomeGrowthBonus: 2,
-    challengeTagZh: '40 星宏大星域 · 黑洞禁飞 + 双超空间航道 · 敌方双母星',
-    challengeTagEn: '40-Planet Mega-Galaxy · Black Hole + Twin Lanes · Twin Cores',
+    fleetIntercept: true,
+    challengeTagZh: '40 星宏大星域 · 黑洞禁飞 + 双超空间航道 · ✈️ 空战截击',
+    challengeTagEn: '40-Planet Mega-Galaxy · Black Hole + Twin Lanes · ✈️ Fleet Intercept',
     lore: '40 颗星辰环绕中央黑洞展开，双超空间航道让每一次多跳调度都牵动全局。',
     loreEn: '40 worlds orbit a central black hole where twin hyperspace lanes govern cross-sector tempo.',
     tip: '利用超空间航道绕开黑洞直插敌方高产分矿，防止后方闲置兵力滞留。',
@@ -1269,8 +1286,9 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     coreGrowth: 9,
     enemyExtraColonies: 1,
     enemyHomeGrowthBonus: 2,
-    challengeTagZh: '44 星宏大星域 · A+B 战争迷雾 + 单跳航程上限',
-    challengeTagEn: '44-Planet Mega-Galaxy · A+B Fog of War + Fuel Range Cap',
+    space3d: true,
+    challengeTagZh: '44 星宏大星域 · A+B 战争迷雾 + 航程上限 · 🌐 真 3D 坐标',
+    challengeTagEn: '44-Planet Mega-Galaxy · A+B Fog + Fuel Cap · 🌐 True 3D Space',
     lore: '44 颗星域笼罩在暗幕迷雾与干扰星云之下，单跳燃料限制要求搭建多级接力星网。',
     loreEn: '44 worlds vanish under dark shroud and jamming clouds with bounded single-hop fuel range.',
     tip: '派轻型侦察舰点亮干扰星云边缘，稳步向前推进接力跳板直取中央 9 产星。',
@@ -1360,8 +1378,9 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     coreGrowth: 8,
     enemyExtraColonies: 1,
     maxOrdersPerTurn: 4,
-    challengeTagZh: '📡 电磁静默：每回合仅执行前 4 条指令 · view.rules.maxOrdersPerTurn',
-    challengeTagEn: '📡 EM Silence: max 4 orders/turn · view.rules.maxOrdersPerTurn',
+    fleetIntercept: true,
+    challengeTagZh: '📡 电磁静默：每回合限 4 条指令 · ✈️ 空战截击 · view.rules',
+    challengeTagEn: '📡 EM Silence: max 4 orders/turn · ✈️ Fleet Intercept · view.rules',
     lore: '太阳风压制了指挥信道，每回合只有排在最前的 4 条指令能穿透静默抵达舰队。',
     loreEn: 'Solar interference caps command bandwidth: only your first 4 orders execute each turn.',
     tip: '脚本可读取 view.rules.maxOrdersPerTurn，把最重要、最有价值的指令排在数组最前面。',
@@ -1407,8 +1426,9 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     neutralAwakenPeriod: 10,
     bountyPlanets: 1,
     maxOrdersPerTurn: 5,
-    challengeTagZh: '🛡️ 中立苏醒每 10T (+5兵) · 赏金×1 · 指令限 5 · 迷雾',
-    challengeTagEn: '🛡️ Neutral Awaken 10T (+5) · Bounty ×1 · Max 5 Orders · Fog',
+    space3d: true,
+    challengeTagZh: '🛡️ 中立苏醒 10T · 赏金×1 · 限 5 指令 · 🌐 真 3D 坐标 · 迷雾',
+    challengeTagEn: '🛡️ Neutral Awaken 10T · Bounty ×1 · Max 5 Orders · 🌐 True 3D · Fog',
     lore: '休眠的中立星卫每 10 回合苏醒加固一次，迷雾与限流同时逼近，越晚扩张代价越高。',
     loreEn: 'Dormant neutral garrisons awaken every 10 turns (+5 ships) beneath fog and a 5-order cap.',
     tip: '结合 view.rules.neutralAwakenInTurns 与 maxOrdersPerTurn，优先在苏醒前收割高产中立星。',
@@ -1434,9 +1454,11 @@ export const SPIRE_STAGES: SpireStageDef[] = [
     planetShipCap: 180,
     solarFlarePeriod: 12,
     neutralAwakenPeriod: 10,
+    fleetIntercept: true,
+    space3d: true,
     isBoss: true,
-    challengeTagZh: '👑 全法则终考：赏金×2 · 限5指令 · 上限180 · 耀斑12T · 苏醒10T',
-    challengeTagEn: '👑 Grand Law Exam: Bounty×2 · 5 Orders · Cap 180 · Flare 12T · Awaken 10T',
+    challengeTagZh: '👑 全法则终考：赏金×2 · 限5指令 · 上限180 · 耀斑12T · 苏醒10T · ✈️ 截击 · 🌐 3D',
+    challengeTagEn: '👑 Grand Exam: Bounty×2 · 5 Orders · Cap 180 · Flare 12T · Awaken 10T · ✈️ Intercept · 🌐 3D',
     lore: '三十五层终焉殿堂：人类十五年算法智慧与全新星海法则在此汇合，唯有真正读懂 view.rules 的指挥官才能登顶。',
     loreEn: 'Floor 35 Grand Citadel: 15 years of Planet Wars AI meets every dynamic law—only view.rules mastery conquers it.',
     tip: '阅读工坊或「📖 玩法与 API 百科」中的示例，针对赏金、带宽、过载与耀斑编写专属策略！',
@@ -2144,8 +2166,8 @@ export function createSpireBotView(state: RoguelikeBattleState, player: PlayerId
           }),
         };
   const view = createTopologyBotView(gameForView, player, state.topology);
-  const rules: BotGameRules = {};
-  let hasRules = false;
+  const rules: BotGameRules = { ...(view.rules ?? {}) };
+  let hasRules = Boolean(view.rules);
   if (state.bountyPlanetIds && state.bountyPlanetIds.length > 0) {
     rules.bountyPlanetIds = [...state.bountyPlanetIds];
     hasRules = true;
@@ -2597,9 +2619,10 @@ export function initStageBattle(
   const clampedStage = Math.max(1, Math.min(MAX_SPIRE_STAGE, stage));
   const stageDef = SPIRE_STAGES.find((s) => s.stage === clampedStage) ?? SPIRE_STAGES[0];
   const safeNgPlus = Math.max(0, Math.floor(ngPlus));
-  const planets = stageDef.planetCount
+  const rawPlanets = stageDef.planetCount
     ? generateMegaGalaxyMap(seed, stageDef.planetCount, stageDef.coreGrowth ?? 8)
     : getMapByPreset(stageDef.preset, seed);
+  const planets = stageDef.space3d ? assign3DElevation(rawPlanets, seed) : rawPlanets;
 
   const levels = getRelicLevels(relics);
 
@@ -2745,7 +2768,10 @@ export function initStageBattle(
   }
 
   return {
-    game: createInitialState(planets, stageDef.maxTurns ?? DEFAULT_MAX_TURNS),
+    game: createInitialState(planets, stageDef.maxTurns ?? DEFAULT_MAX_TURNS, {
+      fleetIntercept: Boolean(stageDef.fleetIntercept),
+      space3d: Boolean(stageDef.space3d),
+    }),
     stage: stageDef.stage,
     botId,
     relicIds: [...relics],
@@ -3021,7 +3047,7 @@ export function stepRoguelikeTurn(
     singularity: getSynergyTier(battle.relicIds, 'singularity'),
   };
   const planets = clonePlanets(battle.game.planets);
-  const fleets = cloneFleets(battle.game.fleets);
+  let fleets = cloneFleets(battle.game.fleets);
   const wonders = battle.wonders.map((w) => ({ ...w }));
   const wonderByPlanet = new Map<number, PlanetWonder>();
   for (const w of wonders) {
@@ -3118,6 +3144,16 @@ export function stepRoguelikeTurn(
   }
   for (const f of fleets) {
     f.turnsRemaining -= 1;
+  }
+
+  let interceptEvents: InterceptEvent[] = [];
+  if (battle.game.fleetIntercept) {
+    const intercepted = resolveHeadOnInterceptions(fleets, planets);
+    fleets = intercepted.fleets;
+    interceptEvents = intercepted.events;
+    for (const ev of interceptEvents) {
+      events.push(`💥 空中截击！双军在航道中段互毁 ${ev.destroyed} 舰`);
+    }
   }
 
   // 3. Arrival
@@ -3457,6 +3493,9 @@ export function stepRoguelikeTurn(
       fleets: remainingFleets,
       nextFleetId: nextFleetIdRef.value,
       winner,
+      ...(battle.game.fleetIntercept ? { fleetIntercept: true } : {}),
+      ...(battle.game.space3d ? { space3d: true } : {}),
+      ...(interceptEvents.length > 0 ? { interceptEvents } : {}),
     },
     topology: nextTopology,
     wonders,
@@ -3498,7 +3537,7 @@ export function stepTurnWithTopology(
   }
 
   const planets = clonePlanets(state.planets);
-  const fleets = cloneFleets(state.fleets);
+  let fleets = cloneFleets(state.fleets);
   const nextFleetIdRef = { value: state.nextFleetId };
 
   // 1. Departure (filters blocked orders, applies hyperspace half-time and asteroid delay/attrition)
@@ -3513,6 +3552,13 @@ export function stepTurnWithTopology(
   }
   for (const f of fleets) {
     f.turnsRemaining -= 1;
+  }
+
+  let interceptEvents: InterceptEvent[] = [];
+  if (state.fleetIntercept) {
+    const intercepted = resolveHeadOnInterceptions(fleets, planets);
+    fleets = intercepted.fleets;
+    interceptEvents = intercepted.events;
   }
 
   // 3. Arrival
@@ -3584,5 +3630,8 @@ export function stepTurnWithTopology(
     fleets: remainingFleets,
     nextFleetId: nextFleetIdRef.value,
     winner,
+    ...(state.fleetIntercept ? { fleetIntercept: true } : {}),
+    ...(state.space3d ? { space3d: true } : {}),
+    ...(interceptEvents.length > 0 ? { interceptEvents } : {}),
   };
 }

@@ -2,6 +2,18 @@
 
 All notable changes to **Planet Wars Reborn** are documented in this file.
 
+## [v2.1.0] - 2026-12-19
+
+### Added
+- **True 3D `(x, y, z)` Space Coordinates (`types.ts`, `engine.ts`, `mapGenerator.ts`, `roguelike.ts`)**: Added optional `z?: number` to `Planet`, upgraded `planetDistance(a, b)` to 3D Euclidean distance when `z` is present (100% backward compatible with 2D), exported symmetric `assign3DElevation(planets, seed, maxZ = 4.5)`, enabled `space3d: true` on Spire F24/F28/F34/F35, and added toggles in Quick Play (`⚙️ 自定义战局`) and Custom Challenge (`#challenge=`).
+- **Head-on Lane Fleet Interception (`fleetIntercept`)**: Exported `resolveHeadOnInterceptions` so opposing fleets on the exact same reverse lane collide mid-flight and cancel `min(ships1, ships2)` with `InterceptEvent` shockwave VFX; enabled on Spire F22/F27/F32/F35, added standalone toggles in Quick Play & Challenge Editor, exposed via `view.rules`, and upgraded `solChampion` / `deepseekBlitz` to counter-intercept threatening incoming fleets.
+- **3D Visual & Control Overhaul (`SpaceCanvas3D.tsx`, `MapToolbar.tsx`, `SpaceCanvas.tsx`)**: Added Fresnel atmosphere rim `ShaderMaterial`, `512×256` periodic value-noise procedural planet textures with bump maps and rotating `terrestrial` clouds, additive ion thruster trails on all 7 3D spacecraft skins, pooled mid-air interception shockwave rings/sparks in both 3D and 2D, right-click drag orbit on empty space, and an explicit `🔄 旋转 / 🔄 Orbit` toolbar toggle.
+
+### Fixed
+- **120Hz 3D Fleet Stutter (`SpaceCanvas3D.tsx`)**: Replaced hardcoded `elapsed += 16` with real `performance.now()` delta time (`dt` clamped to `[0, 50]` ms) and added smooth final-hop landing interpolation so fleets glide into target planets before despawning.
+- **Star Arena Duplicate Map (`WorkshopView.tsx`)**: Removed the duplicate `{live && <PlayView ... />}` render block so Star Arena displays a single live star map while preserving `blueLabel` and `onFinish` reporting.
+- **2v2 Co-op Fullscreen Layout (`CoopView.tsx`)**: Migrated `2v2 合作` to the fullscreen floating-HUD layout with a collapsible `📋 2v2 战况` drawer, eliminating the old 2-column cramped layout and right-edge scoreboard text clipping.
+
 ## [v2.0.1] - 2026-12-19
 
 ### Changed & Fixed

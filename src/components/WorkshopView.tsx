@@ -420,18 +420,6 @@ export function WorkshopView({
           <p role="status">{busy ? t('处理中…', 'Processing…') : notice}</p>
         </section>
 
-        {live && (
-      <PlayView
-        key={session}
-        opponent={live.bot}
-        initialPilotBot={live.pilotBot}
-        initialAuto={Boolean(live.pilotBot)}
-        initialHazardMode={live.hazardMode}
-        initialSeed={live.seed}
-        blueLabel={live.pilotBot?.info.name}
-        cosmetics={cosmetics}
-      />
-    )}
     {replay && (
           <Replay
             key={session}
@@ -455,6 +443,7 @@ export function WorkshopView({
             initialAuto={Boolean(live.pilotBot)}
             initialHazardMode={live.hazardMode}
             initialSeed={live.seed}
+            blueLabel={live.pilotBot?.info.name}
             cosmetics={cosmetics}
             onFinish={
               live.script

@@ -243,6 +243,37 @@ function decideOrders(view: BotGameView): Order[] {
   }
 
   const covered = new Uint8Array(n);
+
+  // Head-on lane counter-interception when fleetIntercept rule is active
+  if (view.rules?.fleetIntercept) {
+    const interceptedIds = new Set<number>();
+    for (const i of mine) {
+      const m = planets[i];
+      const f = forecasts[i];
+      const threats = incoming[i]
+        .filter((ef) => ef.owner === 2 && ef.turnsRemaining >= 1 && !interceptedIds.has(ef.id))
+        .sort((a, b) => a.turnsRemaining - b.turnsRemaining || b.ships - a.ships);
+      for (const ef of threats) {
+        const dist = view.distance(m.id, ef.sourceId);
+        if (!Number.isFinite(dist) || dist <= 0) continue;
+        const avail = builder.getAvailable(m.id);
+        if (avail <= 0) break;
+        const preservesPlanet = f.firstLoss < Infinity && avail >= ef.ships;
+        const favorableTrade = free[i] >= ef.ships && ef.ships >= 6;
+        if (preservesPlanet || favorableTrade) {
+          const sent = builder.send(m.id, ef.sourceId, Math.min(avail, ef.ships));
+          if (sent > 0) {
+            interceptedIds.add(ef.id);
+            free[i] = Math.max(0, free[i] - sent);
+            if (preservesPlanet) {
+              covered[i] = 1;
+            }
+          }
+        }
+      }
+    }
+  }
+
   const rescues = forecasts.flatMap((f, i) => f.firstLoss < Infinity && f.firstGain <= 8 ? [i] : []).sort((a, b) => {
     const priority = (i: number) => forecasts[i].firstLoss / (2 + planets[i].growthRate);
     return priority(a) - priority(b);

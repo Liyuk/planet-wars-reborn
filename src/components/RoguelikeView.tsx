@@ -945,6 +945,16 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                   🛡️ {t(`苏醒 ${battle.neutralAwakenPeriod - (snapshot.turn % battle.neutralAwakenPeriod)}T`, `Awaken ${battle.neutralAwakenPeriod - (snapshot.turn % battle.neutralAwakenPeriod)}T`)}
                 </span>
               )}
+              {battle.game.fleetIntercept && (
+                <span className="wonder-pill" style={{ borderColor: '#38bdf8', color: '#7dd3fc' }}>
+                  {t('✈️ 空战截击', '✈️ Fleet Intercept')}
+                </span>
+              )}
+              {battle.game.space3d && (
+                <span className="wonder-pill" style={{ borderColor: '#a78bfa', color: '#c4b5fd' }}>
+                  {t('🌐 真 3D 空间', '🌐 True 3D Space')}
+                </span>
+              )}
             </div>
           )}
 
@@ -1243,6 +1253,7 @@ export function RoguelikeView({ themeId, fleetSkinId, planetSkinId, playerColor,
                 <li><b>ACT V (F21–F25)</b>：{t('A+B 战争迷雾（暗幕 + 随机干扰星云）、单跳燃料上限、动态漂移风暴与虫洞。', 'A+B Fog of War (shroud + jamming nebulae), fuel range, drifting storm & wormholes.')}</li>
                 <li><b>ACT VI (F26–F30)</b>：{t('宏大星域（36→52 颗星球）、敌方双/三星夹击、中央 8–10 产核心星、120T 闪电战。', 'Mega-Galaxy (36→52 planets), enemy twin/triple cores, 8–10 growth center, 120T blitz.')}</li>
                 <li><b>ACT VII (F31–F35)</b>：{t('法则重构：赏金星、电磁静默（限指令条数）、过载停产、太阳耀斑与中立苏醒（全部通过 view.rules 透明暴露！）。', 'Lawbreaker: Bounty planets, EM Silence order cap, ship cap, solar flare & neutral awakening (all exposed via view.rules!).')}</li>
+                <li><b>v2.1 立体法则</b>：{t('✈️ 空战截击（rules.fleetIntercept）：同航线对向舰队在中段迎面互毁；🌐 真 3D 空间（rules.space3d）：星球具备 Z 轴立体高度（planet.z），影响真实飞行回合。', '✈️ Fleet Intercept (rules.fleetIntercept): opposing fleets on the same lane clash mid-flight; 🌐 True 3D Space (rules.space3d): planets carry Z-axis elevation (planet.z) altering flight turns.')}</li>
               </ul>
             </div>
             <div className="opponent-card" style={{ minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>

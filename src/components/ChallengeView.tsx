@@ -39,6 +39,8 @@ interface Draft {
   planetShipCap: number;
   solarFlarePeriod: number;
   neutralAwakenPeriod: number;
+  fleetIntercept: boolean;
+  space3d: boolean;
 }
 
 const ratios = [0.25, 0.5, 0.75, 1];
@@ -59,6 +61,8 @@ function draftFrom(cfg?: CustomChallengeConfig): Draft {
     planetShipCap: cfg?.planetShipCap ?? 0,
     solarFlarePeriod: cfg?.solarFlarePeriod ?? 0,
     neutralAwakenPeriod: cfg?.neutralAwakenPeriod ?? 0,
+    fleetIntercept: Boolean(cfg?.fleetIntercept),
+    space3d: Boolean(cfg?.space3d),
   };
 }
 
@@ -79,6 +83,8 @@ function configFromDraft(draft: Draft): CustomChallengeConfig {
     planetShipCap: draft.planetShipCap || undefined,
     solarFlarePeriod: draft.solarFlarePeriod || undefined,
     neutralAwakenPeriod: draft.neutralAwakenPeriod || undefined,
+    fleetIntercept: draft.fleetIntercept || undefined,
+    space3d: draft.space3d || undefined,
   });
 }
 
@@ -217,6 +223,8 @@ export function ChallengeView({
     active.planetShipCap ? t(`停产 ${active.planetShipCap}`, `Cap ${active.planetShipCap}`) : '',
     active.solarFlarePeriod ? t(`耀斑 ${active.solarFlarePeriod}T`, `Flare ${active.solarFlarePeriod}T`) : '',
     active.neutralAwakenPeriod ? t(`苏醒 ${active.neutralAwakenPeriod}T`, `Awaken ${active.neutralAwakenPeriod}T`) : '',
+    active.fleetIntercept ? t('✈️ 空战截击', '✈️ Fleet Intercept') : '',
+    active.space3d ? t('🌐 真 3D 坐标', '🌐 True 3D') : '',
   ].filter(Boolean);
 
   if (!battle || !snapshot || !config) {
@@ -275,6 +283,14 @@ export function ChallengeView({
           </label>
           <label>{t('中立苏醒', 'Neutral awaken')}
             <input type="number" min={0} max={CHALLENGE_LIMITS.awakenMax} value={draft.neutralAwakenPeriod} onChange={(ev) => patch({ neutralAwakenPeriod: ev.target.valueAsNumber || 0 })} />
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexDirection: 'row' }}>
+            <input type="checkbox" checked={draft.fleetIntercept} onChange={(ev) => patch({ fleetIntercept: ev.target.checked })} />
+            <span>{t('✈️ 空战截击 (同航线对撞)', '✈️ Fleet Intercept (Head-on)')}</span>
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexDirection: 'row' }}>
+            <input type="checkbox" checked={draft.space3d} onChange={(ev) => patch({ space3d: ev.target.checked })} />
+            <span>{t('🌐 真 3D 坐标 (XYZ)', '🌐 True 3D (XYZ)')}</span>
           </label>
         </div>
         <p className="hint">{t('法则填 0 表示关闭。指令上限至少 3，耀斑周期至少 8。', 'Enter 0 to disable a law. Order cap starts at 3; flare period starts at 8.')}</p>

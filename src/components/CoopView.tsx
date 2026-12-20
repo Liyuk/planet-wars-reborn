@@ -89,6 +89,7 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
   const [watchAllAi, setWatchAllAi] = useState(false);
   const [log, setLog] = useState<LogLine[]>([]);
   const [showResult, setShowResult] = useState(true);
+  const [feedOpen, setFeedOpen] = useState(false);
   const [round, setRound] = useState(0);
 
   const stateRef = useRef<CoopState>(coopState);
@@ -382,8 +383,8 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
         : t('平局 / DRAW', 'DRAW');
 
   return (
-    <>
-      <section className="panel setup controls">
+    <div className="play-root">
+      <section className="panel setup setup-overlay controls">
         <BotSelect
           label={t('我方操盘 (蓝方)', 'Blue Pilot (You)')}
           value={pilotId}
@@ -430,20 +431,8 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
         </button>
       </section>
 
-      <div className="game-layout">
+      <div className="game-layout client-battle">
         <section className="panel battle-panel">
-          <div className="battle-title">
-            <span className="blue">
-              {t('蓝方同盟：你 + 友军 AI', 'Blue Alliance: You + Ally AI')}
-            </span>
-            <b className="mono">
-              T{coopState.turn} / {coopState.maxTurns} · #{config.seed}
-            </b>
-            <span className="red">
-              {t('红方同盟：敌将 A + 敌将 B', 'Red Coalition: Enemy A + Enemy B')}
-            </span>
-          </div>
-
           <div className="battle-stage">
             <SpaceCanvas
               key={round}
@@ -463,6 +452,25 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
               onSelect={winnerTeam === null && !watchAllAi ? select : undefined}
               onSend={send}
             />
+
+            <div className="battle-float-top">
+              <div className="battle-title">
+                <span className="blue">
+                  {t('蓝方同盟：你 + 友军 AI', 'Blue Alliance: You + Ally AI')}
+                </span>
+                <b className="mono">
+                  T{coopState.turn} / {coopState.maxTurns} · #{config.seed}
+                </b>
+                <span className="red">
+                  {t('红方同盟：敌将 A + 敌将 B', 'Red Coalition: Enemy A + Enemy B')}
+                </span>
+              </div>
+              <div className="battle-float-metrics">
+                <b className="blue">{stats.teamAShips} {t('舰', 'Ships')} · +{stats.teamAGrowth}</b>
+                <span className="mono">VS</span>
+                <b className="red">{stats.teamBShips} {t('舰', 'Ships')} · +{stats.teamBGrowth}</b>
+              </div>
+            </div>
 
             {winnerTeam !== null && showResult && (
               <div className="result-overlay">
@@ -488,119 +496,143 @@ export function CoopView({ themeId, fleetSkinId, planetSkinId, playerColor, back
                 </div>
               </div>
             )}
-          </div>
 
-          <div className="transport controls battle-controls">
-            <span className="ratio-label">{t('出兵比例', 'Send')}</span>
-            <div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>
-              {RATIOS.map((r, i) => (
-                <button key={r} aria-pressed={ratio === r} onClick={() => setRatio(r)} disabled={watchAllAi}>
-                  {r * 100}% <kbd>{i + 1}</kbd>
+            <div className="battle-float-dock">
+              <div className="transport controls battle-controls">
+                <span className="ratio-label">{t('出兵比例', 'Send')}</span>
+                <div className="segmented" aria-label={t('出兵比例', 'Send Ratio')}>
+                  {RATIOS.map((r, i) => (
+                    <button key={r} aria-pressed={ratio === r} onClick={() => setRatio(r)} disabled={watchAllAi}>
+                      {r * 100}% <kbd>{i + 1}</kbd>
+                    </button>
+                  ))}
+                </div>
+                <button className="primary" disabled={winnerTeam !== null} onClick={step}>
+                  {t('下一回合', 'Next Turn')} <kbd>Space</kbd>
                 </button>
-              ))}
+                <button aria-pressed={auto} disabled={winnerTeam !== null} onClick={() => setAuto((a) => !a)}>
+                  {auto ? t('Ⅱ 停止实时', 'Ⅱ Pause') : t('▶ 实时推进', '▶ Auto Play')}
+                </button>
+                <label>
+                  {t('回合/秒', 'Turns/s')}
+                  <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
+                    {[0.8, 1.2, 2].map((v) => (
+                      <option key={v} value={v}>
+                        {v.toFixed(1)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             </div>
-            <button className="primary" disabled={winnerTeam !== null} onClick={step}>
-              {t('下一回合', 'Next Turn')} <kbd>Space</kbd>
+
+            <button
+              type="button"
+              className="feed-toggle"
+              aria-expanded={feedOpen}
+              onClick={() => setFeedOpen((v) => !v)}
+            >
+              {feedOpen ? t('✕ 收起', '✕ Hide') : t('📋 2v2 战况', '📋 2v2 Feed')}
             </button>
-            <button aria-pressed={auto} disabled={winnerTeam !== null} onClick={() => setAuto((a) => !a)}>
-              {auto ? t('Ⅱ 停止实时', 'Ⅱ Pause') : t('▶ 实时推进', '▶ Auto Play')}
-            </button>
-            <label>
-              {t('回合/秒', 'Turns/s')}
-              <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
-                {[0.8, 1.2, 2].map((v) => (
-                  <option key={v} value={v}>
-                    {v.toFixed(1)}
-                  </option>
-                ))}
-              </select>
-            </label>
+
+            {feedOpen && (
+              <aside className="panel readout feed-drawer">
+                <p className="eyebrow">2v2 FACTION SCOREBOARD / {t('阵营战报', 'STATUS')}</p>
+
+                <div className="battle-metrics">
+                  <div>
+                    <b className="blue">
+                      {t('蓝方同盟', 'Blue Alliance')}: {stats.teamAShips} {t('舰', 'Ships')} · +{stats.teamAGrowth}
+                    </b>
+                    <div className="hint mono">
+                      {stats.teamAPlanets} {t('颗星球', 'planets')}
+                    </div>
+                  </div>
+                  <div>
+                    <b className="red">
+                      {t('红方同盟', 'Red Coalition')}: {stats.teamBShips} {t('舰', 'Ships')} · +{stats.teamBGrowth}
+                    </b>
+                    <div className="hint mono">
+                      {stats.teamBPlanets} {t('颗星球', 'planets')}
+                    </div>
+                  </div>
+                </div>
+
+                <WinRateBar
+                  p1Label={t('蓝方同盟', 'Blue Alliance')}
+                  p2Label={t('红方同盟', 'Red Coalition')}
+                  p1Ships={stats.teamAShips}
+                  p2Ships={stats.teamBShips}
+                  p1Growth={stats.teamAGrowth}
+                  p2Growth={stats.teamBGrowth}
+                  turn={coopState.turn}
+                  maxTurns={coopState.maxTurns}
+                  winner={winnerTeam}
+                />
+
+                <div className="coop-slots" style={{ display: 'grid', gap: '0.35rem', margin: '0.5rem 0' }}>
+                  {([1, 2, 3, 4] as CoopSlot[]).map((slot) => (
+                    <div
+                      key={slot}
+                      className="mono coop-slot-row"
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        padding: '0.25rem 0.5rem',
+                        borderLeft: `3px solid ${COOP_SLOTS[slot].color}`,
+                        background: 'rgba(15, 23, 42, 0.45)',
+                        borderRadius: '4px',
+                        fontSize: '0.82rem',
+                      }}
+                    >
+                      <span
+                        className="coop-slot-label"
+                        style={{
+                          color: COOP_SLOTS[slot].color,
+                          minWidth: 0,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {slotLabels[slot]}
+                      </span>
+                      <span className="coop-slot-stats" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                        {stats.slotShips[slot]} {t('舰', 'S')} · {stats.slotPlanets[slot]} {t('星', 'P')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <p className="hint">
+                  {watchAllAi
+                    ? t('AI 全托管观战模式已开启，正在由 AI 接管蓝方 1 号位。', 'Watch All-AI 2v2 mode active: Slot 1 is piloted by AI.')
+                    : t(
+                        '你控制蓝色星球 (1号位)，翡翠友军 (2号位) 会与你协同作战并共享增援。1–4 调出兵比例，Space 推进回合，Esc 清除。',
+                        'You command Blue planets (Slot 1). Emerald Ally (Slot 2) coordinates and shares friendly reinforcement. 1–4 ratio, Space step, Esc clear.'
+                      )}
+                </p>
+
+                {!watchAllAi && (
+                  <p className="mono">
+                    {t(`已选 ${selected.size} · 已排队 ${orders.length}`, `Selected ${selected.size} · Queued ${orders.length}`)}
+                  </p>
+                )}
+
+                {winnerTeam !== null && !showResult && (
+                  <button onClick={() => setShowResult(true)}>{t('查看战果', 'View Report')}</button>
+                )}
+
+                <ol className="ticker" aria-label={t('战况播报', 'Battle Ticker')}>
+                  {log.length ? log.map((e) => <li key={e.id}>{e.text}</li>) : <li>{t('等待舰队指令。', 'Awaiting fleet orders.')}</li>}
+                </ol>
+              </aside>
+            )}
           </div>
         </section>
-
-        <aside className="panel readout">
-          <p className="eyebrow">2v2 FACTION SCOREBOARD / {t('阵营战报', 'STATUS')}</p>
-
-          <div className="battle-metrics">
-            <div>
-              <b className="blue">
-                {t('蓝方同盟', 'Blue Alliance')}: {stats.teamAShips} {t('舰', 'Ships')} · +{stats.teamAGrowth}
-              </b>
-              <div className="hint mono">
-                {stats.teamAPlanets} {t('颗星球', 'planets')}
-              </div>
-            </div>
-            <div>
-              <b className="red">
-                {t('红方同盟', 'Red Coalition')}: {stats.teamBShips} {t('舰', 'Ships')} · +{stats.teamBGrowth}
-              </b>
-              <div className="hint mono">
-                {stats.teamBPlanets} {t('颗星球', 'planets')}
-              </div>
-            </div>
-          </div>
-
-          <WinRateBar
-            p1Label={t('蓝方同盟', 'Blue Alliance')}
-            p2Label={t('红方同盟', 'Red Coalition')}
-            p1Ships={stats.teamAShips}
-            p2Ships={stats.teamBShips}
-            p1Growth={stats.teamAGrowth}
-            p2Growth={stats.teamBGrowth}
-            turn={coopState.turn}
-            maxTurns={coopState.maxTurns}
-            winner={winnerTeam}
-          />
-
-          <div className="coop-slots" style={{ display: 'grid', gap: '0.35rem', margin: '0.5rem 0' }}>
-            {([1, 2, 3, 4] as CoopSlot[]).map((slot) => (
-              <div
-                key={slot}
-                className="mono coop-slot-row"
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  padding: '0.25rem 0.5rem',
-                  borderLeft: `3px solid ${COOP_SLOTS[slot].color}`,
-                  background: 'rgba(15, 23, 42, 0.45)',
-                  borderRadius: '4px',
-                  fontSize: '0.82rem',
-                }}
-              >
-                <span className="coop-slot-label" style={{ color: COOP_SLOTS[slot].color }}>{slotLabels[slot]}</span>
-                <span className="coop-slot-stats" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
-                  {stats.slotShips[slot]} {t('舰', 'S')} · {stats.slotPlanets[slot]} {t('星', 'P')}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <p className="hint">
-            {watchAllAi
-              ? t('AI 全托管观战模式已开启，正在由 AI 接管蓝方 1 号位。', 'Watch All-AI 2v2 mode active: Slot 1 is piloted by AI.')
-              : t(
-                  '你控制蓝色星球 (1号位)，翡翠友军 (2号位) 会与你协同作战并共享增援。1–4 调出兵比例，Space 推进回合，Esc 清除。',
-                  'You command Blue planets (Slot 1). Emerald Ally (Slot 2) coordinates and shares friendly reinforcement. 1–4 ratio, Space step, Esc clear.'
-                )}
-          </p>
-
-          {!watchAllAi && (
-            <p className="mono">
-              {t(`已选 ${selected.size} · 已排队 ${orders.length}`, `Selected ${selected.size} · Queued ${orders.length}`)}
-            </p>
-          )}
-
-          {winnerTeam !== null && !showResult && (
-            <button onClick={() => setShowResult(true)}>{t('查看战果', 'View Report')}</button>
-          )}
-
-          <ol className="ticker" aria-label={t('战况播报', 'Battle Ticker')}>
-            {log.length ? log.map((e) => <li key={e.id}>{e.text}</li>) : <li>{t('等待舰队指令。', 'Awaiting fleet orders.')}</li>}
-          </ol>
-        </aside>
       </div>
-    </>
+    </div>
   );
 }
