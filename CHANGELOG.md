@@ -2,6 +2,14 @@
 
 All notable changes to **Planet Wars Reborn** are documented in this file.
 
+## [v2.0.1] - 2026-12-19
+
+### Changed & Fixed
+- **Three.js 3D Star Map Rewrite & 60 FPS Optimization (`SpaceCanvas3D.tsx`, `index.css`)**:
+  - **Zero-stutter scene sync**: Eliminated unconditional `dirtyRef` rebuilds on hover/zoom/pan/orbit; reused one offscreen `<canvas>` & `CanvasTexture` per planet label; precomputed fog emitters once per sync (`O(N)`); cached shared geometries, procedural skin textures, and lightweight `MeshLambertMaterial`/`MeshPhongMaterial` instances; capped DPR at `1.5`; throttled hover raycasts to `32ms`; removed heavy `backdrop-filter: blur(...)` over the WebGL canvas on floating HUD overlays.
+  - **Real 3D `(x, y, z)` coordinates & orbital camera**: Deterministic planet elevations (`[-1.8, +1.8]`) with Homeworld-style vertical tether stems, base rings, subtle `y = 0` tactical grid, smooth `Alt+drag` / `Shift+right-drag` orbital camera (`yaw`/`pitch` clamped `18°–78°`), and tangent-oriented 3D parabolic fleet arcs.
+  - **All 8 Planet Skins & 7 Fleet Skins in 3D**: Distinct procedural 3D models & cached textures for `terrestrial`, `cyber-grid`, `crystal-core`, `dyson-ring`, `volcanic-forge`, `saturn-halo`, `quantum-orb`, `citadel-hex`, and directional 3D spacecraft meshes for `chevron`, `lance`, `starwing`, `crescent`, `valkyrie`, `trident`, `phoenix`.
+
 ## [v2.0.0] - 2026-12-19
 
 ### Added

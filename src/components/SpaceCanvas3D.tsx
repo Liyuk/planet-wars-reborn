@@ -1,18 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AmbientLight,
+  BoxGeometry,
   BufferGeometry,
   CanvasTexture,
   Color,
+  ConeGeometry,
+  CylinderGeometry,
   DirectionalLight,
+  DodecahedronGeometry,
+  DoubleSide,
+  Float32BufferAttribute,
   Group,
+  IcosahedronGeometry,
   Line,
   LineBasicMaterial,
+  LineSegments,
   Mesh,
-  MeshStandardMaterial,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  MeshPhongMaterial,
   PerspectiveCamera,
   Plane,
+  Points,
+  PointsMaterial,
   Raycaster,
+  RingGeometry,
   Scene,
   SphereGeometry,
   Sprite,
@@ -41,35 +54,165 @@ type Props = SpaceCanvasProps & {
   onWebGLError?: () => void;
 };
 
-const PLANET_GEO = new SphereGeometry(1, 28, 20);
-const FLEET_GEO = new SphereGeometry(0.16, 10, 8);
-const RING_GEO = new TorusGeometry(1, 0.045, 8, 28);
+// Shared primitive geometries (never allocated per planet/fleet)
+const GEO_SPHERE_SMOOTH = new SphereGeometry(1, 24, 18);
+const GEO_SPHERE_LOW = new SphereGeometry(1, 14, 10);
+const GEO_WIRE_SHELL = new SphereGeometry(1.06, 12, 8);
+const GEO_CRYSTAL = new IcosahedronGeometry(1, 0);
+const GEO_CITADEL = new DodecahedronGeometry(1, 0);
+const GEO_RING_THIN = new TorusGeometry(1, 0.036, 6, 32);
+const GEO_RING_MED = new TorusGeometry(1, 0.052, 6, 32);
+const GEO_SATURN_DISC = new RingGeometry(1.32, 2.05, 36);
+const GEO_ACCRETION_DISC = new RingGeometry(1.25, 2.6, 40);
+const GEO_BASE_RING = new RingGeometry(0.18, 0.28, 20);
+const GEO_TETHER_STEM = new CylinderGeometry(0.018, 0.018, 1, 6);
+const GEO_WONDER_RING = new TorusGeometry(1, 0.045, 6, 28);
+const GEO_BELT_RING = new TorusGeometry(1, 0.035, 8, 48);
+
+// Shared fleet primitive geometries (oriented with nose toward +Z)
+const GEO_CONE_FUSELAGE = new ConeGeometry(0.14, 0.54, 6);
+GEO_CONE_FUSELAGE.rotateX(Math.PI / 2);
+const GEO_CONE_LANCE = new ConeGeometry(0.1, 0.78, 6);
+GEO_CONE_LANCE.rotateX(Math.PI / 2);
+const GEO_WING_SWEPT = new BoxGeometry(0.46, 0.035, 0.22);
+const GEO_WING_NARROW = new BoxGeometry(0.56, 0.03, 0.14);
+const GEO_FIN_VERT = new BoxGeometry(0.03, 0.18, 0.22);
+const GEO_POD = new CylinderGeometry(0.045, 0.055, 0.34, 6);
+GEO_POD.rotateX(Math.PI / 2);
+const GEO_CRESCENT_ARC = new TorusGeometry(0.24, 0.045, 6, 16, Math.PI * 1.25);
+GEO_CRESCENT_ARC.rotateX(Math.PI / 2);
+GEO_CRESCENT_ARC.rotateY(-Math.PI * 0.625);
+
+const DEFAULT_YAW = 0;
+const DEFAULT_PITCH = 34;
+const MIN_PITCH = 18;
+const MAX_PITCH = 78;
 
 function planetRadius(planet: Planet): number {
   return 0.42 + planet.growthRate * 0.085;
 }
 
-function skinMetal(skin: PlanetSkinId | undefined): number {
-  if (skin === 'cyber-grid' || skin === 'quantum-orb') return 0.72;
-  if (skin === 'crystal-core' || skin === 'citadel-hex') return 0.4;
-  if (skin === 'dyson-ring' || skin === 'saturn-halo') return 0.55;
-  if (skin === 'volcanic-forge') return 0.22;
-  return 0.18;
+function planetElevation(planet: Planet, seed = 0): number {
+  const h = Math.sin((planet.id + 1) * 12.9898 + planet.x * 78.233 + planet.y * 37.719 + seed * 19.13) * 43758.5453;
+  const frac = h - Math.floor(h);
+  return Number(((frac * 2 - 1) * 1.8).toFixed(3));
 }
 
 function fleetScale(skin: FleetSkinId, ships: number): number {
-  const bulk = ships >= 70 ? 1.7 : ships >= 30 ? 1.3 : ships >= 10 ? 1 : 0.72;
-  if (skin === 'lance' || skin === 'trident') return bulk * 0.85;
-  if (skin === 'phoenix' || skin === 'valkyrie' || skin === 'starwing') return bulk * 1.15;
+  const bulk = ships >= 70 ? 1.65 : ships >= 30 ? 1.3 : ships >= 10 ? 1.0 : 0.72;
+  if (skin === 'lance' || skin === 'trident') return bulk * 0.9;
+  if (skin === 'phoenix' || skin === 'valkyrie' || skin === 'starwing') return bulk * 1.12;
   if (skin === 'crescent') return bulk * 1.05;
   return bulk;
 }
 
-function makeLabel(text: string, color: string): CanvasTexture {
+// Procedural CanvasTexture cache per PlanetSkinId
+const SKIN_TEXTURE_CACHE = new Map<PlanetSkinId, CanvasTexture>();
+
+function getSkinTexture(skin: PlanetSkinId): CanvasTexture | null {
+  if (skin === 'crystal-core' || skin === 'quantum-orb' || skin === 'citadel-hex') return null;
+  const cached = SKIN_TEXTURE_CACHE.get(skin);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    if (skin === 'terrestrial') {
+      ctx.fillStyle = '#b8d4ea';
+      ctx.fillRect(0, 0, 128, 64);
+      ctx.fillStyle = '#7cb98e';
+      for (let i = 0; i < 14; i++) {
+        const x = (i * 23 + 11) % 128;
+        const y = 10 + ((i * 17) % 44);
+        ctx.beginPath();
+        ctx.ellipse(x, y, 12 + (i % 7), 6 + (i % 5), i * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.38)';
+      for (let i = 0; i < 8; i++) {
+        ctx.fillRect((i * 19) % 110, (i * 9 + 4) % 58, 22, 3);
+      }
+    } else if (skin === 'cyber-grid') {
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(0, 0, 128, 64);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      for (let x = 0; x <= 128; x += 16) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, 64);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= 64; y += 16) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(128, y);
+        ctx.stroke();
+      }
+    } else if (skin === 'volcanic-forge') {
+      ctx.fillStyle = '#332b2b';
+      ctx.fillRect(0, 0, 128, 64);
+      ctx.strokeStyle = '#ff6b1a';
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 12; i++) {
+        const sx = (i * 17) % 128;
+        const sy = (i * 11) % 64;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo((sx + 18) % 128, (sy + 14) % 64);
+        ctx.lineTo((sx + 28) % 128, (sy + 6) % 64);
+        ctx.stroke();
+      }
+    } else if (skin === 'saturn-halo') {
+      const bands = ['#e7d3b0', '#d1b388', '#f0dfc4', '#b99365', '#e4caa0', '#c7a477'];
+      const bandH = 64 / bands.length;
+      bands.forEach((c, idx) => {
+        ctx.fillStyle = c;
+        ctx.fillRect(0, idx * bandH, 128, bandH + 1);
+      });
+    } else if (skin === 'dyson-ring') {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(0, 0, 128, 64);
+      ctx.fillStyle = '#94a3b8';
+      for (let y = 8; y < 64; y += 16) {
+        ctx.fillRect(0, y, 128, 4);
+      }
+    }
+  }
+  const tex = new CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  SKIN_TEXTURE_CACHE.set(skin, tex);
+  return tex;
+}
+
+interface LabelEntry {
+  sprite: Sprite;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D | null;
+  texture: CanvasTexture;
+  text: string;
+  color: string;
+}
+
+function createLabelEntry(): LabelEntry {
   const canvas = document.createElement('canvas');
   canvas.width = 160;
   canvas.height = 64;
   const ctx = canvas.getContext('2d');
+  const texture = new CanvasTexture(canvas);
+  const material = new SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  const sprite = new Sprite(material);
+  sprite.scale.set(1.8, 0.72, 1);
+  return { sprite, canvas, ctx, texture, text: '', color: '' };
+}
+
+function updateLabelEntry(entry: LabelEntry, text: string, color: string) {
+  if (entry.text === text && entry.color === color) return;
+  entry.text = text;
+  entry.color = color;
+  const { ctx, texture } = entry;
   if (ctx) {
     ctx.clearRect(0, 0, 160, 64);
     ctx.font = '700 28px sans-serif';
@@ -78,12 +221,10 @@ function makeLabel(text: string, color: string): CanvasTexture {
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 80, 34);
   }
-  const texture = new CanvasTexture(canvas);
   texture.needsUpdate = true;
-  return texture;
 }
 
-function friendlyEmitters(snapshot: TurnSnapshot): Array<{ x: number; y: number }> {
+function computeFriendlyEmitters(snapshot: TurnSnapshot): Array<{ x: number; y: number }> {
   const points: Array<{ x: number; y: number }> = [];
   for (const planet of snapshot.planets) {
     if (planet.owner === 1) points.push({ x: planet.x, y: planet.y });
@@ -102,11 +243,14 @@ function friendlyEmitters(snapshot: TurnSnapshot): Array<{ x: number; y: number 
   return points;
 }
 
-function detailsVisible(planet: Planet, snapshot: TurnSnapshot, topology: SpireTopology | undefined): boolean {
+function detailsVisibleWithEmitters(
+  planet: Planet,
+  emitters: readonly { x: number; y: number }[],
+  topology: SpireTopology | undefined
+): boolean {
   const fog = topology?.fogOfWar;
   if (!fog) return true;
   if (planet.owner === 1) return true;
-  const emitters = friendlyEmitters(snapshot);
   let near = false;
   for (const em of emitters) {
     const dist = Math.hypot(planet.x - em.x, planet.y - em.y);
@@ -119,102 +263,411 @@ function detailsVisible(planet: Planet, snapshot: TurnSnapshot, topology: SpireT
   return near;
 }
 
+function buildFleetMesh(skin: FleetSkinId, mat: MeshLambertMaterial, accentMat: MeshBasicMaterial): Group {
+  const g = new Group();
+  if (skin === 'chevron') {
+    const nose = new Mesh(GEO_CONE_FUSELAGE, mat);
+    g.add(nose);
+    const wing = new Mesh(GEO_WING_SWEPT, mat);
+    wing.position.set(0, 0, -0.08);
+    g.add(wing);
+    const fin = new Mesh(GEO_FIN_VERT, accentMat);
+    fin.position.set(0, 0.08, -0.14);
+    g.add(fin);
+  } else if (skin === 'lance') {
+    const body = new Mesh(GEO_CONE_LANCE, mat);
+    g.add(body);
+    const stab = new Mesh(GEO_WING_NARROW, accentMat);
+    stab.scale.set(0.75, 1, 0.8);
+    stab.position.set(0, 0, -0.22);
+    g.add(stab);
+  } else if (skin === 'starwing') {
+    const body = new Mesh(GEO_CONE_FUSELAGE, mat);
+    g.add(body);
+    const w1 = new Mesh(GEO_WING_NARROW, mat);
+    w1.rotation.z = 0.42;
+    w1.position.set(0, 0, -0.08);
+    const w2 = new Mesh(GEO_WING_NARROW, mat);
+    w2.rotation.z = -0.42;
+    w2.position.set(0, 0, -0.08);
+    g.add(w1, w2);
+  } else if (skin === 'crescent') {
+    const arc = new Mesh(GEO_CRESCENT_ARC, mat);
+    g.add(arc);
+    const core = new Mesh(GEO_POD, accentMat);
+    core.scale.set(1.2, 1.2, 0.7);
+    g.add(core);
+  } else if (skin === 'valkyrie') {
+    const body = new Mesh(GEO_CONE_FUSELAGE, mat);
+    g.add(body);
+    const leftWing = new Mesh(GEO_WING_SWEPT, mat);
+    leftWing.scale.set(0.6, 1, 0.9);
+    leftWing.rotation.y = 0.45;
+    leftWing.position.set(-0.16, 0, 0.02);
+    const rightWing = new Mesh(GEO_WING_SWEPT, mat);
+    rightWing.scale.set(0.6, 1, 0.9);
+    rightWing.rotation.y = -0.45;
+    rightWing.position.set(0.16, 0, 0.02);
+    const podL = new Mesh(GEO_POD, accentMat);
+    podL.position.set(-0.12, 0, -0.14);
+    const podR = new Mesh(GEO_POD, accentMat);
+    podR.position.set(0.12, 0, -0.14);
+    g.add(leftWing, rightWing, podL, podR);
+  } else if (skin === 'trident') {
+    const center = new Mesh(GEO_CONE_LANCE, mat);
+    g.add(center);
+    const prongL = new Mesh(GEO_POD, mat);
+    prongL.position.set(-0.18, 0, 0.05);
+    const prongR = new Mesh(GEO_POD, mat);
+    prongR.position.set(0.18, 0, 0.05);
+    const bar = new Mesh(GEO_WING_NARROW, accentMat);
+    bar.scale.set(0.75, 1, 0.7);
+    bar.position.set(0, 0, -0.1);
+    g.add(prongL, prongR, bar);
+  } else {
+    // phoenix
+    const body = new Mesh(GEO_CONE_FUSELAGE, mat);
+    body.scale.set(1.15, 1.15, 1.15);
+    g.add(body);
+    const mainWing = new Mesh(GEO_WING_NARROW, mat);
+    mainWing.scale.set(1.25, 1, 1.1);
+    mainWing.position.set(0, 0, -0.05);
+    const rearWing = new Mesh(GEO_WING_SWEPT, accentMat);
+    rearWing.scale.set(0.85, 1, 0.8);
+    rearWing.position.set(0, 0.03, -0.2);
+    g.add(mainWing, rearWing);
+  }
+  return g;
+}
+
+interface PlanetNode {
+  group: Group;
+  core: Mesh;
+  coreMat: MeshPhongMaterial;
+  attachments: Mesh[];
+  attachmentMats: Array<MeshBasicMaterial | MeshPhongMaterial | MeshLambertMaterial>;
+  tether: Mesh;
+  baseRing: Mesh;
+  skinId: PlanetSkinId;
+}
+
+function createPlanetNode(id: number, skin: PlanetSkinId, color: number): PlanetNode {
+  const group = new Group();
+  group.userData.id = id;
+
+  const tex = getSkinTexture(skin);
+  const coreGeo =
+    skin === 'crystal-core'
+      ? GEO_CRYSTAL
+      : skin === 'citadel-hex'
+        ? GEO_CITADEL
+        : GEO_SPHERE_SMOOTH;
+
+  const coreMat = new MeshPhongMaterial({
+    color,
+    map: tex,
+    shininess: skin === 'crystal-core' ? 95 : skin === 'quantum-orb' ? 75 : 35,
+    flatShading: skin === 'crystal-core' || skin === 'citadel-hex',
+  });
+  const core = new Mesh(coreGeo, coreMat);
+  core.userData.id = id;
+  group.add(core);
+
+  const attachments: Mesh[] = [];
+  const attachmentMats: Array<MeshBasicMaterial | MeshPhongMaterial | MeshLambertMaterial> = [];
+
+  if (skin === 'cyber-grid') {
+    const wireMat = new MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.42 });
+    const wire = new Mesh(GEO_WIRE_SHELL, wireMat);
+    group.add(wire);
+    attachments.push(wire);
+    attachmentMats.push(wireMat);
+  } else if (skin === 'dyson-ring') {
+    const ringMat = new MeshPhongMaterial({ color: 0xe2e8f0, shininess: 80 });
+    const r1 = new Mesh(GEO_RING_MED, ringMat);
+    r1.scale.setScalar(1.38);
+    r1.rotation.set(0.75, 0.25, 0);
+    const r2 = new Mesh(GEO_RING_MED, ringMat);
+    r2.scale.setScalar(1.44);
+    r2.rotation.set(-0.65, 0.9, 0.4);
+    group.add(r1, r2);
+    attachments.push(r1, r2);
+    attachmentMats.push(ringMat);
+  } else if (skin === 'saturn-halo') {
+    const discMat = new MeshLambertMaterial({
+      color: 0xfde68a,
+      side: DoubleSide,
+      transparent: true,
+      opacity: 0.62,
+    });
+    const disc = new Mesh(GEO_SATURN_DISC, discMat);
+    disc.rotation.set(Math.PI / 2 - 0.38, 0.18, 0);
+    group.add(disc);
+    attachments.push(disc);
+    attachmentMats.push(discMat);
+  } else if (skin === 'quantum-orb') {
+    const orbMat = new MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 });
+    const r1 = new Mesh(GEO_RING_THIN, orbMat);
+    r1.scale.setScalar(1.42);
+    const r2 = new Mesh(GEO_RING_THIN, orbMat);
+    r2.scale.setScalar(1.42);
+    r2.rotation.x = Math.PI / 2;
+    const r3 = new Mesh(GEO_RING_THIN, orbMat);
+    r3.scale.setScalar(1.42);
+    r3.rotation.y = Math.PI / 2;
+    group.add(r1, r2, r3);
+    attachments.push(r1, r2, r3);
+    attachmentMats.push(orbMat);
+  } else if (skin === 'citadel-hex') {
+    const defMat = new MeshPhongMaterial({ color: 0x94a3b8, shininess: 65 });
+    const ring = new Mesh(GEO_RING_MED, defMat);
+    ring.scale.setScalar(1.46);
+    ring.rotation.x = Math.PI / 2;
+    group.add(ring);
+    attachments.push(ring);
+    attachmentMats.push(defMat);
+  }
+
+  const tetherMat = new MeshBasicMaterial({ color, transparent: true, opacity: 0.28 });
+  const tether = new Mesh(GEO_TETHER_STEM, tetherMat);
+  const baseRingMat = new MeshBasicMaterial({ color, side: DoubleSide, transparent: true, opacity: 0.36 });
+  const baseRing = new Mesh(GEO_BASE_RING, baseRingMat);
+  baseRing.rotation.x = -Math.PI / 2;
+  attachmentMats.push(tetherMat, baseRingMat);
+
+  return { group, core, coreMat, attachments, attachmentMats, tether, baseRing, skinId: skin };
+}
+
+function disposePlanetNode(node: PlanetNode, scene: Scene) {
+  scene.remove(node.group);
+  scene.remove(node.tether);
+  scene.remove(node.baseRing);
+  node.coreMat.dispose();
+  for (const m of node.attachmentMats) m.dispose();
+}
+
+// Pooled overlay manager for orders, guide arrow, hyperspace lanes, wonders, asteroid belt, black hole
 class OverlayBag {
   readonly group = new Group();
-  private lines: Line[] = [];
-  private meshes: Mesh[] = [];
+  private linePool: Line[] = [];
+  private activeLines = 0;
+  private wonderPool: Mesh[] = [];
+  private activeWonders = 0;
+  private beltMesh: Mesh | null = null;
+  private blackHoleGroup: Group | null = null;
+  private previewLine: Line;
+  private previewGeo: BufferGeometry;
+  private previewMat: LineBasicMaterial;
+
+  constructor() {
+    this.previewGeo = new BufferGeometry().setFromPoints([new Vector3(), new Vector3()]);
+    this.previewMat = new LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 });
+    this.previewLine = new Line(this.previewGeo, this.previewMat);
+    this.previewLine.visible = false;
+    this.group.add(this.previewLine);
+  }
+
+  setPreviewLine(ax: number, ay: number, az: number, bx: number, by: number, bz: number, color: number) {
+    const pos = this.previewGeo.getAttribute('position') as Float32BufferAttribute;
+    pos.setXYZ(0, ax, ay, az);
+    pos.setXYZ(1, bx, by, bz);
+    pos.needsUpdate = true;
+    this.previewMat.color.setHex(color);
+    this.previewLine.visible = true;
+  }
+
+  hidePreviewLine() {
+    this.previewLine.visible = false;
+  }
+
+  private pushLine(ax: number, ay: number, az: number, bx: number, by: number, bz: number, color: number, opacity = 0.82) {
+    let line = this.linePool[this.activeLines];
+    if (!line) {
+      const geo = new BufferGeometry().setFromPoints([new Vector3(), new Vector3()]);
+      const mat = new LineBasicMaterial({ color, transparent: true, opacity });
+      line = new Line(geo, mat);
+      this.linePool.push(line);
+      this.group.add(line);
+    }
+    const pos = line.geometry.getAttribute('position') as Float32BufferAttribute;
+    pos.setXYZ(0, ax, ay, az);
+    pos.setXYZ(1, bx, by, bz);
+    pos.needsUpdate = true;
+    const mat = line.material as LineBasicMaterial;
+    mat.color.setHex(color);
+    mat.opacity = opacity;
+    line.visible = true;
+    this.activeLines++;
+  }
+
+  private pushWonderRing(x: number, y: number, z: number, scale: number, color: number) {
+    let ring = this.wonderPool[this.activeWonders];
+    if (!ring) {
+      const mat = new MeshBasicMaterial({ color, transparent: true, opacity: 0.78 });
+      ring = new Mesh(GEO_WONDER_RING, mat);
+      ring.rotation.x = Math.PI / 2;
+      this.wonderPool.push(ring);
+      this.group.add(ring);
+    }
+    (ring.material as MeshBasicMaterial).color.setHex(color);
+    ring.position.set(x, y, z);
+    ring.scale.setScalar(scale);
+    ring.visible = true;
+    this.activeWonders++;
+  }
 
   sync(
     snapshot: TurnSnapshot,
+    elevations: Map<number, number>,
     orders: readonly Order[],
     topology: SpireTopology | undefined,
     guide: { fromId: number; toId: number } | null,
-    wonders: readonly PlanetWonder[],
-    previewLine: { ax: number; ay: number; bx: number; by: number; color: number } | null = null
+    wonders: readonly PlanetWonder[]
   ) {
-    this.clear();
-    const addLine = (ax: number, ay: number, bx: number, by: number, color: number) => {
-      const geo = new BufferGeometry().setFromPoints([
-        new Vector3(ax, 0.2, ay),
-        new Vector3(bx, 0.2, by),
-      ]);
-      const line = new Line(geo, new LineBasicMaterial({ color, transparent: true, opacity: 0.85 }));
-      this.lines.push(line);
-      this.group.add(line);
-    };
+    this.activeLines = 0;
+    this.activeWonders = 0;
+
+    const altOf = (p: Planet) => elevations.get(p.id) ?? 0;
+
     for (const order of orders) {
       const src = snapshot.planets[order.sourceId];
       const dst = snapshot.planets[order.destinationId];
-      if (src && dst) addLine(src.x, src.y, dst.x, dst.y, 0xfbbf24);
+      if (src && dst) this.pushLine(src.x, altOf(src), src.y, dst.x, altOf(dst), dst.y, 0xfbbf24, 0.85);
     }
-    if (previewLine) {
-      addLine(previewLine.ax, previewLine.ay, previewLine.bx, previewLine.by, previewLine.color);
-    }
+
     if (guide) {
       const src = snapshot.planets[guide.fromId];
       const dst = snapshot.planets[guide.toId];
-      if (src && dst) addLine(src.x, src.y, dst.x, dst.y, 0x38bdf8);
+      if (src && dst) this.pushLine(src.x, altOf(src), src.y, dst.x, altOf(dst), dst.y, 0x38bdf8, 0.92);
     }
+
     for (const lane of topology?.hyperspaceLanes ?? []) {
       const src = snapshot.planets[lane.fromId];
       const dst = snapshot.planets[lane.toId];
-      if (src && dst) addLine(src.x, src.y, dst.x, dst.y, 0x22d3ee);
+      if (src && dst) this.pushLine(src.x, altOf(src), src.y, dst.x, altOf(dst), dst.y, 0x22d3ee, 0.55);
     }
+
+    for (let i = this.activeLines; i < this.linePool.length; i++) {
+      this.linePool[i].visible = false;
+    }
+
     if (topology?.asteroidBelt) {
       const { cx, cy, radius } = topology.asteroidBelt;
-      const ring = new Mesh(
-        RING_GEO,
-        new MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.4 })
-      );
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(cx, 0.05, cy);
-      ring.scale.setScalar(Math.max(0.4, radius));
-      this.meshes.push(ring);
-      this.group.add(ring);
+      if (!this.beltMesh) {
+        this.beltMesh = new Mesh(
+          GEO_BELT_RING,
+          new MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.45 })
+        );
+        this.beltMesh.rotation.x = Math.PI / 2;
+        this.group.add(this.beltMesh);
+      }
+      this.beltMesh.position.set(cx, 0.05, cy);
+      this.beltMesh.scale.setScalar(Math.max(0.4, radius));
+      this.beltMesh.visible = true;
+    } else if (this.beltMesh) {
+      this.beltMesh.visible = false;
     }
+
     if (topology?.blackHole) {
       const { cx, cy, radius } = topology.blackHole;
-      const hole = new Mesh(
-        PLANET_GEO,
-        new MeshStandardMaterial({ color: 0x05020a, emissive: 0x7e22ce, emissiveIntensity: 0.7 })
-      );
-      hole.position.set(cx, 0, cy);
-      hole.scale.setScalar(Math.max(0.4, radius * 0.45));
-      this.meshes.push(hole);
-      this.group.add(hole);
+      if (!this.blackHoleGroup) {
+        this.blackHoleGroup = new Group();
+        const core = new Mesh(
+          GEO_SPHERE_LOW,
+          new MeshBasicMaterial({ color: 0x05020a })
+        );
+        const disk = new Mesh(
+          GEO_ACCRETION_DISC,
+          new MeshBasicMaterial({ color: 0xa855f7, side: DoubleSide, transparent: true, opacity: 0.58 })
+        );
+        disk.rotation.set(Math.PI / 2 - 0.35, 0.2, 0);
+        this.blackHoleGroup.add(core, disk);
+        this.group.add(this.blackHoleGroup);
+      }
+      this.blackHoleGroup.position.set(cx, 0, cy);
+      this.blackHoleGroup.scale.setScalar(Math.max(0.4, radius * 0.45));
+      this.blackHoleGroup.visible = true;
+    } else if (this.blackHoleGroup) {
+      this.blackHoleGroup.visible = false;
     }
+
     for (const wonder of wonders) {
       const planet = snapshot.planets[wonder.planetId];
       if (!planet) continue;
-      const ring = new Mesh(
-        RING_GEO,
-        new MeshStandardMaterial({
-          color: wonder.type === 'supernova' ? 0xf43f5e : 0xfacc15,
-          emissive: 0xfacc15,
-          emissiveIntensity: 0.5,
-        })
+      this.pushWonderRing(
+        planet.x,
+        altOf(planet),
+        planet.y,
+        planetRadius(planet) + 0.36,
+        wonder.type === 'supernova' ? 0xf43f5e : 0xfacc15
       );
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(planet.x, 0.08, planet.y);
-      ring.scale.setScalar(planetRadius(planet) + 0.35);
-      this.meshes.push(ring);
-      this.group.add(ring);
+    }
+    for (let i = this.activeWonders; i < this.wonderPool.length; i++) {
+      this.wonderPool[i].visible = false;
     }
   }
 
-  clear() {
-    for (const line of this.lines) {
+  dispose() {
+    for (const line of this.linePool) {
       this.group.remove(line);
       line.geometry.dispose();
       (line.material as LineBasicMaterial).dispose();
     }
-    for (const mesh of this.meshes) {
-      this.group.remove(mesh);
-      (mesh.material as MeshStandardMaterial).dispose();
+    for (const ring of this.wonderPool) {
+      this.group.remove(ring);
+      (ring.material as MeshBasicMaterial).dispose();
     }
-    this.lines = [];
-    this.meshes = [];
+    if (this.beltMesh) {
+      this.group.remove(this.beltMesh);
+      (this.beltMesh.material as MeshBasicMaterial).dispose();
+    }
+    if (this.blackHoleGroup) {
+      this.group.remove(this.blackHoleGroup);
+      for (const child of this.blackHoleGroup.children) {
+        ((child as Mesh).material as MeshBasicMaterial).dispose();
+      }
+    }
+    this.group.remove(this.previewLine);
+    this.previewGeo.dispose();
+    this.previewMat.dispose();
+    this.linePool = [];
+    this.wonderPool = [];
   }
+}
+
+function createStarfield(seed: number): Points {
+  const count = 900;
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const s1 = Math.sin((i + 1) * 12.9898 + seed * 7.13) * 43758.5453;
+    const s2 = Math.sin((i + 1) * 78.233 + seed * 19.31) * 28471.1923;
+    const s3 = Math.sin((i + 1) * 37.719 + seed * 5.77) * 19384.8271;
+    const rx = s1 - Math.floor(s1);
+    const ry = s2 - Math.floor(s2);
+    const rz = s3 - Math.floor(s3);
+    positions[i * 3] = (rx - 0.5) * 150 + 15;
+    positions[i * 3 + 1] = (ry - 0.5) * 70 - 4;
+    positions[i * 3 + 2] = (rz - 0.5) * 150 + 15;
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  const mat = new PointsMaterial({ color: 0xcbd5e1, size: 0.24, transparent: true, opacity: 0.7 });
+  return new Points(geo, mat);
+}
+
+function createTacticalGrid(): LineSegments {
+  const size = 44;
+  const step = 4;
+  const half = size / 2;
+  const pts: number[] = [];
+  for (let v = -half; v <= half; v += step) {
+    pts.push(-half, 0, v, half, 0, v);
+    pts.push(v, 0, -half, v, 0, half);
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(pts, 3));
+  const mat = new LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.08 });
+  return new LineSegments(geo, mat);
 }
 
 export default function SpaceCanvas3D(props: Props) {
@@ -223,16 +676,41 @@ export default function SpaceCanvas3D(props: Props) {
   const propsRef = useRef(props);
   propsRef.current = props;
   const dirtyRef = useRef(true);
-  dirtyRef.current = true;
+
+  useEffect(() => {
+    dirtyRef.current = true;
+  }, [
+    props.snapshot,
+    props.selected,
+    props.orders,
+    props.topology,
+    props.wonders,
+    props.guideArrow,
+    props.planetHeatmap,
+    props.themeId,
+    props.planetSkinId,
+    props.fleetSkinId,
+    props.playerColor,
+    props.backdropId,
+    props.slotOwners,
+    props.fleetSlots,
+    props.seed,
+  ]);
+
   const cameraState = useRef({
     zoom: 1,
     panX: 0,
     panY: 0,
+    yaw: DEFAULT_YAW,
+    pitch: DEFAULT_PITCH,
     targetZoom: 1,
     targetPanX: 0,
     targetPanY: 0,
+    targetYaw: DEFAULT_YAW,
+    targetPitch: DEFAULT_PITCH,
     panMode: false,
   });
+
   const [zoom, setZoom] = useState(1);
   const [isPanned, setIsPanned] = useState(false);
   const [panMode, setPanMode] = useState(false);
@@ -243,7 +721,10 @@ export default function SpaceCanvas3D(props: Props) {
   const syncCameraFlags = () => {
     const cam = cameraState.current;
     setZoom(cam.targetZoom);
-    setIsPanned(Math.abs(cam.targetPanX) > 0.4 || Math.abs(cam.targetPanY) > 0.4);
+    const orbited =
+      Math.abs(cam.targetYaw - DEFAULT_YAW) > 0.5 ||
+      Math.abs(cam.targetPitch - DEFAULT_PITCH) > 0.5;
+    setIsPanned(Math.abs(cam.targetPanX) > 0.4 || Math.abs(cam.targetPanY) > 0.4 || orbited);
   };
 
   const zoomBy = (delta: number) => {
@@ -263,30 +744,67 @@ export default function SpaceCanvas3D(props: Props) {
       setFailed(true);
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.domElement.style.touchAction = 'none';
     renderer.domElement.setAttribute('aria-label', 'Galactic star map');
     host.appendChild(renderer.domElement);
 
     const scene = new Scene();
     const camera = new PerspectiveCamera(48, 1, 0.1, 240);
-    scene.add(new AmbientLight(0xffffff, 0.55));
-    const sun = new DirectionalLight(0xffffff, 1.35);
-    sun.position.set(18, 28, 8);
+    scene.add(new AmbientLight(0xffffff, 0.62));
+    const sun = new DirectionalLight(0xffffff, 1.25);
+    sun.position.set(18, 28, 10);
     scene.add(sun);
+
+    const starfield = createStarfield(propsRef.current.seed ?? 0);
+    scene.add(starfield);
+    const grid = createTacticalGrid();
+    scene.add(grid);
+
     const overlay = new OverlayBag();
     scene.add(overlay.group);
+
     const raycaster = new Raycaster();
     const pointer = new Vector2();
     const groundPlane = new Plane(new Vector3(0, 1, 0), 0);
     const groundHit = new Vector3();
-    const planetMeshes = new Map<number, Mesh>();
-    const labelSprites = new Map<number, Sprite>();
-    const fleetMeshes = new Map<number, Mesh>();
+
+    const planetNodes = new Map<number, PlanetNode>();
+    let planetMeshList: Mesh[] = [];
+    const planetElevations = new Map<number, number>();
+    const planetVisibility = new Map<number, boolean>();
+    const labelEntries = new Map<number, LabelEntry>();
+
+    // Fleet state & cached materials
+    interface FleetNode {
+      group: Group;
+      skin: FleetSkinId;
+      tint: number;
+      fleet: Fleet;
+    }
+    const fleetNodes = new Map<number, FleetNode>();
+    const fleetBodyMats = new Map<number, MeshLambertMaterial>();
+    const fleetAccentMats = new Map<number, MeshBasicMaterial>();
+
+    const getFleetMats = (tint: number) => {
+      let body = fleetBodyMats.get(tint);
+      if (!body) {
+        body = new MeshLambertMaterial({ color: tint, emissive: tint, emissiveIntensity: 0.42 });
+        fleetBodyMats.set(tint, body);
+      }
+      let accent = fleetAccentMats.get(tint);
+      if (!accent) {
+        const c = new Color(tint).lerp(new Color(0xffffff), 0.35);
+        accent = new MeshBasicMaterial({ color: c });
+        fleetAccentMats.set(tint, accent);
+      }
+      return { body, accent };
+    };
+
     let frame = 0;
     let elapsed = 0;
     let lastSnapshot: TurnSnapshot | null = null;
-    let previewLine: { ax: number; ay: number; bx: number; by: number; color: number } | null = null;
+    let lastHoverTs = 0;
     let disposed = false;
 
     const onLost = (ev: Event) => {
@@ -311,11 +829,12 @@ export default function SpaceCanvas3D(props: Props) {
     };
 
     const hitPlanet = (ev: PointerEvent): Planet | undefined => {
+      if (planetMeshList.length === 0) return undefined;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
       pointer.y = -((ev.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects([...planetMeshes.values()], false);
+      const hits = raycaster.intersectObjects(planetMeshList, false);
       const id = hits[0]?.object.userData.id;
       if (typeof id !== 'number') return undefined;
       return propsRef.current.snapshot.planets.find((planet) => planet.id === id);
@@ -339,15 +858,20 @@ export default function SpaceCanvas3D(props: Props) {
       button: number;
       source?: Planet;
       moved: boolean;
-      mode: 'action' | 'pan';
+      mode: 'action' | 'pan' | 'orbit';
     } | null = null;
 
     const onDown = (ev: PointerEvent) => {
       if (drag || (ev.button !== 0 && ev.button !== 1 && ev.button !== 2)) return;
-      const isPanGesture = ev.button === 1 || (ev.button === 0 && ev.altKey);
-      const source = isPanGesture ? undefined : hitPlanet(ev);
+      const isOrbitGesture = (ev.button === 0 && ev.altKey) || (ev.button === 2 && ev.shiftKey);
+      const isPanGesture = ev.button === 1;
+      const source = isOrbitGesture || isPanGesture ? undefined : hitPlanet(ev);
       const panOnEmpty = ev.button === 0 && cameraState.current.panMode && !source;
-      const mode: 'action' | 'pan' = isPanGesture || panOnEmpty ? 'pan' : 'action';
+      const mode: 'action' | 'pan' | 'orbit' = isOrbitGesture
+        ? 'orbit'
+        : isPanGesture || panOnEmpty
+          ? 'pan'
+          : 'action';
       const current = propsRef.current;
       if (mode === 'action' && ((!current.onSelect && !current.onSend) || current.snapshot.winner !== null)) return;
       ev.preventDefault();
@@ -368,12 +892,15 @@ export default function SpaceCanvas3D(props: Props) {
     const onMove = (ev: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (!drag || drag.id !== ev.pointerId) {
+        const now = performance.now();
+        if (now - lastHoverTs < 32) return;
+        lastHoverTs = now;
         const planet = hitPlanet(ev);
         if (!planet) {
           setTooltip(null);
           return;
         }
-        const visible = detailsVisible(planet, propsRef.current.snapshot, propsRef.current.topology);
+        const visible = planetVisibility.get(planet.id) ?? true;
         const text = visible
           ? `#${planet.id} · ${planet.ships} · +${planet.growthRate}`
           : `#${planet.id} · ?`;
@@ -384,27 +911,56 @@ export default function SpaceCanvas3D(props: Props) {
         });
         return;
       }
+
       if (Math.hypot(ev.clientX - drag.startX, ev.clientY - drag.startY) > 5) drag.moved = true;
-      if (drag.mode === 'pan') {
+
+      if (drag.mode === 'orbit') {
         if (drag.moved) {
           const cam = cameraState.current;
-          const stepScale = 0.045 / Math.max(0.4, cam.zoom);
-          cam.targetPanX = Math.max(-32, Math.min(32, cam.targetPanX - (ev.clientX - drag.lastX) * stepScale));
-          cam.targetPanY = Math.max(-32, Math.min(32, cam.targetPanY - (ev.clientY - drag.lastY) * stepScale));
+          const dx = ev.clientX - drag.lastX;
+          const dy = ev.clientY - drag.lastY;
+          cam.targetYaw -= dx * 0.35;
+          cam.targetPitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, cam.targetPitch + dy * 0.3));
           syncCameraFlags();
         }
         drag.lastX = ev.clientX;
         drag.lastY = ev.clientY;
         return;
       }
+
+      if (drag.mode === 'pan') {
+        if (drag.moved) {
+          const cam = cameraState.current;
+          const dx = ev.clientX - drag.lastX;
+          const dy = ev.clientY - drag.lastY;
+          const stepScale = 0.045 / Math.max(0.4, cam.zoom);
+          const yawRad = (cam.yaw * Math.PI) / 180;
+          const cosY = Math.cos(yawRad);
+          const sinY = Math.sin(yawRad);
+          const worldDx = (-dx * cosY - dy * sinY) * stepScale;
+          const worldDz = (dx * sinY - dy * cosY) * stepScale;
+          cam.targetPanX = Math.max(-32, Math.min(32, cam.targetPanX + worldDx));
+          cam.targetPanY = Math.max(-32, Math.min(32, cam.targetPanY + worldDz));
+          syncCameraFlags();
+        }
+        drag.lastX = ev.clientX;
+        drag.lastY = ev.clientY;
+        return;
+      }
+
       if (drag.moved && drag.button === 0) {
         if (drag.source?.owner === 1) {
           const target = hitPlanet(ev);
-          const endPt = target ? { x: target.x, z: target.y } : hitGround(ev);
+          const srcAlt = planetElevations.get(drag.source.id) ?? 0;
+          const endPt = target
+            ? { x: target.x, y: planetElevations.get(target.id) ?? 0, z: target.y }
+            : (() => {
+                const g = hitGround(ev);
+                return g ? { x: g.x, y: 0, z: g.z } : null;
+              })();
           if (endPt) {
             const p1Color = propsRef.current.playerColor ?? THEMES[propsRef.current.themeId].p1;
-            previewLine = { ax: drag.source.x, ay: drag.source.y, bx: endPt.x, by: endPt.z, color: p1Color };
-            dirtyRef.current = true;
+            overlay.setPreviewLine(drag.source.x, srcAlt, drag.source.y, endPt.x, endPt.y, endPt.z, p1Color);
           }
         } else if (!drag.source) {
           const x1 = drag.startX - rect.left;
@@ -425,11 +981,11 @@ export default function SpaceCanvas3D(props: Props) {
       if (!drag || drag.id !== ev.pointerId) return;
       const start = drag;
       drag = null;
-      previewLine = null;
+      overlay.hidePreviewLine();
       setBoxRect(null);
-      dirtyRef.current = true;
       if (ev.type !== 'pointerup') return;
       const current = propsRef.current;
+      if (start.mode === 'orbit') return;
       if (start.mode === 'pan') {
         if (!start.moved && start.button === 0 && !ev.altKey && !ev.shiftKey && current.snapshot.winner === null) {
           current.onSelect?.([], false);
@@ -459,7 +1015,8 @@ export default function SpaceCanvas3D(props: Props) {
         const ids: number[] = [];
         for (const p of current.snapshot.planets) {
           if (p.owner !== 1) continue;
-          proj.set(p.x, 0, p.y).project(camera);
+          const alt = planetElevations.get(p.id) ?? 0;
+          proj.set(p.x, alt, p.y).project(camera);
           const sx = (proj.x * 0.5 + 0.5) * rect.width;
           const sy = (-proj.y * 0.5 + 0.5) * rect.height;
           if (sx >= left && sx <= right && sy >= top && sy <= bottom) ids.push(p.id);
@@ -471,6 +1028,7 @@ export default function SpaceCanvas3D(props: Props) {
       else if (!start.moved && target) current.onSend?.([...selected], target.id, ratio);
       else if (!start.moved && !ev.shiftKey) current.onSelect?.([], false);
     };
+
     const onLeave = () => setTooltip(null);
     const onContext = (ev: Event) => ev.preventDefault();
     const onWheel = (ev: WheelEvent) => {
@@ -479,6 +1037,7 @@ export default function SpaceCanvas3D(props: Props) {
       cam.targetZoom = Math.max(0.65, Math.min(2.5, Number((cam.targetZoom + (ev.deltaY < 0 ? 0.12 : -0.12)).toFixed(2))));
       syncCameraFlags();
     };
+
     renderer.domElement.addEventListener('pointerdown', onDown);
     renderer.domElement.addEventListener('pointermove', onMove);
     renderer.domElement.addEventListener('pointerup', onUp);
@@ -507,60 +1066,112 @@ export default function SpaceCanvas3D(props: Props) {
       else if (current.backdropId === 'carina-nebula') bg.offsetHSL(0.02, 0.04, 0.01);
       else if (current.preset === 'singularity-void') bg.offsetHSL(0.08, 0.02, -0.02);
       scene.background = bg;
+
       const selected = current.selected ?? new Set<number>();
+      const skinId: PlanetSkinId = current.planetSkinId ?? 'terrestrial';
+      const fleetSkin: FleetSkinId = current.fleetSkinId ?? 'chevron';
+      const seed = current.seed ?? 0;
+
+      // Precompute friendly emitters ONCE per syncScene (eliminates O(N^2))
+      const emitters = computeFriendlyEmitters(snapshot);
       const seen = new Set<number>();
+      let meshListDirty = false;
+
+      // Center tactical grid on map centroid
+      if (snapshot.planets.length) {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const p of snapshot.planets) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+        grid.position.set((minX + maxX) / 2, 0, (minY + maxY) / 2);
+      }
+
       for (const planet of snapshot.planets) {
         seen.add(planet.id);
         const slot = current.slotOwners?.[planet.id];
-        const visible = detailsVisible(planet, snapshot, current.topology);
+        const visible = detailsVisibleWithEmitters(planet, emitters, current.topology);
+        planetVisibility.set(planet.id, visible);
         const color = colorOf(planet.owner, slot);
-        let mesh = planetMeshes.get(planet.id);
-        if (!mesh) {
-          mesh = new Mesh(
-            PLANET_GEO,
-            new MeshStandardMaterial({ color, roughness: 0.45, metalness: skinMetal(current.planetSkinId) })
-          );
-          mesh.userData.id = planet.id;
-          planetMeshes.set(planet.id, mesh);
-          scene.add(mesh);
-          const sprite = new Sprite(new SpriteMaterial({ transparent: true, depthTest: false }));
-          sprite.scale.set(1.8, 0.72, 1);
-          labelSprites.set(planet.id, sprite);
-          scene.add(sprite);
+        const alt = planetElevation(planet, seed);
+        planetElevations.set(planet.id, alt);
+
+        let node = planetNodes.get(planet.id);
+        if (node && node.skinId !== skinId) {
+          disposePlanetNode(node, scene);
+          planetNodes.delete(planet.id);
+          node = undefined;
+          meshListDirty = true;
         }
-        const material = mesh.material as MeshStandardMaterial;
-        material.color.setHex(visible ? color : 0x1e293b);
-        material.emissive.setHex(selected.has(planet.id) ? color : 0x000000);
-        material.emissiveIntensity = selected.has(planet.id) ? 0.55 : (current.planetHeatmap?.[planet.id] ?? 0) * 0.4;
-        material.metalness = skinMetal(current.planetSkinId);
+        if (!node) {
+          node = createPlanetNode(planet.id, skinId, visible ? color : 0x1e293b);
+          planetNodes.set(planet.id, node);
+          scene.add(node.group);
+          scene.add(node.tether);
+          scene.add(node.baseRing);
+          meshListDirty = true;
+        }
+
+        const displayColor = visible ? color : 0x1e293b;
+        node.coreMat.color.setHex(displayColor);
+        if (skinId === 'volcanic-forge') {
+          node.coreMat.emissive.setHex(selected.has(planet.id) ? color : 0x7c2d12);
+          node.coreMat.emissiveIntensity = selected.has(planet.id) ? 0.65 : 0.35;
+        } else {
+          node.coreMat.emissive.setHex(selected.has(planet.id) ? color : 0x000000);
+          node.coreMat.emissiveIntensity = selected.has(planet.id)
+            ? 0.55
+            : (current.planetHeatmap?.[planet.id] ?? 0) * 0.4;
+        }
+
         const radius = planetRadius(planet);
-        mesh.scale.setScalar(radius);
-        mesh.position.set(planet.x, 0, planet.y);
-        const label = labelSprites.get(planet.id);
-        if (label) {
-          const text = visible ? String(planet.ships) : '?';
-          if (label.userData.text !== text) {
-            (label.material as SpriteMaterial).map?.dispose();
-            (label.material as SpriteMaterial).map = makeLabel(text, visible ? '#e2e8f0' : '#64748b');
-            label.userData.text = text;
-          }
-          label.visible = visible || planet.owner === 1;
-          label.position.set(planet.x, radius + 0.55, planet.y);
+        node.group.scale.setScalar(radius);
+        node.group.position.set(planet.x, alt, planet.y);
+
+        // Update holo-tether stem from (x, alt, y) down to (x, 0, y)
+        const stemLen = Math.max(0.05, Math.abs(alt));
+        node.tether.scale.set(1, stemLen, 1);
+        node.tether.position.set(planet.x, alt / 2, planet.y);
+        (node.tether.material as MeshBasicMaterial).color.setHex(displayColor);
+        node.baseRing.position.set(planet.x, 0.01, planet.y);
+        node.baseRing.scale.setScalar(Math.max(0.8, radius * 1.1));
+        (node.baseRing.material as MeshBasicMaterial).color.setHex(displayColor);
+
+        let entry = labelEntries.get(planet.id);
+        if (!entry) {
+          entry = createLabelEntry();
+          labelEntries.set(planet.id, entry);
+          scene.add(entry.sprite);
         }
+        const text = visible ? String(planet.ships) : '?';
+        updateLabelEntry(entry, text, visible ? '#e2e8f0' : '#64748b');
+        entry.sprite.visible = visible || planet.owner === 1;
+        entry.sprite.position.set(planet.x, alt + radius + 0.55, planet.y);
       }
-      for (const [id, mesh] of planetMeshes) {
+
+      for (const [id, node] of planetNodes) {
         if (seen.has(id)) continue;
-        scene.remove(mesh);
-        (mesh.material as MeshStandardMaterial).dispose();
-        planetMeshes.delete(id);
-        const label = labelSprites.get(id);
-        if (label) {
-          scene.remove(label);
-          (label.material as SpriteMaterial).map?.dispose();
-          (label.material as SpriteMaterial).dispose();
-          labelSprites.delete(id);
+        disposePlanetNode(node, scene);
+        planetNodes.delete(id);
+        planetElevations.delete(id);
+        planetVisibility.delete(id);
+        meshListDirty = true;
+        const entry = labelEntries.get(id);
+        if (entry) {
+          scene.remove(entry.sprite);
+          entry.texture.dispose();
+          (entry.sprite.material as SpriteMaterial).dispose();
+          labelEntries.delete(id);
         }
       }
+
+      if (meshListDirty || planetMeshList.length !== planetNodes.size) {
+        planetMeshList = [];
+        for (const node of planetNodes.values()) planetMeshList.push(node.core);
+      }
+
       const fleetSeen = new Set<number>();
       for (const fleet of snapshot.fleets) {
         const hidden = Boolean(
@@ -577,34 +1188,37 @@ export default function SpaceCanvas3D(props: Props) {
         );
         if (hidden) continue;
         fleetSeen.add(fleet.id);
-        let mesh = fleetMeshes.get(fleet.id);
         const tint = colorOf(fleet.owner, current.fleetSlots?.[fleet.id]);
-        if (!mesh) {
-          mesh = new Mesh(
-            FLEET_GEO,
-            new MeshStandardMaterial({ color: tint, emissive: tint, emissiveIntensity: 0.45 })
-          );
-          fleetMeshes.set(fleet.id, mesh);
-          scene.add(mesh);
+        let fnode = fleetNodes.get(fleet.id);
+        if (fnode && (fnode.skin !== fleetSkin || fnode.tint !== tint)) {
+          scene.remove(fnode.group);
+          fleetNodes.delete(fleet.id);
+          fnode = undefined;
         }
-        (mesh.material as MeshStandardMaterial).color.setHex(tint);
-        (mesh.material as MeshStandardMaterial).emissive.setHex(tint);
-        mesh.userData.fleet = fleet;
-        mesh.scale.setScalar(fleetScale(current.fleetSkinId, fleet.ships));
+        if (!fnode) {
+          const { body, accent } = getFleetMats(tint);
+          const group = buildFleetMesh(fleetSkin, body, accent);
+          fnode = { group, skin: fleetSkin, tint, fleet };
+          fleetNodes.set(fleet.id, fnode);
+          scene.add(group);
+        }
+        fnode.fleet = fleet;
+        fnode.group.scale.setScalar(fleetScale(fleetSkin, fleet.ships));
       }
-      for (const [id, mesh] of fleetMeshes) {
+
+      for (const [id, fnode] of fleetNodes) {
         if (fleetSeen.has(id)) continue;
-        scene.remove(mesh);
-        (mesh.material as MeshStandardMaterial).dispose();
-        fleetMeshes.delete(id);
+        scene.remove(fnode.group);
+        fleetNodes.delete(id);
       }
+
       overlay.sync(
         snapshot,
+        planetElevations,
         current.orders ?? [],
         current.topology,
         current.guideArrow ?? null,
-        current.wonders ?? [],
-        previewLine
+        current.wonders ?? []
       );
     };
 
@@ -616,6 +1230,9 @@ export default function SpaceCanvas3D(props: Props) {
       cam.zoom += (cam.targetZoom - cam.zoom) * 0.18;
       cam.panX += (cam.targetPanX - cam.panX) * 0.18;
       cam.panY += (cam.targetPanY - cam.panY) * 0.18;
+      cam.yaw += (cam.targetYaw - cam.yaw) * 0.18;
+      cam.pitch += (cam.targetPitch - cam.pitch) * 0.18;
+
       const planets = current.snapshot.planets;
       const seedShift = ((current.seed ?? 0) % 7) * 0.01;
       let cx = 15 + seedShift;
@@ -635,10 +1252,21 @@ export default function SpaceCanvas3D(props: Props) {
         spanX = Math.max(24, maxX - minX + 6);
         spanZ = Math.max(24, maxY - minY + 6);
       }
+
       const baseDist = Math.max(24, spanZ * 0.88, (spanX / Math.max(0.6, camera.aspect)) * 0.85);
       const dist = baseDist / Math.max(0.4, cam.zoom);
-      camera.position.set(cx + cam.panX, dist, cz + (dist * 0.44) + cam.panY);
-      camera.lookAt(cx + cam.panX, 0, cz + cam.panY);
+      const pitchRad = (cam.pitch * Math.PI) / 180;
+      const yawRad = (cam.yaw * Math.PI) / 180;
+      const targetX = cx + cam.panX;
+      const targetZ = cz + cam.panY;
+      const horiz = dist * Math.cos(pitchRad);
+      camera.position.set(
+        targetX + horiz * Math.sin(yawRad),
+        dist * Math.sin(pitchRad),
+        targetZ + horiz * Math.cos(yawRad)
+      );
+      camera.lookAt(targetX, 0, targetZ);
+
       if (current.snapshot !== lastSnapshot) {
         elapsed = 0;
         lastSnapshot = current.snapshot;
@@ -651,19 +1279,47 @@ export default function SpaceCanvas3D(props: Props) {
         }
         elapsed += 16;
       }
+
+      // Gently rotate planets on their axis
+      for (const node of planetNodes.values()) {
+        node.group.rotation.y += 0.004;
+      }
+
+      // Update fleet positions along smooth 3D parabolic arcs & orient along 3D tangent
       const turnMs = Math.max(16, current.turnMs ?? 340);
       const anim = current.animate === false ? 1 : Math.min(1, elapsed / turnMs);
-      for (const mesh of fleetMeshes.values()) {
-        const fleet = mesh.userData.fleet as Fleet | undefined;
-        if (!fleet) continue;
+      for (const fnode of fleetNodes.values()) {
+        const fleet = fnode.fleet;
         const src = current.snapshot.planets[fleet.sourceId];
         const dst = current.snapshot.planets[fleet.destinationId];
         if (!src || !dst) continue;
+
+        const srcAlt = planetElevations.get(src.id) ?? 0;
+        const dstAlt = planetElevations.get(dst.id) ?? 0;
         const end = 1 - fleet.turnsRemaining / Math.max(1, fleet.totalTurns);
         const start = current.animate === false ? end : Math.max(0, end - 1 / Math.max(1, fleet.totalTurns));
-        const progress = start + (end - start) * anim;
-        mesh.position.set(src.x + (dst.x - src.x) * progress, 0.35, src.y + (dst.y - src.y) * progress);
+        const tVal = start + (end - start) * anim;
+
+        const dx = dst.x - src.x;
+        const dy = dstAlt - srcAlt;
+        const dz = dst.y - src.y;
+        const dist2D = Math.hypot(dx, dz);
+        const arcH = Math.min(2.6, 0.45 + dist2D * 0.08);
+
+        const px = src.x + dx * tVal;
+        const py = srcAlt + dy * tVal + arcH * 4 * tVal * (1 - tVal);
+        const pz = src.y + dz * tVal;
+
+        const tx = dx;
+        const ty = dy + arcH * 4 * (1 - 2 * tVal);
+        const tz = dz;
+
+        fnode.group.position.set(px, py, pz);
+        if (tx * tx + ty * ty + tz * tz > 1e-6) {
+          fnode.group.lookAt(px + tx, py + ty, pz + tz);
+        }
       }
+
       renderer.render(scene, camera);
     };
     tick();
@@ -681,13 +1337,35 @@ export default function SpaceCanvas3D(props: Props) {
       renderer.domElement.removeEventListener('pointerleave', onLeave);
       renderer.domElement.removeEventListener('contextmenu', onContext);
       renderer.domElement.removeEventListener('wheel', onWheel);
-      for (const mesh of planetMeshes.values()) (mesh.material as MeshStandardMaterial).dispose();
-      for (const mesh of fleetMeshes.values()) (mesh.material as MeshStandardMaterial).dispose();
-      for (const label of labelSprites.values()) {
-        (label.material as SpriteMaterial).map?.dispose();
-        (label.material as SpriteMaterial).dispose();
+
+      for (const node of planetNodes.values()) disposePlanetNode(node, scene);
+      planetNodes.clear();
+      planetMeshList = [];
+
+      for (const entry of labelEntries.values()) {
+        scene.remove(entry.sprite);
+        entry.texture.dispose();
+        (entry.sprite.material as SpriteMaterial).dispose();
       }
-      overlay.clear();
+      labelEntries.clear();
+
+      for (const fnode of fleetNodes.values()) scene.remove(fnode.group);
+      fleetNodes.clear();
+
+      for (const mat of fleetBodyMats.values()) mat.dispose();
+      for (const mat of fleetAccentMats.values()) mat.dispose();
+      fleetBodyMats.clear();
+      fleetAccentMats.clear();
+
+      scene.remove(starfield);
+      starfield.geometry.dispose();
+      (starfield.material as PointsMaterial).dispose();
+
+      scene.remove(grid);
+      grid.geometry.dispose();
+      (grid.material as LineBasicMaterial).dispose();
+
+      overlay.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };
@@ -718,6 +1396,8 @@ export default function SpaceCanvas3D(props: Props) {
           cam.targetZoom = 1;
           cam.targetPanX = 0;
           cam.targetPanY = 0;
+          cam.targetYaw = DEFAULT_YAW;
+          cam.targetPitch = DEFAULT_PITCH;
           syncCameraFlags();
         }}
         onTogglePan={() => {

@@ -626,8 +626,7 @@ footer {
   position: absolute;
   top: 10px;
   font-size: 0.75rem;
-  background: rgba(12, 20, 36, 0.88);
-  backdrop-filter: blur(8px);
+  background: rgba(8, 14, 26, 0.92);
 }
 
 .canvas-tag {
@@ -2449,10 +2448,9 @@ body,
   align-items: center;
   gap: 8px;
   padding: 0 10px;
-  background: linear-gradient(180deg, rgba(9, 15, 29, 0.94), rgba(6, 10, 20, 0.82));
+  background: rgba(8, 14, 26, 0.94);
   border-bottom: 1px solid rgba(56, 189, 248, 0.22);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(16px);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -2515,9 +2513,8 @@ body,
   gap: 6px;
   min-height: 32px;
   padding: 4px 10px;
-  background: rgba(7, 12, 24, 0.86);
+  background: rgba(8, 14, 26, 0.92);
   border-bottom: 1px solid rgba(56, 189, 248, 0.14);
-  backdrop-filter: blur(12px);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -2831,8 +2828,7 @@ body,
   width: 100%;
   padding: 6px 10px;
   border-radius: 12px;
-  background: rgba(8, 14, 26, 0.88);
-  backdrop-filter: blur(12px);
+  background: rgba(8, 14, 26, 0.92);
 }
 
 .atlas-drawer {
@@ -2875,8 +2871,7 @@ body,
   padding: 6px 14px;
   border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 999px;
-  background: rgba(8, 14, 26, 0.8);
-  backdrop-filter: blur(10px);
+  background: rgba(8, 14, 26, 0.92);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
 }
 
@@ -2922,8 +2917,7 @@ body,
   border-radius: 16px;
   overflow: auto;
   border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(8, 14, 26, 0.88);
-  backdrop-filter: blur(12px);
+  background: rgba(8, 14, 26, 0.92);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
