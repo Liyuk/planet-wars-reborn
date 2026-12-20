@@ -118,11 +118,14 @@ export function TitleScreen({
         <h1>PLANET WARS</h1>
         <p className="title-sub">{t('2010 Google AI Challenge 重构版', '2010 Google AI Challenge Remake')}</p>
         <div className="title-actions">
-          <button className="primary title-cta" type="button" onClick={() => onNavigate('play')}>
-            {t('◈ 开始人机对战', '◈ Play vs AI')}
+          <button className="primary title-cta" type="button" onClick={() => onNavigate('roguelike')}>
+            {t('⚔️ 星海肉鸽 · 35 层爬塔', '⚔️ Cosmic Spire · 35F')}
           </button>
-          <button className="title-cta" type="button" onClick={() => onNavigate('roguelike')}>
-            {t('⚔️ 进入星海肉鸽', '⚔️ Enter Cosmic Spire')}
+          <button className="title-cta" type="button" onClick={() => onNavigate('play')}>
+            {t('🚀 快速对战 · 1v1 / 2v2', '🚀 Quick Play · 1v1 / 2v2')}
+          </button>
+          <button className="title-cta" type="button" onClick={() => onNavigate('star-arena')}>
+            {t('🏟️ 竞技场 & 好友联机', '🏟️ Arena & Friends')}
           </button>
           <div className="title-quick">
             <button type="button" onClick={() => onNavigate('coop')}>{t('2v2 合作', '2v2 Co-op')}</button>

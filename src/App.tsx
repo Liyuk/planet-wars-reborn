@@ -75,6 +75,22 @@ const skipsTitle = (hash: string) =>
 
 const CHANGELOG_ENTRIES = [
   {
+    version: 'v2.0.0',
+    date: '2026-12-19',
+    titleZh: '全屏客户端游戏壳 · Three.js 3D 星海 · 自定义挑战 · WebRTC 好友房',
+    titleEn: 'Fullscreen Game Shell · Three.js 3D Star Map · Custom Challenges · WebRTC Friend Room',
+    itemsZh: [
+      'Phase A 全屏游戏壳：移除网页页头/页脚文档流，默认进入 100vw×100vh 动态星海主菜单与 3 大入口按钮；局内采用 44px 悬浮顶栏、底部技能/出兵 dock 与默认折叠的战况抽屉。',
+      'Phase B Three.js 3D 立体星海：独立 code-split 懒加载，支持 ~32° 战术俯视角、自转光照星球、抛物弧线舰队、黑洞吸积盘、超空间光束、战争迷雾与 2D/3D 一键切换。',
+      'Phase C 社交与 UGC：新增 #challenge= 自定义残局编辑器/分享链接，以及基于 Cloudflare KV 信令 + WebRTC DataChannel 的 1v1 好友联机房（#room=）。',
+    ],
+    itemsEn: [
+      'Phase A Fullscreen Shell: 100vw×100vh client viewport with live animated Title Screen, 3 primary CTAs, 44px floating HUD, bottom dock, and collapsible Tactical Feed drawer.',
+      'Phase B Three.js 3D Star Map: code-split WebGL 3D renderer with ~32° tactical tilt, rotating lit planets, parabolic-arc fleets, black-hole accretion disk, hyperspace beams, fog shroud, and instant 3D/2D toggle.',
+      'Phase C Social & UGC: #challenge= Custom Challenge Editor & shareable URLs, plus WebRTC P2P 1v1 Friend Rooms (#room=) backed by Cloudflare KV signaling.',
+    ],
+  },
+  {
     version: 'v1.6.0',
     date: '2026-12-19',
     titleZh: '自定义挑战链接 · WebRTC 好友房间',
@@ -585,25 +601,6 @@ export default function App() {
           <span aria-hidden="true">{g.icon}</span> {t(g.labelZh, g.labelEn)}
         </button>
       ))}
-      {activeGroup.tabs.length > 1 && (
-        <span className="hud-subnav" role="tablist" aria-label={t('子模式', 'Sub-modes')}>
-          {activeGroup.tabs.map(subId => {
-            const info = tabs.find(x => x.id === subId)!;
-            return (
-              <button
-                key={subId}
-                type="button"
-                role="tab"
-                aria-selected={tab === subId}
-                className={tab === subId ? 'active' : undefined}
-                onClick={() => activate(subId)}
-              >
-                <span aria-hidden="true">{info.icon}</span> {tabText[subId].title}
-              </button>
-            );
-          })}
-        </span>
-      )}
     </nav>
     <div className="hud-utils">
       <button className="rank-chip" type="button" onClick={() => activate('profile')}><span style={{ color: rank.color }}>🎖️ {getRankTitle(rank, lang)}</span><b className="mono">{progress.xp} XP</b></button>
@@ -617,6 +614,25 @@ export default function App() {
       <button className="login-pill" type="button" onClick={login}><span className="status-dot" />{user ? user.nickname : t('登录', 'Login')}</button>
     </div>
   </header>
+  {activeGroup.tabs.length > 1 && (
+    <div className="hud-subnav-bar" role="tablist" aria-label={t('子模式', 'Sub-modes')}>
+      {activeGroup.tabs.map(subId => {
+        const info = tabs.find(x => x.id === subId)!;
+        return (
+          <button
+            key={subId}
+            type="button"
+            role="tab"
+            aria-selected={tab === subId}
+            className={tab === subId ? 'active' : undefined}
+            onClick={() => activate(subId)}
+          >
+            <span aria-hidden="true">{info.icon}</span> {tabText[subId].title}
+          </button>
+        );
+      })}
+    </div>
+  )}
   <main className="shell client-shell">
     {tab === 'play' && (
       <PlayView
